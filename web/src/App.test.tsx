@@ -117,6 +117,44 @@ test("shows an error when the phone already exists", async () => {
   expect(await screen.findByRole("alert")).toHaveTextContent("Такий телефон уже є.")
 })
 
+test("admin can register a person without a name", async () => {
+  const user = userEvent.setup()
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const url = String(input)
+    if (url.endsWith("/api/auth/login")) {
+      return new Response(JSON.stringify({ token: "token", user: admin }))
+    }
+    if (url.endsWith("/api/roles")) return new Response(JSON.stringify(roles))
+    if (url.endsWith("/api/users") && init?.method === "POST") {
+      const body = JSON.parse(String(init.body))
+      expect(body.name).toBe("")
+      return new Response(
+        JSON.stringify({
+          id: 2,
+          surname: "Коваленко",
+          name: "",
+          phone: "+380501112233",
+          role_id: 4,
+          role_name: "Виконавець",
+          status: "active",
+        }),
+        { status: 201 },
+      )
+    }
+    return new Response(JSON.stringify([admin]))
+  })
+
+  render(<App />)
+  fireEvent.change(await screen.findByLabelText("Телефон"), { target: { value: "+380501110000" } })
+  await user.click(screen.getByRole("button", { name: "Увійти" }))
+  await user.type(await screen.findByLabelText("Фамілія"), "Коваленко")
+  fireEvent.change(screen.getByLabelText("Телефон"), { target: { value: "+380501112233" } })
+  await user.click(screen.getByRole("button", { name: "Зареєструвати" }))
+
+  expect(await screen.findAllByText("Коваленко")).not.toHaveLength(0)
+  expect(screen.queryByText("Вкажіть ім’я.")).not.toBeInTheDocument()
+})
+
 test("admin removes another person from the table", async () => {
   const user = userEvent.setup()
   const other = {

@@ -75,20 +75,21 @@ async def test_unknown_role_is_rejected(client, admin) -> None:
 
 
 @pytest.mark.asyncio
-async def test_empty_name_is_rejected(client, admin) -> None:
+async def test_empty_name_is_saved(client, admin) -> None:
     response = await client.post(
         "/api/users",
         headers=admin,
         json={
-            "surname": "Порожнє",
+            "surname": "порожнє",
             "name": "   ",
             "phone": "+380502020202",
             "role_id": 1,
             "status": "active",
         },
     )
-    assert response.status_code == 422
-    assert response.json()["detail"] == "Вкажіть ім’я."
+    assert response.status_code == 201
+    assert response.json()["surname"] == "Порожнє"
+    assert response.json()["name"] == ""
 
 
 @pytest.mark.asyncio
