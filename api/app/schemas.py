@@ -10,7 +10,7 @@ class RoleOut(BaseModel):
 
 class UserCreate(BaseModel):
     surname: str = Field(min_length=1, max_length=200)
-    name: str = Field(min_length=1, max_length=200)
+    name: str = Field(default="", max_length=200)
     phone: str = Field(min_length=5, max_length=32)
     role_id: int
     status: Literal["active", "disabled"] = "active"

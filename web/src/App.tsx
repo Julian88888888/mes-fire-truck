@@ -112,7 +112,7 @@ function Entered({ person, onLogout }: { person: Person; onLogout: () => void })
   return (
     <main className="mx-auto flex max-w-md flex-col gap-4 px-6 py-16">
       <h1 className="text-2xl font-medium">
-        {person.surname} {person.name}
+        {[person.surname, person.name].filter(Boolean).join(" ")}
       </h1>
       <p className="text-sm text-neutral-600">{person.role_name}</p>
       <Button type="button" onClick={onLogout}>
@@ -192,7 +192,7 @@ function Dashboard({ token, me, onLogout }: { token: string; me: Person; onLogou
         <h1 className="text-2xl font-medium">Люди</h1>
         <div className="flex items-center gap-3 text-sm">
           <span>
-            {me.surname} {me.name}
+            {[me.surname, me.name].filter(Boolean).join(" ")}
           </span>
           <Button type="button" onClick={onLogout}>
             Вийти

@@ -14,6 +14,8 @@ app = FastAPI(title="MES")
 
 def capital_first(value: str) -> str:
     text = value.strip()
+    if not text:
+        return ""
     return text[0].upper() + text[1:]
 
 
@@ -82,14 +84,11 @@ async def create_user(
     if role is None:
         raise HTTPException(status_code=422, detail="Оберіть роль зі списку.")
     surname = payload.surname.strip()
-    name = payload.name.strip()
     if not surname:
         raise HTTPException(status_code=422, detail="Вкажіть фамілію.")
-    if not name:
-        raise HTTPException(status_code=422, detail="Вкажіть ім’я.")
     user = User(
         surname=capital_first(surname),
-        name=capital_first(name),
+        name=capital_first(payload.name),
         phone=normalize_phone(payload.phone),
         role_id=role.id,
         status=payload.status,
