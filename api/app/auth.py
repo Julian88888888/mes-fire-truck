@@ -1,0 +1,58 @@
+import os
+from datetime import datetime, timedelta, timezone
+
+import jwt
+from fastapi import Depends, Header, HTTPException
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+
+from app.db import Session
+from app.models import User
+
+
+def issue_token(user_id: int) -> str:
+    payload = {
+        "sub": str(user_id),
+        "exp": datetime.now(timezone.utc) + timedelta(hours=12),
+    }
+    return jwt.encode(payload, _secret(), algorithm="HS256")
+
+
+async def get_session():
+    async with Session() as session:
+        yield session
+
+
+async def require_user(
+    authorization: str | None = Header(default=None),
+    session: AsyncSession = Depends(get_session),
+) -> User:
+    user = await _user_from_header(authorization, session)
+    if user is None or user.status != "active":
+        raise HTTPException(status_code=401, detail="Увійдіть за номером телефону.")
+    return user
+
+
+async def require_admin(user: User = Depends(require_user)) -> User:
+    if user.role.name != "Адмін":
+        raise HTTPException(status_code=403, detail="Це може лише адмін.")
+    return user
+
+
+async def _user_from_header(authorization: str | None, session: AsyncSession) -> User | None:
+    if authorization is None or not authorization.lower().startswith("bearer "):
+        return None
+    token = authorization.split(" ", 1)[1].strip()
+    try:
+        payload = jwt.decode(token, _secret(), algorithms=["HS256"])
+        user_id = int(payload["sub"])
+    except (jwt.PyJWTError, KeyError, ValueError):
+        return None
+    return await session.scalar(
+        select(User).options(selectinload(User.role)).where(User.id == user_id)
+    )
+
+
+def _secret() -> str:
+    return os.environ.get("JWT_SECRET", "mes-dev-secret-for-local-docker-only")
