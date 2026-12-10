@@ -5,7 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.auth import get_session, issue_token, require_admin, require_user
-from app.models import Role, User
+from app.models import Role, User, UserPhone
 from app.phones import normalize_phone
 from app.schemas import LoginIn, LoginOut, RoleOut, UserCreate, UserOut
 
@@ -24,7 +24,7 @@ def to_user(user: User) -> UserOut:
         id=user.id,
         surname=user.surname,
         name=user.name,
-        phone=user.phone,
+        phones=[item.phone for item in user.phones],
         role_id=user.role_id,
         role_name=user.role.name,
         status=user.status,
@@ -40,7 +40,10 @@ async def health() -> dict[str, str]:
 async def login(payload: LoginIn, session: AsyncSession = Depends(get_session)) -> LoginOut:
     phone = normalize_phone(payload.phone)
     user = await session.scalar(
-        select(User).options(selectinload(User.role)).where(User.phone == phone)
+        select(User)
+        .join(UserPhone)
+        .options(selectinload(User.role), selectinload(User.phones))
+        .where(UserPhone.phone == phone)
     )
     if user is None:
         raise HTTPException(status_code=401, detail="Цього номера немає в списку.")
@@ -69,7 +72,9 @@ async def list_users(
     _: User = Depends(require_admin),
 ) -> list[UserOut]:
     result = await session.scalars(
-        select(User).options(selectinload(User.role)).order_by(User.id.desc())
+        select(User)
+        .options(selectinload(User.role), selectinload(User.phones))
+        .order_by(User.id.desc())
     )
     return [to_user(user) for user in result]
 
@@ -86,12 +91,20 @@ async def create_user(
     surname = payload.surname.strip()
     if not surname:
         raise HTTPException(status_code=422, detail="Вкажіть фамілію.")
+    numbers: list[str] = []
+    seen: set[str] = set()
+    for raw in payload.phones:
+        number = normalize_phone(raw)
+        if number in seen:
+            raise HTTPException(status_code=409, detail="Такий телефон уже є.")
+        seen.add(number)
+        numbers.append(number)
     user = User(
         surname=capital_first(surname),
         name=capital_first(payload.name),
-        phone=normalize_phone(payload.phone),
         role_id=role.id,
         status=payload.status,
+        phones=[UserPhone(phone=number) for number in numbers],
     )
     session.add(user)
     try:
@@ -100,7 +113,9 @@ async def create_user(
         await session.rollback()
         raise HTTPException(status_code=409, detail="Такий телефон уже є.")
     created = await session.scalar(
-        select(User).options(selectinload(User.role)).where(User.id == user.id)
+        select(User)
+        .options(selectinload(User.role), selectinload(User.phones))
+        .where(User.id == user.id)
     )
     return to_user(created)
 

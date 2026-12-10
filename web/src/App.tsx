@@ -8,7 +8,7 @@ type Person = {
   id: number
   surname: string
   name: string
-  phone: string
+  phones: string[]
   role_id: number
   role_name: string
   status: "active" | "disabled"
@@ -94,7 +94,7 @@ function Login({ onEnter }: { onEnter: (token: string, user: Person) => void }) 
   return (
     <main className="mx-auto flex max-w-md flex-col gap-6 px-6 py-16">
       <h1 className="text-2xl font-medium">Вхід</h1>
-      <p className="text-sm text-neutral-600">Увійти може лише номер, який уже є в списку.</p>
+      <p className="text-sm text-neutral-600">Введіть один номер, який уже є в списку.</p>
       <form onSubmit={onSubmit} className="grid gap-4 rounded-lg border border-neutral-200 bg-white p-5">
         <PhoneField value={phone} onChange={setPhone} />
         <Button type="submit">Увійти</Button>
@@ -127,7 +127,7 @@ function Dashboard({ token, me, onLogout }: { token: string; me: Person; onLogou
   const [people, setPeople] = useState<Person[]>([])
   const [surname, setSurname] = useState("")
   const [name, setName] = useState("")
-  const [phone, setPhone] = useState("")
+  const [phones, setPhones] = useState<string[]>([""])
   const [roleId, setRoleId] = useState("")
   const [status, setStatus] = useState<"active" | "disabled">("active")
   const [error, setError] = useState("")
@@ -146,10 +146,14 @@ function Dashboard({ token, me, onLogout }: { token: string; me: Person; onLogou
   async function onSubmit(event: FormEvent) {
     event.preventDefault()
     setError("")
-    const canonical = canonicalPhone(phone)
-    if (!canonical) {
-      setError("Вкажіть телефон у форматі +380.")
-      return
+    const canonicals: string[] = []
+    for (const item of phones) {
+      const canonical = canonicalPhone(item)
+      if (!canonical) {
+        setError("Вкажіть телефон у форматі +380.")
+        return
+      }
+      canonicals.push(canonical)
     }
     const response = await fetch("/api/users", {
       method: "POST",
@@ -157,7 +161,7 @@ function Dashboard({ token, me, onLogout }: { token: string; me: Person; onLogou
       body: JSON.stringify({
         surname,
         name,
-        phone: canonical,
+        phones: canonicals,
         role_id: Number(roleId),
         status,
       }),
@@ -170,7 +174,7 @@ function Dashboard({ token, me, onLogout }: { token: string; me: Person; onLogou
     setPeople((current) => [created, ...current])
     setSurname("")
     setName("")
-    setPhone("")
+    setPhones([""])
   }
 
   async function remove(person: Person) {
@@ -218,7 +222,37 @@ function Dashboard({ token, me, onLogout }: { token: string; me: Person; onLogou
             className="h-10 rounded-md border border-neutral-300 px-3"
           />
         </label>
-        <PhoneField value={phone} onChange={setPhone} />
+        <div className="grid gap-2 sm:col-span-2">
+          {phones.map((item, index) => (
+            <div key={index} className="flex items-end gap-2">
+              <div className="min-w-0 flex-1">
+                <PhoneField
+                  label={index === 0 ? "Телефон" : `Телефон ${index + 1}`}
+                  value={item}
+                  onChange={(digits) =>
+                    setPhones((current) => current.map((phone, phoneIndex) => (phoneIndex === index ? digits : phone)))
+                  }
+                />
+              </div>
+              {phones.length > 1 ? (
+                <button
+                  type="button"
+                  className="h-10 px-2 text-sm text-neutral-500"
+                  onClick={() => setPhones((current) => current.filter((_, phoneIndex) => phoneIndex !== index))}
+                >
+                  Прибрати
+                </button>
+              ) : null}
+            </div>
+          ))}
+          <button
+            type="button"
+            className="justify-self-start text-sm text-neutral-700"
+            onClick={() => setPhones((current) => [...current, ""])}
+          >
+            Ще номер
+          </button>
+        </div>
         <label className="grid gap-1 text-sm">
           Роль
           <select
@@ -271,7 +305,7 @@ function Dashboard({ token, me, onLogout }: { token: string; me: Person; onLogou
             <tr key={person.id} className="border-b border-neutral-100">
               <td className="px-3 py-3">{person.surname}</td>
               <td className="px-3 py-3">{person.name}</td>
-              <td className="px-3 py-3">{formatPhone(person.phone)}</td>
+              <td className="px-3 py-3">{person.phones.map((item) => formatPhone(item)).join(", ")}</td>
               <td className="px-3 py-3">{person.role_name}</td>
               <td className="px-3 py-3">{statusLabel[person.status]}</td>
               <td className="px-3 py-3 text-right">
@@ -293,12 +327,20 @@ function Dashboard({ token, me, onLogout }: { token: string; me: Person; onLogou
   )
 }
 
-function PhoneField({ value, onChange }: { value: string; onChange: (digits: string) => void }) {
+function PhoneField({
+  label = "Телефон",
+  value,
+  onChange,
+}: {
+  label?: string
+  value: string
+  onChange: (digits: string) => void
+}) {
   return (
     <label className="grid gap-1 text-sm">
-      Телефон
+      {label}
       <input
-        aria-label="Телефон"
+        aria-label={label}
         inputMode="numeric"
         autoComplete="tel"
         value={formatPhone(value)}
