@@ -51,7 +51,7 @@ async def _user_from_header(authorization: str | None, session: AsyncSession) ->
         return None
     return await session.scalar(
         select(User)
-        .options(selectinload(User.role), selectinload(User.phones))
+        .options(selectinload(User.role))
         .where(User.id == user_id)
     )
 

@@ -26,7 +26,7 @@ type Person = {
   id: number
   surname: string
   name: string
-  phones: string[]
+  phone: string
   role_id: number
   role_name: string
   status: "active" | "disabled"
@@ -151,7 +151,7 @@ function Dashboard({ token, me, onLogout }: { token: string; me: Person; onLogou
   const [people, setPeople] = useState<Person[]>([])
   const [surname, setSurname] = useState("")
   const [name, setName] = useState("")
-  const [phones, setPhones] = useState<string[]>([""])
+  const [phone, setPhone] = useState("")
   const [roleId, setRoleId] = useState("")
   const [status, setStatus] = useState<"active" | "disabled">("active")
   const [error, setError] = useState("")
@@ -170,14 +170,10 @@ function Dashboard({ token, me, onLogout }: { token: string; me: Person; onLogou
   async function onSubmit(event: FormEvent) {
     event.preventDefault()
     setError("")
-    const canonicals: string[] = []
-    for (const item of phones) {
-      const canonical = canonicalPhone(item)
-      if (!canonical) {
-        setError("Вкажіть телефон у форматі +380.")
-        return
-      }
-      canonicals.push(canonical)
+    const canonical = canonicalPhone(phone)
+    if (!canonical) {
+      setError("Вкажіть телефон у форматі +380.")
+      return
     }
     const response = await fetch("/api/users", {
       method: "POST",
@@ -185,7 +181,7 @@ function Dashboard({ token, me, onLogout }: { token: string; me: Person; onLogou
       body: JSON.stringify({
         surname,
         name,
-        phones: canonicals,
+        phone: canonical,
         role_id: Number(roleId),
         status,
       }),
@@ -198,7 +194,7 @@ function Dashboard({ token, me, onLogout }: { token: string; me: Person; onLogou
     setPeople((current) => [created, ...current])
     setSurname("")
     setName("")
-    setPhones([""])
+    setPhone("")
   }
 
   async function remove(person: Person) {
@@ -230,40 +226,7 @@ function Dashboard({ token, me, onLogout }: { token: string; me: Person; onLogou
           <form onSubmit={onSubmit} className="grid gap-4 sm:grid-cols-2">
             <TextField label="Фамілія" value={surname} onChange={(event) => setSurname(event.target.value)} />
             <TextField label="Ім’я" value={name} onChange={(event) => setName(event.target.value)} />
-            <div className="grid gap-2 sm:col-span-2">
-              {phones.map((item, index) => (
-                <div key={index} className="flex items-end gap-2">
-                  <div className="min-w-0 flex-1">
-                    <PhoneField
-                      label={index === 0 ? "Телефон" : `Телефон ${index + 1}`}
-                      value={item}
-                      onChange={(digits) =>
-                        setPhones((current) =>
-                          current.map((phone, phoneIndex) => (phoneIndex === index ? digits : phone)),
-                        )
-                      }
-                    />
-                  </div>
-                  {phones.length > 1 ? (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      onClick={() => setPhones((current) => current.filter((_, phoneIndex) => phoneIndex !== index))}
-                    >
-                      Прибрати
-                    </Button>
-                  ) : null}
-                </div>
-              ))}
-              <Button
-                type="button"
-                variant="link"
-                className="justify-self-start px-0"
-                onClick={() => setPhones((current) => [...current, ""])}
-              >
-                Ще номер
-              </Button>
-            </div>
+            <PhoneField value={phone} onChange={setPhone} />
             <div className="grid gap-2">
               <Label htmlFor="role">Роль</Label>
               {roleId ? (
@@ -324,7 +287,7 @@ function Dashboard({ token, me, onLogout }: { token: string; me: Person; onLogou
                 <TableRow key={person.id}>
                   <TableCell>{person.surname}</TableCell>
                   <TableCell>{person.name}</TableCell>
-                  <TableCell>{person.phones.map((item) => formatPhone(item)).join(", ")}</TableCell>
+                  <TableCell>{formatPhone(person.phone)}</TableCell>
                   <TableCell>{person.role_name}</TableCell>
                   <TableCell>{statusLabel[person.status]}</TableCell>
                   <TableCell className="text-right">
