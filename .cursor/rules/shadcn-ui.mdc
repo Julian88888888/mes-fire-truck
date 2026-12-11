@@ -1,0 +1,27 @@
+---
+description: Увесь інтерфейс web збирається з shadcn/ui
+alwaysApply: true
+---
+
+# shadcn/ui
+
+Будь-який новий або змінений інтерфейс у `web/` збирай із shadcn/ui. Не малюй кнопки, поля, таблиці, картки, діалоги чи селекти сирим HTML і Tailwind, якщо для цього є примітив shadcn.
+
+- Компоненти лежать у `web/src/components/ui`, імпорт через `@/components/ui/<name>`.
+- Класи зливай через `cn` з `@/lib/utils`. Алиас `@` вказує на `web/src`.
+- Стек: Vite, React, Tailwind CSS 4. Не підключай іншу UI-бібліотеку.
+- Якщо немає `web/components.json`, спочатку в каталозі `web` виконай `npx shadcn@latest init` (Tailwind v4, CSS `src/index.css`, base color neutral, CSS variables).
+- Відсутній примітив додавай CLI з каталогу `web`, наприклад `npx shadcn@latest add input label card table`. Не копіюй компоненти з пам'яті.
+- Відступи й сітку сторінки лишай на Tailwind. Інтерактив і повторювані блоки — примітиви shadcn. Іконки — `lucide-react`.
+
+```tsx
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+
+<Label htmlFor="phone">Телефон</Label>
+<Input id="phone" value={phone} onChange={onChange} />
+<Button type="submit">Увійти</Button>
+```
+
+Замість `<input className="h-10 rounded-md border ...">` і голого `<button>`.

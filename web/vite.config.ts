@@ -10,6 +10,11 @@ export default defineConfig({
       "@": path.resolve(import.meta.dirname, "src"),
     },
   },
+  server: {
+    proxy: {
+      "/api": "http://127.0.0.1:80",
+    },
+  },
   test: {
     environment: "jsdom",
     globals: true,
