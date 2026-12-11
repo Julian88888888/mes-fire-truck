@@ -1,6 +1,24 @@
-import { FormEvent, useEffect, useState } from "react"
+import { type ComponentProps, FormEvent, useEffect, useId, useState } from "react"
 
 import { Button } from "@/components/ui/button"
+import { Card, CardContent } from "@/components/ui/card"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table"
 import { canonicalPhone, formatPhone, nationalDigits } from "@/phone"
 
 type Role = { id: number; name: string }
@@ -92,30 +110,36 @@ function Login({ onEnter }: { onEnter: (token: string, user: Person) => void }) 
   }
 
   return (
-    <main className="mx-auto flex max-w-md flex-col gap-6 px-6 py-16">
-      <h1 className="text-2xl font-medium">Вхід</h1>
-      <p className="text-sm text-neutral-600">Введіть один номер, який уже є в списку.</p>
-      <form onSubmit={onSubmit} className="grid gap-4 rounded-lg border border-neutral-200 bg-white p-5">
-        <PhoneField value={phone} onChange={setPhone} />
-        <Button type="submit">Увійти</Button>
-        {error ? (
-          <p role="alert" className="text-sm text-red-700">
-            {error}
-          </p>
-        ) : null}
-      </form>
+    <main className="mx-auto flex min-h-svh max-w-md flex-col justify-center gap-6 px-6 py-16">
+      <div className="grid gap-2">
+        <h1 className="font-heading text-2xl font-medium tracking-tight">Вхід</h1>
+        <p className="text-sm text-muted-foreground">Введіть один номер, який уже є в списку.</p>
+      </div>
+      <Card>
+        <CardContent>
+          <form onSubmit={onSubmit} className="grid gap-4">
+            <PhoneField value={phone} onChange={setPhone} />
+            <Button type="submit">Увійти</Button>
+            {error ? (
+              <p role="alert" className="text-sm text-destructive">
+                {error}
+              </p>
+            ) : null}
+          </form>
+        </CardContent>
+      </Card>
     </main>
   )
 }
 
 function Entered({ person, onLogout }: { person: Person; onLogout: () => void }) {
   return (
-    <main className="mx-auto flex max-w-md flex-col gap-4 px-6 py-16">
-      <h1 className="text-2xl font-medium">
+    <main className="mx-auto flex min-h-svh max-w-md flex-col justify-center gap-4 px-6 py-16">
+      <h1 className="font-heading text-2xl font-medium tracking-tight">
         {[person.surname, person.name].filter(Boolean).join(" ")}
       </h1>
-      <p className="text-sm text-neutral-600">{person.role_name}</p>
-      <Button type="button" onClick={onLogout}>
+      <p className="text-sm text-muted-foreground">{person.role_name}</p>
+      <Button type="button" variant="outline" onClick={onLogout}>
         Вийти
       </Button>
     </main>
@@ -193,137 +217,140 @@ function Dashboard({ token, me, onLogout }: { token: string; me: Person; onLogou
   return (
     <main className="mx-auto flex max-w-5xl flex-col gap-8 px-6 py-10">
       <div className="flex items-center justify-between gap-4">
-        <h1 className="text-2xl font-medium">Люди</h1>
+        <h1 className="font-heading text-2xl font-medium tracking-tight">Люди</h1>
         <div className="flex items-center gap-3 text-sm">
-          <span>
-            {[me.surname, me.name].filter(Boolean).join(" ")}
-          </span>
-          <Button type="button" onClick={onLogout}>
+          <span>{[me.surname, me.name].filter(Boolean).join(" ")}</span>
+          <Button type="button" variant="outline" onClick={onLogout}>
             Вийти
           </Button>
         </div>
       </div>
-      <form onSubmit={onSubmit} className="grid gap-4 rounded-lg border border-neutral-200 bg-white p-5 sm:grid-cols-2">
-        <label className="grid gap-1 text-sm">
-          Фамілія
-          <input
-            aria-label="Фамілія"
-            value={surname}
-            onChange={(event) => setSurname(event.target.value)}
-            className="h-10 rounded-md border border-neutral-300 px-3"
-          />
-        </label>
-        <label className="grid gap-1 text-sm">
-          Ім’я
-          <input
-            aria-label="Ім’я"
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            className="h-10 rounded-md border border-neutral-300 px-3"
-          />
-        </label>
-        <div className="grid gap-2 sm:col-span-2">
-          {phones.map((item, index) => (
-            <div key={index} className="flex items-end gap-2">
-              <div className="min-w-0 flex-1">
-                <PhoneField
-                  label={index === 0 ? "Телефон" : `Телефон ${index + 1}`}
-                  value={item}
-                  onChange={(digits) =>
-                    setPhones((current) => current.map((phone, phoneIndex) => (phoneIndex === index ? digits : phone)))
-                  }
-                />
-              </div>
-              {phones.length > 1 ? (
-                <button
-                  type="button"
-                  className="h-10 px-2 text-sm text-neutral-500"
-                  onClick={() => setPhones((current) => current.filter((_, phoneIndex) => phoneIndex !== index))}
-                >
-                  Прибрати
-                </button>
-              ) : null}
+      <Card>
+        <CardContent>
+          <form onSubmit={onSubmit} className="grid gap-4 sm:grid-cols-2">
+            <TextField label="Фамілія" value={surname} onChange={(event) => setSurname(event.target.value)} />
+            <TextField label="Ім’я" value={name} onChange={(event) => setName(event.target.value)} />
+            <div className="grid gap-2 sm:col-span-2">
+              {phones.map((item, index) => (
+                <div key={index} className="flex items-end gap-2">
+                  <div className="min-w-0 flex-1">
+                    <PhoneField
+                      label={index === 0 ? "Телефон" : `Телефон ${index + 1}`}
+                      value={item}
+                      onChange={(digits) =>
+                        setPhones((current) =>
+                          current.map((phone, phoneIndex) => (phoneIndex === index ? digits : phone)),
+                        )
+                      }
+                    />
+                  </div>
+                  {phones.length > 1 ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      onClick={() => setPhones((current) => current.filter((_, phoneIndex) => phoneIndex !== index))}
+                    >
+                      Прибрати
+                    </Button>
+                  ) : null}
+                </div>
+              ))}
+              <Button
+                type="button"
+                variant="link"
+                className="justify-self-start px-0"
+                onClick={() => setPhones((current) => [...current, ""])}
+              >
+                Ще номер
+              </Button>
             </div>
-          ))}
-          <button
-            type="button"
-            className="justify-self-start text-sm text-neutral-700"
-            onClick={() => setPhones((current) => [...current, ""])}
-          >
-            Ще номер
-          </button>
-        </div>
-        <label className="grid gap-1 text-sm">
-          Роль
-          <select
-            aria-label="Роль"
-            value={roleId}
-            onChange={(event) => setRoleId(event.target.value)}
-            className="h-10 rounded-md border border-neutral-300 px-3"
-          >
-            {roles.map((role) => (
-              <option key={role.id} value={role.id}>
-                {role.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="grid gap-1 text-sm">
-          Стан
-          <select
-            aria-label="Стан"
-            value={status}
-            onChange={(event) => setStatus(event.target.value as "active" | "disabled")}
-            className="h-10 rounded-md border border-neutral-300 px-3"
-          >
-            <option value="active">Активний</option>
-            <option value="disabled">Вимкнений</option>
-          </select>
-        </label>
-        <div className="sm:col-span-2">
-          <Button type="submit">Зареєструвати</Button>
-        </div>
-        {error ? (
-          <p role="alert" className="text-sm text-red-700 sm:col-span-2">
-            {error}
-          </p>
-        ) : null}
-      </form>
-      <table className="w-full border-collapse overflow-hidden rounded-lg bg-white text-left text-sm">
-        <thead className="border-b border-neutral-200 text-neutral-500">
-          <tr>
-            <th className="px-3 py-2 font-medium">Фамілія</th>
-            <th className="px-3 py-2 font-medium">Ім’я</th>
-            <th className="px-3 py-2 font-medium">Телефон</th>
-            <th className="px-3 py-2 font-medium">Роль</th>
-            <th className="px-3 py-2 font-medium">Стан</th>
-            <th className="px-3 py-2" />
-          </tr>
-        </thead>
-        <tbody>
-          {people.map((person) => (
-            <tr key={person.id} className="border-b border-neutral-100">
-              <td className="px-3 py-3">{person.surname}</td>
-              <td className="px-3 py-3">{person.name}</td>
-              <td className="px-3 py-3">{person.phones.map((item) => formatPhone(item)).join(", ")}</td>
-              <td className="px-3 py-3">{person.role_name}</td>
-              <td className="px-3 py-3">{statusLabel[person.status]}</td>
-              <td className="px-3 py-3 text-right">
-                {person.id === me.id ? null : (
-                  <button
-                    type="button"
-                    className="text-sm text-red-700"
-                    onClick={() => void remove(person)}
-                  >
-                    Видалити
-                  </button>
-                )}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+            <div className="grid gap-2">
+              <Label htmlFor="role">Роль</Label>
+              {roleId ? (
+                <Select value={roleId} onValueChange={setRoleId}>
+                  <SelectTrigger id="role" aria-label="Роль" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {roles.map((role) => (
+                      <SelectItem key={role.id} value={String(role.id)}>
+                        {role.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              ) : (
+                <Input id="role" aria-label="Роль" disabled placeholder="Роль" />
+              )}
+            </div>
+            <div className="grid gap-2">
+              <Label htmlFor="status">Стан</Label>
+              <Select value={status} onValueChange={(value) => setStatus(value as "active" | "disabled")}>
+                <SelectTrigger id="status" aria-label="Стан" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="active">Активний</SelectItem>
+                  <SelectItem value="disabled">Вимкнений</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="sm:col-span-2">
+              <Button type="submit">Зареєструвати</Button>
+            </div>
+            {error ? (
+              <p role="alert" className="text-sm text-destructive sm:col-span-2">
+                {error}
+              </p>
+            ) : null}
+          </form>
+        </CardContent>
+      </Card>
+      <Card className="py-0">
+        <CardContent className="px-0">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Фамілія</TableHead>
+                <TableHead>Ім’я</TableHead>
+                <TableHead>Телефон</TableHead>
+                <TableHead>Роль</TableHead>
+                <TableHead>Стан</TableHead>
+                <TableHead />
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {people.map((person) => (
+                <TableRow key={person.id}>
+                  <TableCell>{person.surname}</TableCell>
+                  <TableCell>{person.name}</TableCell>
+                  <TableCell>{person.phones.map((item) => formatPhone(item)).join(", ")}</TableCell>
+                  <TableCell>{person.role_name}</TableCell>
+                  <TableCell>{statusLabel[person.status]}</TableCell>
+                  <TableCell className="text-right">
+                    {person.id === me.id ? null : (
+                      <Button type="button" variant="destructive" size="sm" onClick={() => void remove(person)}>
+                        Видалити
+                      </Button>
+                    )}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </CardContent>
+      </Card>
     </main>
+  )
+}
+
+function TextField({ label, ...props }: { label: string } & ComponentProps<typeof Input>) {
+  const id = useId()
+  return (
+    <div className="grid gap-2">
+      <Label htmlFor={id}>{label}</Label>
+      <Input aria-label={label} {...props} id={id} />
+    </div>
   )
 }
 
@@ -337,16 +364,12 @@ function PhoneField({
   onChange: (digits: string) => void
 }) {
   return (
-    <label className="grid gap-1 text-sm">
-      {label}
-      <input
-        aria-label={label}
-        inputMode="numeric"
-        autoComplete="tel"
-        value={formatPhone(value)}
-        onChange={(event) => onChange(nationalDigits(event.target.value))}
-        className="h-10 rounded-md border border-neutral-300 px-3"
-      />
-    </label>
+    <TextField
+      label={label}
+      inputMode="numeric"
+      autoComplete="tel"
+      value={formatPhone(value)}
+      onChange={(event) => onChange(nationalDigits(event.target.value))}
+    />
   )
 }
