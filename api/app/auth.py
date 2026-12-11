@@ -9,6 +9,7 @@ from sqlalchemy.orm import selectinload
 
 from app.db import Session
 from app.models import User
+from app.pages import allows
 
 
 def issue_token(user_id: int) -> str:
@@ -34,10 +35,13 @@ async def require_user(
     return user
 
 
-async def require_admin(user: User = Depends(require_user)) -> User:
-    if user.role.name != "Адмін":
-        raise HTTPException(status_code=403, detail="Це може лише адмін.")
-    return user
+def require_route(route_id: str):
+    async def checker(user: User = Depends(require_user)) -> User:
+        if not allows(user.role.name, route_id):
+            raise HTTPException(status_code=403, detail="Немає доступу.")
+        return user
+
+    return checker
 
 
 async def _user_from_header(authorization: str | None, session: AsyncSession) -> User | None:

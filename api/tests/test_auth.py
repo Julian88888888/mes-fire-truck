@@ -12,11 +12,13 @@ async def test_existing_phone_can_enter(client) -> None:
     assert body["user"]["surname"] == "Тест"
     assert body["user"]["name"] == "Адмін"
     assert body["user"]["role_name"] == "Адмін"
+    assert body["pages"] == [{"id": "people", "path": "/people", "title": "Люди"}]
     assert body["token"]
 
     me = await client.get("/api/me", headers={"Authorization": f"Bearer {body['token']}"})
     assert me.status_code == 200
     assert me.json()["phone"] == "+380501119999"
+    assert me.json()["pages"] == [{"id": "people", "path": "/people", "title": "Люди"}]
 
 
 @pytest.mark.asyncio

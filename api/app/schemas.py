@@ -30,6 +30,17 @@ class LoginIn(BaseModel):
     phone: str = Field(min_length=1, max_length=32)
 
 
+class PageOut(BaseModel):
+    id: str
+    path: str
+    title: str
+
+
 class LoginOut(BaseModel):
     token: str
     user: UserOut
+    pages: list[PageOut]
+
+
+class MeOut(UserOut):
+    pages: list[PageOut]

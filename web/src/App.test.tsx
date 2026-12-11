@@ -11,6 +11,8 @@ const roles = [
   { id: 4, name: "Виконавець" },
 ]
 
+const peoplePage = { id: "people", path: "/people", title: "Люди" }
+
 const admin = {
   id: 1,
   surname: "Тест",
@@ -53,7 +55,7 @@ test("admin registers a person and the row appears", async () => {
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const url = String(input)
     if (url.endsWith("/api/auth/login")) {
-      return new Response(JSON.stringify({ token: "token", user: admin }))
+      return new Response(JSON.stringify({ token: "token", user: admin, pages: [peoplePage] }))
     }
     if (url.endsWith("/api/roles")) return new Response(JSON.stringify(roles))
     if (url.endsWith("/api/users") && init?.method === "POST") {
@@ -97,7 +99,7 @@ test("shows an error when the phone already exists", async () => {
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const url = String(input)
     if (url.endsWith("/api/auth/login")) {
-      return new Response(JSON.stringify({ token: "token", user: admin }))
+      return new Response(JSON.stringify({ token: "token", user: admin, pages: [peoplePage] }))
     }
     if (url.endsWith("/api/roles")) return new Response(JSON.stringify(roles))
     if (url.endsWith("/api/users") && init?.method === "POST") {
@@ -122,7 +124,7 @@ test("admin can register a person without a name", async () => {
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const url = String(input)
     if (url.endsWith("/api/auth/login")) {
-      return new Response(JSON.stringify({ token: "token", user: admin }))
+      return new Response(JSON.stringify({ token: "token", user: admin, pages: [peoplePage] }))
     }
     if (url.endsWith("/api/roles")) return new Response(JSON.stringify(roles))
     if (url.endsWith("/api/users") && init?.method === "POST") {
@@ -170,7 +172,7 @@ test("admin removes another person from the table", async () => {
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const url = String(input)
     if (url.endsWith("/api/auth/login")) {
-      return new Response(JSON.stringify({ token: "token", user: admin }))
+      return new Response(JSON.stringify({ token: "token", user: admin, pages: [peoplePage] }))
     }
     if (url.endsWith("/api/roles")) return new Response(JSON.stringify(roles))
     if (init?.method === "DELETE") return new Response(null, { status: 204 })
@@ -184,4 +186,77 @@ test("admin removes another person from the table", async () => {
 
   expect(screen.queryByText("Коваленко")).not.toBeInTheDocument()
   expect(screen.getByText("Тест")).toBeInTheDocument()
+})
+
+test.each([
+  ["Менеджер", "manager", "/manager"],
+  ["Технолог", "technologist", "/technologist"],
+  ["Виконавець", "executor", "/executor"],
+])("%s opens an empty page", async (title, id, path) => {
+  const user = userEvent.setup()
+  const person = { ...admin, role_name: title }
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    if (String(input).endsWith("/api/auth/login")) {
+      return new Response(
+        JSON.stringify({ token: "token", user: person, pages: [{ id, path, title }] }),
+      )
+    }
+    return new Response("{}", { status: 404 })
+  })
+
+  render(<App />)
+  fireEvent.change(await screen.findByLabelText("Телефон"), { target: { value: "+380501110000" } })
+  await user.click(screen.getByRole("button", { name: "Увійти" }))
+
+  expect(await screen.findByRole("heading", { name: title })).toBeInTheDocument()
+  expect(screen.getByRole("button", { name: "Вийти" })).toBeInTheDocument()
+  expect(screen.queryByRole("button", { name: "Зареєструвати" })).not.toBeInTheDocument()
+})
+
+test("restores the people page from the saved token", async () => {
+  sessionStorage.setItem("mes-token", "token")
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    const url = String(input)
+    if (url.endsWith("/api/me")) {
+      return new Response(JSON.stringify({ ...admin, pages: [peoplePage] }))
+    }
+    if (url.endsWith("/api/roles")) return new Response(JSON.stringify(roles))
+    if (url.endsWith("/api/users")) return new Response(JSON.stringify([admin]))
+    return new Response("{}", { status: 404 })
+  })
+
+  render(<App />)
+
+  expect(await screen.findByRole("button", { name: "Зареєструвати" })).toBeInTheDocument()
+})
+
+test("a saved session without pages shows that none exist", async () => {
+  sessionStorage.setItem("mes-token", "token")
+  vi.spyOn(globalThis, "fetch").mockResolvedValue(
+    new Response(JSON.stringify({ ...admin, surname: "Нова", name: "Роль" })),
+  )
+
+  render(<App />)
+
+  expect(await screen.findByRole("heading", { name: "Нова Роль" })).toBeInTheDocument()
+  expect(screen.getByText("Для цієї ролі сторінки ще немає.")).toBeInTheDocument()
+})
+
+test("a role without a page sees that none exists", async () => {
+  const user = userEvent.setup()
+  const person = { ...admin, surname: "Нова", name: "Роль", role_name: "Спостерігач" }
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    if (String(input).endsWith("/api/auth/login")) {
+      return new Response(JSON.stringify({ token: "token", user: person, pages: [] }))
+    }
+    return new Response("{}", { status: 404 })
+  })
+
+  render(<App />)
+  fireEvent.change(await screen.findByLabelText("Телефон"), { target: { value: "+380501110000" } })
+  await user.click(screen.getByRole("button", { name: "Увійти" }))
+
+  expect(await screen.findByRole("heading", { name: "Нова Роль" })).toBeInTheDocument()
+  expect(screen.getByText("Для цієї ролі сторінки ще немає.")).toBeInTheDocument()
+  expect(screen.queryByRole("button", { name: "Зареєструвати" })).not.toBeInTheDocument()
 })

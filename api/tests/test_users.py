@@ -1,6 +1,6 @@
 import pytest
 
-from tests.helpers import insert_user
+from tests.helpers import delete_role, insert_role, insert_user
 
 
 @pytest.mark.asyncio
@@ -110,23 +110,66 @@ async def test_empty_surname_is_rejected(client, admin) -> None:
 
 
 @pytest.mark.asyncio
-async def test_worker_cannot_register_people(client) -> None:
-    insert_user(surname="Коваленко", name="Іван", phone="+380504040404", role_id=4)
-    login = await client.post("/api/auth/login", json={"phone": "+380504040404"})
-    headers = {"Authorization": f"Bearer {login.json()['token']}"}
-    response = await client.post(
+@pytest.mark.parametrize(
+    ("role_id", "phone", "page"),
+    [
+        (2, "+380502220001", {"id": "manager", "path": "/manager", "title": "Менеджер"}),
+        (3, "+380502220002", {"id": "technologist", "path": "/technologist", "title": "Технолог"}),
+        (4, "+380502220003", {"id": "executor", "path": "/executor", "title": "Виконавець"}),
+    ],
+)
+async def test_role_opens_its_page_and_cannot_manage_people(client, role_id, phone, page) -> None:
+    insert_user(surname="Роль", name="Сторінка", phone=phone, role_id=role_id)
+    login = await client.post("/api/auth/login", json={"phone": phone})
+    assert login.status_code == 200
+    body = login.json()
+    assert body["pages"] == [page]
+    headers = {"Authorization": f"Bearer {body['token']}"}
+
+    me = await client.get("/api/me", headers=headers)
+    assert me.status_code == 200
+    assert me.json()["phone"] == phone
+    assert me.json()["pages"] == [page]
+
+    listed = await client.get("/api/users", headers=headers)
+    assert listed.status_code == 403
+    assert listed.json()["detail"] == "Немає доступу."
+    created = await client.post(
         "/api/users",
         headers=headers,
         json={
             "surname": "Новий",
             "name": "Працівник",
             "phone": "+380505050505",
-            "role_id": 4,
+            "role_id": role_id,
             "status": "active",
         },
     )
-    assert response.status_code == 403
-    assert response.json()["detail"] == "Це може лише адмін."
+    assert created.status_code == 403
+    assert created.json()["detail"] == "Немає доступу."
+    roles = await client.get("/api/roles", headers=headers)
+    assert roles.status_code == 403
+    assert roles.json()["detail"] == "Немає доступу."
+
+
+@pytest.mark.asyncio
+async def test_role_without_page_has_no_access(client) -> None:
+    role_id = insert_role("Спостерігач")
+    try:
+        insert_user(surname="Нова", name="Роль", phone="+380509990001", role_id=role_id)
+        login = await client.post("/api/auth/login", json={"phone": "+380509990001"})
+        assert login.status_code == 200
+        assert login.json()["pages"] == []
+        headers = {"Authorization": f"Bearer {login.json()['token']}"}
+        me = await client.get("/api/me", headers=headers)
+        assert me.status_code == 200
+        assert me.json()["pages"] == []
+        denied = await client.get("/api/users", headers=headers)
+        assert denied.status_code == 403
+        assert denied.json()["detail"] == "Немає доступу."
+        assert (await client.get("/api/roles", headers=headers)).status_code == 403
+    finally:
+        delete_role(role_id)
 
 
 @pytest.mark.asyncio
