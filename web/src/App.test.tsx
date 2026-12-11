@@ -15,7 +15,7 @@ const admin = {
   id: 1,
   surname: "Тест",
   name: "Адмін",
-  phones: ["+380501110000"],
+  phone: "+380501110000",
   role_id: 1,
   role_name: "Адмін",
   status: "active",
@@ -62,7 +62,7 @@ test("admin registers a person and the row appears", async () => {
           id: 2,
           surname: "Коваленко",
           name: "Іван",
-          phones: ["+380501112233"],
+          phone: "+380501112233",
           role_id: 4,
           role_name: "Виконавець",
           status: "active",
@@ -128,12 +128,13 @@ test("admin can register a person without a name", async () => {
     if (url.endsWith("/api/users") && init?.method === "POST") {
       const body = JSON.parse(String(init.body))
       expect(body.name).toBe("")
+      expect(body.phone).toBe("+380501112233")
       return new Response(
         JSON.stringify({
           id: 2,
           surname: "Коваленко",
           name: "",
-          phones: ["+380501112233"],
+          phone: "+380501112233",
           role_id: 4,
           role_name: "Виконавець",
           status: "active",
@@ -161,7 +162,7 @@ test("admin removes another person from the table", async () => {
     id: 2,
     surname: "Коваленко",
     name: "Іван",
-    phones: ["+380501112233"],
+    phone: "+380501112233",
     role_id: 4,
     role_name: "Виконавець",
     status: "active",

@@ -19,7 +19,7 @@ async def test_created_user_appears_in_list(client, admin) -> None:
         json={
             "surname": "коваленко",
             "name": "іван",
-            "phones": ["380 50 111 22 33"],
+            "phone": "380 50 111 22 33",
             "role_id": 4,
             "status": "active",
         },
@@ -28,13 +28,13 @@ async def test_created_user_appears_in_list(client, admin) -> None:
     body = created.json()
     assert body["surname"] == "Коваленко"
     assert body["name"] == "Іван"
-    assert body["phones"] == ["+380501112233"]
+    assert body["phone"] == "+380501112233"
     assert body["role_name"] == "Виконавець"
     assert body["status"] == "active"
 
     listed = await client.get("/api/users", headers=admin)
     assert listed.status_code == 200
-    phones = [number for person in listed.json() for number in person["phones"]]
+    phones = [person["phone"] for person in listed.json()]
     assert "+380501112233" in phones
 
 
@@ -43,7 +43,7 @@ async def test_duplicate_phone_is_rejected(client, admin) -> None:
     payload = {
         "surname": "Перша",
         "name": "Людина",
-        "phones": ["+380507778899"],
+        "phone": "+380507778899",
         "role_id": 2,
         "status": "active",
     }
@@ -51,7 +51,7 @@ async def test_duplicate_phone_is_rejected(client, admin) -> None:
     rejected = await client.post(
         "/api/users",
         headers=admin,
-        json={**payload, "surname": "Друга", "phones": ["0507778899"]},
+        json={**payload, "surname": "Друга", "phone": "0507778899"},
     )
     assert rejected.status_code == 409
     assert rejected.json()["detail"] == "Такий телефон уже є."
@@ -65,7 +65,7 @@ async def test_unknown_role_is_rejected(client, admin) -> None:
         json={
             "surname": "Безрольний",
             "name": "Без ролі",
-            "phones": ["+380501010101"],
+            "phone": "+380501010101",
             "role_id": 999,
             "status": "active",
         },
@@ -82,7 +82,7 @@ async def test_empty_name_is_saved(client, admin) -> None:
         json={
             "surname": "порожнє",
             "name": "   ",
-            "phones": ["+380502020202"],
+            "phone": "+380502020202",
             "role_id": 1,
             "status": "active",
         },
@@ -100,7 +100,7 @@ async def test_empty_surname_is_rejected(client, admin) -> None:
         json={
             "surname": "   ",
             "name": "Іван",
-            "phones": ["+380503030303"],
+            "phone": "+380503030303",
             "role_id": 1,
             "status": "active",
         },
@@ -120,7 +120,7 @@ async def test_worker_cannot_register_people(client) -> None:
         json={
             "surname": "Новий",
             "name": "Працівник",
-            "phones": ["+380505050505"],
+            "phone": "+380505050505",
             "role_id": 4,
             "status": "active",
         },
@@ -137,7 +137,7 @@ async def test_admin_deletes_person(client, admin) -> None:
         json={
             "surname": "Коваленко",
             "name": "Іван",
-            "phones": ["+380506060606"],
+            "phone": "+380506060606",
             "role_id": 4,
             "status": "active",
         },
@@ -147,7 +147,7 @@ async def test_admin_deletes_person(client, admin) -> None:
     assert deleted.status_code == 204
 
     listed = await client.get("/api/users", headers=admin)
-    phones = [number for person in listed.json() for number in person["phones"]]
+    phones = [person["phone"] for person in listed.json()]
     assert "+380506060606" not in phones
 
     again = await client.post(
@@ -156,7 +156,7 @@ async def test_admin_deletes_person(client, admin) -> None:
         json={
             "surname": "Коваленко",
             "name": "Іван",
-            "phones": ["+380506060606"],
+            "phone": "+380506060606",
             "role_id": 4,
             "status": "active",
         },
