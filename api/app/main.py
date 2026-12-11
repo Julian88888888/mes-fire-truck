@@ -4,10 +4,11 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.auth import get_session, issue_token, require_admin, require_user
+from app.auth import get_session, issue_token, require_route, require_user
 from app.models import Role, User
+from app.pages import pages_for
 from app.phones import normalize_phone
-from app.schemas import LoginIn, LoginOut, RoleOut, UserCreate, UserOut
+from app.schemas import LoginIn, LoginOut, MeOut, PageOut, RoleOut, UserCreate, UserOut
 
 app = FastAPI(title="MES")
 
@@ -31,6 +32,14 @@ def to_user(user: User) -> UserOut:
     )
 
 
+def page_outs(role_name: str) -> list[PageOut]:
+    return [PageOut(id=page.id, path=page.path, title=page.title) for page in pages_for(role_name)]
+
+
+def to_me(user: User) -> MeOut:
+    return MeOut(**to_user(user).model_dump(), pages=page_outs(user.role.name))
+
+
 @app.get("/api/health")
 async def health() -> dict[str, str]:
     return {"status": "ok"}
@@ -46,18 +55,18 @@ async def login(payload: LoginIn, session: AsyncSession = Depends(get_session)) 
         raise HTTPException(status_code=401, detail="Цього номера немає в списку.")
     if user.status != "active":
         raise HTTPException(status_code=401, detail="Цей номер вимкнений.")
-    return LoginOut(token=issue_token(user.id), user=to_user(user))
+    return LoginOut(token=issue_token(user.id), user=to_user(user), pages=page_outs(user.role.name))
 
 
-@app.get("/api/me", response_model=UserOut)
-async def me(user: User = Depends(require_user)) -> UserOut:
-    return to_user(user)
+@app.get("/api/me", response_model=MeOut)
+async def me(user: User = Depends(require_user)) -> MeOut:
+    return to_me(user)
 
 
 @app.get("/api/roles", response_model=list[RoleOut])
 async def list_roles(
     session: AsyncSession = Depends(get_session),
-    _: User = Depends(require_user),
+    _: User = Depends(require_route("roles.list")),
 ) -> list[Role]:
     result = await session.scalars(select(Role).order_by(Role.id))
     return list(result)
@@ -66,7 +75,7 @@ async def list_roles(
 @app.get("/api/users", response_model=list[UserOut])
 async def list_users(
     session: AsyncSession = Depends(get_session),
-    _: User = Depends(require_admin),
+    _: User = Depends(require_route("users.list")),
 ) -> list[UserOut]:
     result = await session.scalars(
         select(User).options(selectinload(User.role)).order_by(User.id.desc())
@@ -78,7 +87,7 @@ async def list_users(
 async def create_user(
     payload: UserCreate,
     session: AsyncSession = Depends(get_session),
-    _: User = Depends(require_admin),
+    _: User = Depends(require_route("users.create")),
 ) -> UserOut:
     role = await session.get(Role, payload.role_id)
     if role is None:
@@ -111,7 +120,7 @@ async def create_user(
 async def delete_user(
     user_id: int,
     session: AsyncSession = Depends(get_session),
-    current: User = Depends(require_admin),
+    current: User = Depends(require_route("users.delete")),
 ) -> None:
     if user_id == current.id:
         raise HTTPException(status_code=422, detail="Себе видалити не можна.")

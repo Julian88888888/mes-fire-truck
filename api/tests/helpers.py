@@ -3,6 +3,24 @@ import os
 import psycopg
 
 
+def insert_role(name: str) -> int:
+    url = os.environ["ALEMBIC_DATABASE_URL"].replace("+psycopg", "", 1)
+    with psycopg.connect(url, autocommit=True) as connection:
+        row = connection.execute(
+            "INSERT INTO roles (name) VALUES (%s) RETURNING id",
+            (name,),
+        ).fetchone()
+        assert row is not None
+        return int(row[0])
+
+
+def delete_role(role_id: int) -> None:
+    url = os.environ["ALEMBIC_DATABASE_URL"].replace("+psycopg", "", 1)
+    with psycopg.connect(url, autocommit=True) as connection:
+        connection.execute("DELETE FROM users WHERE role_id = %s", (role_id,))
+        connection.execute("DELETE FROM roles WHERE id = %s", (role_id,))
+
+
 def insert_user(
     *,
     surname: str,
