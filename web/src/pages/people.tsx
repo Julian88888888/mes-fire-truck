@@ -2,6 +2,7 @@ import { FormEvent, useEffect, useState } from "react"
 
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
+import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import {
@@ -21,7 +22,7 @@ import {
 } from "@/components/ui/table"
 import { PhoneField, TextField } from "@/fields"
 import { canonicalPhone, formatPhone } from "@/phone"
-import type { PageProps, Person, Role } from "@/types"
+import type { Operation, PageProps, Person, Role } from "@/types"
 
 const statusLabel = { active: "Активний", disabled: "Вимкнений" }
 
@@ -36,21 +37,31 @@ function authHeaders(token: string) {
 
 export function PeoplePage({ token, me, onLogout }: PageProps) {
   const [roles, setRoles] = useState<Role[]>([])
+  const [operations, setOperations] = useState<Operation[]>([])
   const [people, setPeople] = useState<Person[]>([])
   const [surname, setSurname] = useState("")
   const [name, setName] = useState("")
   const [phone, setPhone] = useState("")
   const [roleId, setRoleId] = useState("")
+  const [grade, setGrade] = useState("")
+  const [skillIds, setSkillIds] = useState<number[]>([])
   const [status, setStatus] = useState<"active" | "disabled">("active")
   const [error, setError] = useState("")
+  const executor = roles.find((role) => String(role.id) === roleId)?.name === "Виконавець"
 
   useEffect(() => {
     void Promise.all([
       fetch("/api/roles", { headers: authHeaders(token) }).then((response) => response.json()),
       fetch("/api/users", { headers: authHeaders(token) }).then((response) => response.json()),
-    ]).then(([nextRoles, nextPeople]: [Role[], Person[]]) => {
+      fetch("/api/operations", { headers: authHeaders(token) }).then(async (response) => {
+        if (!response.ok) return []
+        const body = (await response.json()) as Operation[]
+        return Array.isArray(body) ? body : []
+      }),
+    ]).then(([nextRoles, nextPeople, nextOperations]: [Role[], Person[], Operation[]]) => {
       setRoles(nextRoles)
       setPeople(nextPeople)
+      setOperations(nextOperations)
       setRoleId(String(nextRoles[3]?.id ?? nextRoles[0]?.id ?? ""))
     })
   }, [token])
@@ -63,6 +74,10 @@ export function PeoplePage({ token, me, onLogout }: PageProps) {
       setError("Вкажіть телефон у форматі +380.")
       return
     }
+    if (executor && !grade) {
+      setError("Вкажіть розряд.")
+      return
+    }
     const response = await fetch("/api/users", {
       method: "POST",
       headers: { "Content-Type": "application/json", ...authHeaders(token) },
@@ -72,6 +87,7 @@ export function PeoplePage({ token, me, onLogout }: PageProps) {
         phone: canonical,
         role_id: Number(roleId),
         status,
+        ...(executor ? { grade: Number(grade), operation_ids: skillIds } : {}),
       }),
     })
     if (!response.ok) {
@@ -83,6 +99,8 @@ export function PeoplePage({ token, me, onLogout }: PageProps) {
     setSurname("")
     setName("")
     setPhone("")
+    setGrade("")
+    setSkillIds([])
   }
 
   async function remove(person: Person) {
@@ -146,6 +164,41 @@ export function PeoplePage({ token, me, onLogout }: PageProps) {
                 </SelectContent>
               </Select>
             </div>
+            {executor ? (
+              <div className="grid gap-2">
+                <Label htmlFor="grade">Розряд</Label>
+                <Select value={grade || undefined} onValueChange={setGrade}>
+                  <SelectTrigger id="grade" aria-label="Розряд" className="w-full">
+                    <SelectValue placeholder="Розряд" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {["1", "2", "3", "4", "5"].map((level) => (
+                      <SelectItem key={level} value={level}>
+                        {level}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            ) : null}
+            {executor
+              ? operations.map((operation) => (
+                  <div key={operation.id} className="flex items-center gap-2">
+                    <Checkbox
+                      id={`skill-${operation.id}`}
+                      checked={skillIds.includes(operation.id)}
+                      onCheckedChange={(checked) =>
+                        setSkillIds((current) =>
+                          checked
+                            ? [...current, operation.id]
+                            : current.filter((id) => id !== operation.id),
+                        )
+                      }
+                    />
+                    <Label htmlFor={`skill-${operation.id}`}>{operation.name}</Label>
+                  </div>
+                ))
+              : null}
             <div className="sm:col-span-2">
               <Button type="submit">Зареєструвати</Button>
             </div>
@@ -166,6 +219,8 @@ export function PeoplePage({ token, me, onLogout }: PageProps) {
                 <TableHead>Ім’я</TableHead>
                 <TableHead>Телефон</TableHead>
                 <TableHead>Роль</TableHead>
+                <TableHead>Розряд</TableHead>
+                <TableHead>Операції</TableHead>
                 <TableHead>Стан</TableHead>
                 <TableHead />
               </TableRow>
@@ -177,6 +232,8 @@ export function PeoplePage({ token, me, onLogout }: PageProps) {
                   <TableCell>{person.name}</TableCell>
                   <TableCell>{formatPhone(person.phone)}</TableCell>
                   <TableCell>{person.role_name}</TableCell>
+                  <TableCell>{person.grade ?? ""}</TableCell>
+                  <TableCell>{(person.operations ?? []).map((item) => item.name).join(", ")}</TableCell>
                   <TableCell>{statusLabel[person.status]}</TableCell>
                   <TableCell className="text-right">
                     {person.id === me.id ? null : (

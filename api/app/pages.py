@@ -16,11 +16,24 @@ PAGES: tuple[Page, ...] = (
         "people",
         "/people",
         "Люди",
-        frozenset({"roles.list", "users.list", "users.create", "users.delete"}),
+        frozenset({"roles.list", "users.list", "users.create", "users.delete", "operations.list"}),
     ),
-    Page("Менеджер", "manager", "/manager", "Менеджер", frozenset()),
+    Page(
+        "Менеджер",
+        "operations",
+        "/operations",
+        "Операції",
+        frozenset({"operations.list", "operations.create", "parts.list", "parts.create"}),
+    ),
+    Page(
+        "Менеджер",
+        "distribution",
+        "/distribution",
+        "Розподіл",
+        frozenset({"batches.create", "batches.list", "executors.list", "executors.steps"}),
+    ),
     Page("Технолог", "technologist", "/technologist", "Технолог", frozenset()),
-    Page("Виконавець", "executor", "/executor", "Виконавець", frozenset()),
+    Page("Виконавець", "executor", "/executor", "Виконавець", frozenset({"work.list", "work.finish"})),
 )
 
 

@@ -52,7 +52,9 @@ def migrated_database() -> None:
 def clean_users() -> None:
     url = os.environ["ALEMBIC_DATABASE_URL"].replace("+psycopg", "", 1)
     with psycopg.connect(url, autocommit=True) as connection:
-        connection.execute("TRUNCATE users RESTART IDENTITY CASCADE")
+        connection.execute(
+            "TRUNCATE route_steps, batches, user_operations, part_operations, parts, operations, users RESTART IDENTITY CASCADE"
+        )
 
 
 @pytest.fixture

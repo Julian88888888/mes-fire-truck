@@ -38,3 +38,26 @@ def insert_user(
             """,
             (surname, name, phone, role_id, status),
         )
+
+
+def insert_open_step(user_id: int, minutes: int, *, finished: bool = False) -> None:
+    url = os.environ["ALEMBIC_DATABASE_URL"].replace("+psycopg", "", 1)
+    with psycopg.connect(url, autocommit=True) as connection:
+        row = connection.execute(
+            """
+            INSERT INTO batches (part_name, quantity, appeared_at)
+            VALUES ('Навантаження', 1, NOW())
+            RETURNING id
+            """
+        ).fetchone()
+        assert row is not None
+        connection.execute(
+            """
+            INSERT INTO route_steps (
+                batch_id, position, operation_name, complexity, norm_seconds,
+                assignee_id, appeared_at, finished_at
+            )
+            VALUES (%s, 0, 'Навантаження', 1, %s, %s, NOW(), CASE WHEN %s THEN NOW() ELSE NULL END)
+            """,
+            (row[0], minutes * 60, user_id, finished),
+        )

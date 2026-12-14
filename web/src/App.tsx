@@ -1,4 +1,5 @@
 import { FormEvent, useEffect, useState } from "react"
+import { BrowserRouter, Navigate, useInRouterContext, useLocation } from "react-router"
 
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
@@ -22,6 +23,12 @@ function readPages(body: { pages?: AppPage[] }): AppPage[] {
 }
 
 export default function App() {
+  const routed = <Session />
+  if (useInRouterContext()) return routed
+  return <BrowserRouter>{routed}</BrowserRouter>
+}
+
+function Session() {
   const [ready, setReady] = useState(false)
   const [token, setToken] = useState<string | null>(null)
   const [me, setMe] = useState<Person | null>(null)
@@ -63,10 +70,29 @@ export default function App() {
 
   if (!ready) return <main />
   if (!me || !token) return <Login onEnter={enter} />
-  const page = pages[0]
-  const Page = page ? pageComponents[page.id] : undefined
-  if (!page || !Page) return <MissingPage person={me} onLogout={logout} />
-  return <Page token={token} me={me} page={page} onLogout={logout} />
+  if (pages.length === 0) return <MissingPage person={me} onLogout={logout} />
+  return <Authed token={token} me={me} pages={pages} onLogout={logout} />
+}
+
+function Authed({
+  token,
+  me,
+  pages,
+  onLogout,
+}: {
+  token: string
+  me: Person
+  pages: AppPage[]
+  onLogout: () => void
+}) {
+  const location = useLocation()
+  const page = [...pages]
+    .filter((item) => location.pathname === item.path || location.pathname.startsWith(`${item.path}/`))
+    .sort((left, right) => right.path.length - left.path.length)[0]
+  if (!page) return <Navigate to={pages[0].path} replace />
+  const Page = pageComponents[page.id]
+  if (!Page) return <MissingPage person={me} onLogout={onLogout} />
+  return <Page token={token} me={me} page={page} pages={pages} onLogout={onLogout} />
 }
 
 function Login({ onEnter }: { onEnter: (token: string, user: Person, pages: AppPage[]) => void }) {
