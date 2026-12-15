@@ -2,10 +2,10 @@ import { FormEvent, useEffect, useState } from "react"
 
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
-import { PhoneField } from "@/fields"
+import { canonicalCode } from "@/code"
+import { TextField } from "@/fields"
 import { pageComponents } from "@/pages"
 import { MissingPage } from "@/pages/missing"
-import { canonicalPhone } from "@/phone"
 import type { AppPage, Person } from "@/types"
 
 async function readError(response: Response) {
@@ -70,21 +70,21 @@ export default function App() {
 }
 
 function Login({ onEnter }: { onEnter: (token: string, user: Person, pages: AppPage[]) => void }) {
-  const [phone, setPhone] = useState("")
+  const [code, setCode] = useState("")
   const [error, setError] = useState("")
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault()
     setError("")
-    const canonical = canonicalPhone(phone)
+    const canonical = canonicalCode(code)
     if (!canonical) {
-      setError("Вкажіть телефон у форматі +380.")
+      setError("Вкажіть код із 6–9 латинських літер і цифр.")
       return
     }
     const response = await fetch("/api/auth/login", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ phone: canonical }),
+      body: JSON.stringify({ employee_code: canonical }),
     })
     if (!response.ok) {
       setError(await readError(response))
@@ -98,12 +98,17 @@ function Login({ onEnter }: { onEnter: (token: string, user: Person, pages: AppP
     <main className="mx-auto flex min-h-svh max-w-md flex-col justify-center gap-6 px-6 py-16">
       <div className="grid gap-2">
         <h1 className="font-heading text-2xl font-medium tracking-tight">Вхід</h1>
-        <p className="text-sm text-muted-foreground">Введіть один номер, який уже є в списку.</p>
+        <p className="text-sm text-muted-foreground">Введіть код працівника.</p>
       </div>
       <Card>
         <CardContent>
           <form onSubmit={onSubmit} className="grid gap-4">
-            <PhoneField value={phone} onChange={setPhone} />
+            <TextField
+              label="Код"
+              autoComplete="off"
+              value={code}
+              onChange={(event) => setCode(event.target.value)}
+            />
             <Button type="submit">Увійти</Button>
             {error ? (
               <p role="alert" className="text-sm text-destructive">

@@ -64,7 +64,13 @@ async def client():
 
 @pytest.fixture
 async def admin(client):
-    insert_user(surname="Тест", name="Адмін", phone="+380501110000", role_id=1)
-    response = await client.post("/api/auth/login", json={"phone": "+380 50 111 00 00"})
+    insert_user(
+        surname="Тест",
+        name="Адмін",
+        phone="+380501110000",
+        role_id=1,
+        employee_code="ADMIN1",
+    )
+    response = await client.post("/api/auth/login", json={"employee_code": "admin1"})
     assert response.status_code == 200
     return {"Authorization": f"Bearer {response.json()['token']}"}

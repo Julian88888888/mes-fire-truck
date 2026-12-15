@@ -16,7 +16,7 @@ PAGES: tuple[Page, ...] = (
         "people",
         "/people",
         "Люди",
-        frozenset({"roles.list", "users.list", "users.create", "users.delete"}),
+        frozenset({"roles.list", "users.list", "users.create", "users.update", "users.delete"}),
     ),
     Page("Менеджер", "manager", "/manager", "Менеджер", frozenset()),
     Page("Технолог", "technologist", "/technologist", "Технолог", frozenset()),

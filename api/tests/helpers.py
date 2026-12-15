@@ -27,14 +27,16 @@ def insert_user(
     name: str,
     role_id: int,
     phone: str,
+    employee_code: str,
     status: str = "active",
+    absence: str = "none",
 ) -> None:
     url = os.environ["ALEMBIC_DATABASE_URL"].replace("+psycopg", "", 1)
     with psycopg.connect(url, autocommit=True) as connection:
         connection.execute(
             """
-            INSERT INTO users (surname, name, phone, role_id, status)
-            VALUES (%s, %s, %s, %s, %s)
+            INSERT INTO users (surname, name, phone, role_id, status, employee_code, absence)
+            VALUES (%s, %s, %s, %s, %s, %s, %s)
             """,
-            (surname, name, phone, role_id, status),
+            (surname, name, phone, role_id, status, employee_code, absence),
         )
