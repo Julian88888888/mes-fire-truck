@@ -1,4 +1,4 @@
-export type Role = { id: number; name: string }
+export type Role = { id: number; code: string; name: string }
 
 export type Person = {
   id: number

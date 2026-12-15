@@ -44,17 +44,17 @@ _PEOPLE_MANAGER = frozenset(
 
 
 PAGES: tuple[Page, ...] = (
-    Page("Адмін", "admin", "/admin", "Керування", frozenset()),
-    Page("Адмін", "people", "/people", "Люди", _PEOPLE_ADMIN),
-    Page("Адмін", "operations", "/operations", "Операції", _OPERATION_ROUTES),
-    Page("Адмін", "assignments", "/assignments", "Призначення", _ASSIGNMENT_ROUTES),
-    Page("Менеджер", "manager", "/manager", "Менеджер", frozenset()),
-    Page("Менеджер", "people", "/people", "Люди", _PEOPLE_MANAGER),
-    Page("Менеджер", "operations", "/operations", "Операції", _OPERATION_ROUTES),
-    Page("Менеджер", "assignments", "/assignments", "Призначення", _ASSIGNMENT_ROUTES),
-    Page("Технолог", "technologist", "/technologist", "Технолог", frozenset()),
+    Page("admin", "admin", "/admin", "Керування", frozenset()),
+    Page("admin", "people", "/people", "Люди", _PEOPLE_ADMIN),
+    Page("admin", "operations", "/operations", "Операції", _OPERATION_ROUTES),
+    Page("admin", "assignments", "/assignments", "Призначення", _ASSIGNMENT_ROUTES),
+    Page("manager", "manager", "/manager", "Менеджер", frozenset()),
+    Page("manager", "people", "/people", "Люди", _PEOPLE_MANAGER),
+    Page("manager", "operations", "/operations", "Операції", _OPERATION_ROUTES),
+    Page("manager", "assignments", "/assignments", "Призначення", _ASSIGNMENT_ROUTES),
+    Page("technologist", "technologist", "/technologist", "Технолог", frozenset()),
     Page(
-        "Виконавець",
+        "executor",
         "executor",
         "/executor",
         "Виконавець",
@@ -63,9 +63,9 @@ PAGES: tuple[Page, ...] = (
 )
 
 
-def pages_for(role_name: str) -> list[Page]:
-    return [page for page in PAGES if page.role == role_name]
+def pages_for(role_code: str) -> list[Page]:
+    return [page for page in PAGES if page.role == role_code]
 
 
-def allows(role_name: str, route_id: str) -> bool:
-    return any(route_id in page.routes for page in pages_for(role_name))
+def allows(role_code: str, route_id: str) -> bool:
+    return any(route_id in page.routes for page in pages_for(role_code))

@@ -19,7 +19,7 @@ from app.schemas import (
 
 router = APIRouter()
 
-EXECUTOR_ROLE = "Виконавець"
+EXECUTOR_ROLE = "executor"
 
 
 def to_operation(operation: Operation) -> OperationOut:
@@ -82,7 +82,7 @@ async def _executor_or_error(session: AsyncSession, user_id: int) -> User:
     )
     if user is None:
         raise HTTPException(status_code=404, detail="Такої людини немає.")
-    if user.role.name != EXECUTOR_ROLE:
+    if user.role.code != EXECUTOR_ROLE:
         raise HTTPException(status_code=422, detail="Призначати можна лише виконавцю.")
     return user
 
@@ -194,7 +194,7 @@ async def list_executors(
     result = await session.scalars(
         select(User)
         .join(User.role)
-        .where(Role.name == EXECUTOR_ROLE)
+        .where(Role.code == EXECUTOR_ROLE)
         .order_by(User.surname, User.name, User.id)
     )
     return [

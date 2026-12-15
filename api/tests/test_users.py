@@ -16,11 +16,15 @@ def person(**overrides: object) -> dict[str, object]:
 
 
 @pytest.mark.asyncio
-async def test_four_roles_exist(client, admin) -> None:
+async def test_roles_keep_stable_codes(client, admin) -> None:
     response = await client.get("/api/roles", headers=admin)
     assert response.status_code == 200
-    names = [role["name"] for role in response.json()]
-    assert names == ["Адмін", "Менеджер", "Технолог", "Виконавець"]
+    assert [(role["id"], role["code"], role["name"]) for role in response.json()] == [
+        (1, "admin", "Адмін"),
+        (2, "manager", "Менеджер"),
+        (3, "technologist", "Технолог"),
+        (4, "executor", "Виконавець"),
+    ]
 
 
 @pytest.mark.asyncio
@@ -190,7 +194,7 @@ async def test_role_opens_its_page_and_cannot_manage_people(client, role_id, pho
 
 @pytest.mark.asyncio
 async def test_role_without_page_has_no_access(client) -> None:
-    role_id = insert_role("Спостерігач")
+    role_id = insert_role("Спостерігач", "watcher")
     try:
         insert_user(
             surname="Нова",

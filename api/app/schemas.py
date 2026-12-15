@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field
 
 class RoleOut(BaseModel):
     id: int
+    code: str
     name: str
 
 

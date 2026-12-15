@@ -5,10 +5,10 @@ import { beforeEach, expect, test, vi } from "vitest"
 import App from "./App"
 
 const roles = [
-  { id: 1, name: "Адмін" },
-  { id: 2, name: "Менеджер" },
-  { id: 3, name: "Технолог" },
-  { id: 4, name: "Виконавець" },
+  { id: 1, code: "admin", name: "Адмін" },
+  { id: 2, code: "manager", name: "Менеджер" },
+  { id: 3, code: "technologist", name: "Технолог" },
+  { id: 4, code: "executor", name: "Виконавець" },
 ]
 
 const peoplePage = {

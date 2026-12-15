@@ -37,7 +37,7 @@ def to_user(user: User) -> UserOut:
     )
 
 
-def page_outs(role_name: str) -> list[PageOut]:
+def page_outs(role_code: str) -> list[PageOut]:
     return [
         PageOut(
             id=page.id,
@@ -45,12 +45,12 @@ def page_outs(role_name: str) -> list[PageOut]:
             title=page.title,
             routes=sorted(page.routes),
         )
-        for page in pages_for(role_name)
+        for page in pages_for(role_code)
     ]
 
 
 def to_me(user: User) -> MeOut:
-    return MeOut(**to_user(user).model_dump(), pages=page_outs(user.role.name))
+    return MeOut(**to_user(user).model_dump(), pages=page_outs(user.role.code))
 
 
 @app.get("/api/health")
@@ -68,7 +68,7 @@ async def login(payload: LoginIn, session: AsyncSession = Depends(get_session)) 
         raise HTTPException(status_code=401, detail="Такого коду немає.")
     if user.status != "active":
         raise HTTPException(status_code=401, detail="Цей код вимкнений.")
-    return LoginOut(token=issue_token(user.id), user=to_user(user), pages=page_outs(user.role.name))
+    return LoginOut(token=issue_token(user.id), user=to_user(user), pages=page_outs(user.role.code))
 
 
 @app.get("/api/me", response_model=MeOut)

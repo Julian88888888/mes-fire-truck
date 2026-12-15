@@ -37,7 +37,7 @@ async def require_user(
 
 def require_route(route_id: str):
     async def checker(user: User = Depends(require_user)) -> User:
-        if not allows(user.role.name, route_id):
+        if not allows(user.role.code, route_id):
             raise HTTPException(status_code=403, detail="Немає доступу.")
         return user
 
