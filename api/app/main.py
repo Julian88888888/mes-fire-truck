@@ -7,11 +7,13 @@ from sqlalchemy.orm import selectinload
 from app.auth import get_session, issue_token, require_route, require_user
 from app.codes import next_employee_code, normalize_employee_code
 from app.models import Role, User
+from app.operations import router as operations_router
 from app.pages import pages_for
 from app.phones import normalize_phone
 from app.schemas import LoginIn, LoginOut, MeOut, PageOut, RoleOut, UserCreate, UserOut, UserPatch
 
 app = FastAPI(title="MES")
+app.include_router(operations_router)
 
 
 def capital_first(value: str) -> str:
@@ -36,7 +38,15 @@ def to_user(user: User) -> UserOut:
 
 
 def page_outs(role_name: str) -> list[PageOut]:
-    return [PageOut(id=page.id, path=page.path, title=page.title) for page in pages_for(role_name)]
+    return [
+        PageOut(
+            id=page.id,
+            path=page.path,
+            title=page.title,
+            routes=sorted(page.routes),
+        )
+        for page in pages_for(role_name)
+    ]
 
 
 def to_me(user: User) -> MeOut:

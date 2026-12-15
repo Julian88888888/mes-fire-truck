@@ -2,12 +2,18 @@ import type { ComponentType } from "react"
 
 import type { PageProps } from "@/types"
 
-import { EmptyPage } from "./empty"
+import { AssignmentsPage } from "./assignments"
+import { ExecutorPage } from "./executor"
+import { HomePage } from "./home"
+import { OperationsPage } from "./operations"
 import { PeoplePage } from "./people"
 
 export const pageComponents: Record<string, ComponentType<PageProps>> = {
+  admin: HomePage,
+  manager: HomePage,
+  technologist: HomePage,
+  executor: ExecutorPage,
   people: PeoplePage,
-  manager: EmptyPage,
-  technologist: EmptyPage,
-  executor: EmptyPage,
+  operations: OperationsPage,
+  assignments: AssignmentsPage,
 }

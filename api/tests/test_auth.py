@@ -1,5 +1,6 @@
 import pytest
 
+from tests.expected_pages import ADMIN_PAGES
 from tests.helpers import insert_user
 
 
@@ -19,14 +20,14 @@ async def test_existing_code_can_enter(client) -> None:
     assert body["user"]["name"] == "Адмін"
     assert body["user"]["role_name"] == "Адмін"
     assert body["user"]["employee_code"] == "AB12CD"
-    assert body["pages"] == [{"id": "people", "path": "/people", "title": "Люди"}]
+    assert body["pages"] == ADMIN_PAGES
     assert body["token"]
 
     me = await client.get("/api/me", headers={"Authorization": f"Bearer {body['token']}"})
     assert me.status_code == 200
     assert me.json()["phone"] == "+380501119999"
     assert me.json()["employee_code"] == "AB12CD"
-    assert me.json()["pages"] == [{"id": "people", "path": "/people", "title": "Люди"}]
+    assert me.json()["pages"] == ADMIN_PAGES
 
 
 @pytest.mark.asyncio
