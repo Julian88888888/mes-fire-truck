@@ -97,7 +97,7 @@ async def create_user(
         raise HTTPException(status_code=422, detail="Оберіть роль зі списку.")
     surname = payload.surname.strip()
     if not surname:
-        raise HTTPException(status_code=422, detail="Вкажіть фамілію.")
+        raise HTTPException(status_code=422, detail="Вкажіть прізвище.")
     phone = normalize_phone(payload.phone)
     created_id: int | None = None
     for _ in range(5):
@@ -145,7 +145,7 @@ async def update_user(
         if "surname" in fields:
             surname = (payload.surname or "").strip()
             if not surname:
-                raise HTTPException(status_code=422, detail="Вкажіть фамілію.")
+                raise HTTPException(status_code=422, detail="Вкажіть прізвище.")
             user.surname = capital_first(surname)
         if "name" in fields:
             user.name = capital_first(payload.name or "")

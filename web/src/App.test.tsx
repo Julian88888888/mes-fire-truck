@@ -42,7 +42,7 @@ test("opens on login with a code field", async () => {
   expect(screen.getByLabelText("Код")).toHaveValue("")
   expect(screen.queryByLabelText("Телефон")).not.toBeInTheDocument()
   expect(screen.getByRole("button", { name: "Увійти" })).toBeInTheDocument()
-  expect(screen.queryByLabelText("Фамілія")).not.toBeInTheDocument()
+  expect(screen.queryByLabelText("Прізвище")).not.toBeInTheDocument()
 })
 
 test("rejects a code that is not in the list", async () => {
@@ -95,7 +95,7 @@ test("admin registers a person and the row appears", async () => {
   await enterAsAdmin(user)
 
   expect(await screen.findByRole("button", { name: "Зареєструвати" })).toBeInTheDocument()
-  await user.type(screen.getByLabelText("Фамілія"), "Коваленко")
+  await user.type(screen.getByLabelText("Прізвище"), "Коваленко")
   await user.type(screen.getByLabelText("Ім’я"), "Іван")
   fireEvent.change(screen.getByLabelText("Телефон"), { target: { value: "+380501112233" } })
   expect(screen.queryByLabelText("Код")).not.toBeInTheDocument()
@@ -141,7 +141,7 @@ test("admin can register a person without a name", async () => {
 
   render(<App />)
   await enterAsAdmin(user)
-  await user.type(await screen.findByLabelText("Фамілія"), "Коваленко")
+  await user.type(await screen.findByLabelText("Прізвище"), "Коваленко")
   fireEvent.change(screen.getByLabelText("Телефон"), { target: { value: "+380501112233" } })
   await user.click(screen.getByRole("button", { name: "Зареєструвати" }))
 
@@ -223,8 +223,8 @@ test("admin corrects a typed name and phone", async () => {
   await enterAsAdmin(user)
   await user.click(await screen.findByRole("button", { name: "Редагувати Коваленко" }))
   const dialog = await screen.findByRole("dialog")
-  await user.clear(within(dialog).getByLabelText("Фамілія"))
-  await user.type(within(dialog).getByLabelText("Фамілія"), "Петренко")
+  await user.clear(within(dialog).getByLabelText("Прізвище"))
+  await user.type(within(dialog).getByLabelText("Прізвище"), "Петренко")
   fireEvent.change(within(dialog).getByLabelText("Телефон"), { target: { value: "+380509998877" } })
   await user.click(within(dialog).getByRole("button", { name: "Зберегти" }))
 

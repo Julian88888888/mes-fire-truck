@@ -100,7 +100,7 @@ async def test_empty_surname_is_rejected(client, admin) -> None:
         json=person(surname="   ", phone="+380503030303", role_id=1),
     )
     assert response.status_code == 422
-    assert response.json()["detail"] == "Вкажіть фамілію."
+    assert response.json()["detail"] == "Вкажіть прізвище."
 
 
 @pytest.mark.asyncio
@@ -384,7 +384,7 @@ async def test_edit_rejects_empty_surname(client, admin) -> None:
         json={"surname": "   ", "name": "Іван", "phone": "+380501112233"},
     )
     assert response.status_code == 422
-    assert response.json()["detail"] == "Вкажіть фамілію."
+    assert response.json()["detail"] == "Вкажіть прізвище."
 
 
 @pytest.mark.asyncio

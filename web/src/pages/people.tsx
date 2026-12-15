@@ -177,7 +177,7 @@ export function PeoplePage({ token, me, onLogout }: PageProps) {
       <Card>
         <CardContent>
           <form onSubmit={onSubmit} className="grid gap-4 sm:grid-cols-2">
-            <TextField label="Фамілія" value={surname} onChange={(event) => setSurname(event.target.value)} />
+            <TextField label="Прізвище" value={surname} onChange={(event) => setSurname(event.target.value)} />
             <TextField label="Ім’я" value={name} onChange={(event) => setName(event.target.value)} />
             <PhoneField value={phone} onChange={setPhone} />
             <div className="grid gap-2">
@@ -227,7 +227,7 @@ export function PeoplePage({ token, me, onLogout }: PageProps) {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Фамілія</TableHead>
+                <TableHead>Прізвище</TableHead>
                 <TableHead>Ім’я</TableHead>
                 <TableHead>Телефон</TableHead>
                 <TableHead>Код</TableHead>
@@ -348,7 +348,7 @@ export function PeoplePage({ token, me, onLogout }: PageProps) {
             <DialogDescription>Код {editing?.employee_code} лишається тим самим.</DialogDescription>
           </DialogHeader>
           <form onSubmit={onEdit} className="grid gap-4">
-            <TextField label="Фамілія" value={editSurname} onChange={(event) => setEditSurname(event.target.value)} />
+            <TextField label="Прізвище" value={editSurname} onChange={(event) => setEditSurname(event.target.value)} />
             <TextField label="Ім’я" value={editName} onChange={(event) => setEditName(event.target.value)} />
             <PhoneField value={editPhone} onChange={setEditPhone} />
             {error ? (
