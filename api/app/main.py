@@ -7,11 +7,13 @@ from sqlalchemy.orm import selectinload
 from app.auth import get_session, issue_token, require_route, require_user
 from app.codes import next_employee_code, normalize_employee_code
 from app.models import Role, User
+from app.operations import router as operations_router
 from app.pages import pages_for
 from app.phones import normalize_phone
 from app.schemas import LoginIn, LoginOut, MeOut, PageOut, RoleOut, UserCreate, UserOut, UserPatch
 
 app = FastAPI(title="MES")
+app.include_router(operations_router)
 
 
 def capital_first(value: str) -> str:
@@ -35,12 +37,20 @@ def to_user(user: User) -> UserOut:
     )
 
 
-def page_outs(role_name: str) -> list[PageOut]:
-    return [PageOut(id=page.id, path=page.path, title=page.title) for page in pages_for(role_name)]
+def page_outs(role_code: str) -> list[PageOut]:
+    return [
+        PageOut(
+            id=page.id,
+            path=page.path,
+            title=page.title,
+            routes=sorted(page.routes),
+        )
+        for page in pages_for(role_code)
+    ]
 
 
 def to_me(user: User) -> MeOut:
-    return MeOut(**to_user(user).model_dump(), pages=page_outs(user.role.name))
+    return MeOut(**to_user(user).model_dump(), pages=page_outs(user.role.code))
 
 
 @app.get("/api/health")
@@ -58,7 +68,7 @@ async def login(payload: LoginIn, session: AsyncSession = Depends(get_session)) 
         raise HTTPException(status_code=401, detail="Такого коду немає.")
     if user.status != "active":
         raise HTTPException(status_code=401, detail="Цей код вимкнений.")
-    return LoginOut(token=issue_token(user.id), user=to_user(user), pages=page_outs(user.role.name))
+    return LoginOut(token=issue_token(user.id), user=to_user(user), pages=page_outs(user.role.code))
 
 
 @app.get("/api/me", response_model=MeOut)

@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -5,6 +6,7 @@ from pydantic import BaseModel, Field
 
 class RoleOut(BaseModel):
     id: int
+    code: str
     name: str
 
 
@@ -45,6 +47,48 @@ class PageOut(BaseModel):
     id: str
     path: str
     title: str
+    routes: list[str]
+
+
+class OperationCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    description: str = Field(default="", max_length=2000)
+
+
+class OperationUpdate(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    description: str = Field(default="", max_length=2000)
+    is_active: bool
+
+
+class OperationOut(BaseModel):
+    id: int
+    code: str
+    name: str
+    description: str
+    is_active: bool
+    created_at: datetime
+    updated_at: datetime
+
+
+class ExecutorOut(BaseModel):
+    id: int
+    surname: str
+    name: str
+    employee_code: str
+    status: Literal["active", "disabled"]
+
+
+class AssignmentIn(BaseModel):
+    operation_id: int
+    skill_level: int
+
+
+class AssignmentOut(BaseModel):
+    operation_id: int
+    code: str
+    name: str
+    skill_level: int
 
 
 class LoginOut(BaseModel):

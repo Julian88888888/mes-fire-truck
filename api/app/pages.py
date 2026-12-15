@@ -10,23 +10,62 @@ class Page:
     routes: frozenset[str]
 
 
-PAGES: tuple[Page, ...] = (
-    Page(
-        "Адмін",
-        "people",
-        "/people",
-        "Люди",
-        frozenset({"roles.list", "users.list", "users.create", "users.update", "users.delete"}),
-    ),
-    Page("Менеджер", "manager", "/manager", "Менеджер", frozenset()),
-    Page("Технолог", "technologist", "/technologist", "Технолог", frozenset()),
-    Page("Виконавець", "executor", "/executor", "Виконавець", frozenset()),
+_OPERATION_ROUTES = frozenset(
+    {
+        "operations.list",
+        "operations.create",
+        "operations.update",
+        "operations.delete",
+    }
+)
+_ASSIGNMENT_ROUTES = frozenset(
+    {
+        "executors.list",
+        "user_operations.read",
+        "user_operations.replace",
+    }
+)
+_PEOPLE_ADMIN = frozenset(
+    {
+        "roles.list",
+        "users.list",
+        "users.create",
+        "users.update",
+        "users.delete",
+    }
+)
+_PEOPLE_MANAGER = frozenset(
+    {
+        "roles.list",
+        "users.list",
+        "users.update",
+    }
 )
 
 
-def pages_for(role_name: str) -> list[Page]:
-    return [page for page in PAGES if page.role == role_name]
+PAGES: tuple[Page, ...] = (
+    Page("admin", "admin", "/admin", "Керування", frozenset()),
+    Page("admin", "people", "/people", "Люди", _PEOPLE_ADMIN),
+    Page("admin", "operations", "/operations", "Операції", _OPERATION_ROUTES),
+    Page("admin", "assignments", "/assignments", "Призначення", _ASSIGNMENT_ROUTES),
+    Page("manager", "manager", "/manager", "Менеджер", frozenset()),
+    Page("manager", "people", "/people", "Люди", _PEOPLE_MANAGER),
+    Page("manager", "operations", "/operations", "Операції", _OPERATION_ROUTES),
+    Page("manager", "assignments", "/assignments", "Призначення", _ASSIGNMENT_ROUTES),
+    Page("technologist", "technologist", "/technologist", "Технолог", frozenset()),
+    Page(
+        "executor",
+        "executor",
+        "/executor",
+        "Виконавець",
+        frozenset({"user_operations.mine"}),
+    ),
+)
 
 
-def allows(role_name: str, route_id: str) -> bool:
-    return any(route_id in page.routes for page in pages_for(role_name))
+def pages_for(role_code: str) -> list[Page]:
+    return [page for page in PAGES if page.role == role_code]
+
+
+def allows(role_code: str, route_id: str) -> bool:
+    return any(route_id in page.routes for page in pages_for(role_code))

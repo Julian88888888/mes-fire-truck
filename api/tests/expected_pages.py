@@ -1,0 +1,62 @@
+ADMIN_PAGES = [
+    {"id": "admin", "path": "/admin", "title": "Керування", "routes": []},
+    {
+        "id": "people",
+        "path": "/people",
+        "title": "Люди",
+        "routes": [
+            "roles.list",
+            "users.create",
+            "users.delete",
+            "users.list",
+            "users.update",
+        ],
+    },
+    {
+        "id": "operations",
+        "path": "/operations",
+        "title": "Операції",
+        "routes": [
+            "operations.create",
+            "operations.delete",
+            "operations.list",
+            "operations.update",
+        ],
+    },
+    {
+        "id": "assignments",
+        "path": "/assignments",
+        "title": "Призначення",
+        "routes": [
+            "executors.list",
+            "user_operations.read",
+            "user_operations.replace",
+        ],
+    },
+]
+
+MANAGER_PAGES = [
+    {"id": "manager", "path": "/manager", "title": "Менеджер", "routes": []},
+    {
+        "id": "people",
+        "path": "/people",
+        "title": "Люди",
+        "routes": ["roles.list", "users.list", "users.update"],
+    },
+    ADMIN_PAGES[2],
+    ADMIN_PAGES[3],
+]
+
+TECHNOLOGIST_PAGE = {
+    "id": "technologist",
+    "path": "/technologist",
+    "title": "Технолог",
+    "routes": [],
+}
+
+EXECUTOR_PAGE = {
+    "id": "executor",
+    "path": "/executor",
+    "title": "Виконавець",
+    "routes": ["user_operations.mine"],
+}

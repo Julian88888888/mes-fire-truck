@@ -43,7 +43,11 @@ function authHeaders(token: string) {
   return { Authorization: `Bearer ${token}` }
 }
 
-export function PeoplePage({ token, me, onLogout }: PageProps) {
+export function PeoplePage({ token, me, page, onLogout }: PageProps) {
+  const routes = page.routes ?? []
+  const canCreate = routes.includes("users.create")
+  const canUpdate = routes.includes("users.update")
+  const canDelete = routes.includes("users.delete")
   const [roles, setRoles] = useState<Role[]>([])
   const [people, setPeople] = useState<Person[]>([])
   const [surname, setSurname] = useState("")
@@ -174,6 +178,7 @@ export function PeoplePage({ token, me, onLogout }: PageProps) {
           </Button>
         </div>
       </div>
+      {canCreate ? (
       <Card>
         <CardContent>
           <form onSubmit={onSubmit} className="grid gap-4 sm:grid-cols-2">
@@ -222,6 +227,7 @@ export function PeoplePage({ token, me, onLogout }: PageProps) {
           </form>
         </CardContent>
       </Card>
+      ) : null}
       <Card className="py-0">
         <CardContent className="px-0">
           <Table>
@@ -248,7 +254,7 @@ export function PeoplePage({ token, me, onLogout }: PageProps) {
                     <TableCell>{formatPhone(person.phone)}</TableCell>
                     <TableCell>{person.employee_code}</TableCell>
                     <TableCell>
-                      {active && !mine ? (
+                      {canUpdate && active && !mine ? (
                         <Select
                           value={String(person.role_id)}
                           onValueChange={(value) => void patch(person, { role_id: Number(value) })}
@@ -269,7 +275,7 @@ export function PeoplePage({ token, me, onLogout }: PageProps) {
                       )}
                     </TableCell>
                     <TableCell>
-                      {mine ? (
+                      {!canUpdate || mine ? (
                         statusLabel[person.status]
                       ) : (
                         <Select
@@ -287,7 +293,7 @@ export function PeoplePage({ token, me, onLogout }: PageProps) {
                       )}
                     </TableCell>
                     <TableCell>
-                      {active ? (
+                      {canUpdate && active ? (
                         <Select
                           value={person.absence}
                           onValueChange={(value) =>
@@ -309,6 +315,7 @@ export function PeoplePage({ token, me, onLogout }: PageProps) {
                     </TableCell>
                     <TableCell className="text-right">
                       <div className="flex justify-end gap-2">
+                        {canUpdate ? (
                         <Button
                           type="button"
                           variant="outline"
@@ -318,7 +325,8 @@ export function PeoplePage({ token, me, onLogout }: PageProps) {
                         >
                           Редагувати
                         </Button>
-                        {mine ? null : (
+                        ) : null}
+                        {canDelete && !mine ? (
                           <Button
                             type="button"
                             variant="destructive"
@@ -331,7 +339,7 @@ export function PeoplePage({ token, me, onLogout }: PageProps) {
                           >
                             Видалити
                           </Button>
-                        )}
+                        ) : null}
                       </div>
                     </TableCell>
                   </TableRow>

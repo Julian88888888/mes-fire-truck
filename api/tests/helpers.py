@@ -3,12 +3,12 @@ import os
 import psycopg
 
 
-def insert_role(name: str) -> int:
+def insert_role(name: str, code: str) -> int:
     url = os.environ["ALEMBIC_DATABASE_URL"].replace("+psycopg", "", 1)
     with psycopg.connect(url, autocommit=True) as connection:
         row = connection.execute(
-            "INSERT INTO roles (name) VALUES (%s) RETURNING id",
-            (name,),
+            "INSERT INTO roles (code, name) VALUES (%s, %s) RETURNING id",
+            (code, name),
         ).fetchone()
         assert row is not None
         return int(row[0])

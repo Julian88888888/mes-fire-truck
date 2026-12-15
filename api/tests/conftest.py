@@ -16,6 +16,7 @@ from alembic.config import Config
 from httpx import ASGITransport, AsyncClient
 
 from app.main import app
+from app.operation_names import OPERATION_NAMES
 from tests.helpers import insert_user
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -48,11 +49,29 @@ def migrated_database() -> None:
     _upgrade()
 
 
+def _reset_operations(connection: psycopg.Connection) -> None:
+    codes = [f"{index:03d}" for index in range(1, len(OPERATION_NAMES) + 1)]
+    connection.execute("DELETE FROM operations WHERE NOT (code = ANY(%s))", (codes,))
+    for code, name in zip(codes, OPERATION_NAMES, strict=True):
+        connection.execute(
+            """
+            INSERT INTO operations (code, name, description, is_active)
+            VALUES (%s, %s, '', true)
+            ON CONFLICT (code) DO UPDATE SET
+                name = EXCLUDED.name,
+                description = '',
+                is_active = true
+            """,
+            (code, name),
+        )
+
+
 @pytest.fixture(autouse=True)
 def clean_users() -> None:
     url = os.environ["ALEMBIC_DATABASE_URL"].replace("+psycopg", "", 1)
     with psycopg.connect(url, autocommit=True) as connection:
         connection.execute("TRUNCATE users RESTART IDENTITY CASCADE")
+        _reset_operations(connection)
 
 
 @pytest.fixture

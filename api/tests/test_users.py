@@ -1,5 +1,6 @@
 import pytest
 
+from tests.expected_pages import EXECUTOR_PAGE, MANAGER_PAGES, TECHNOLOGIST_PAGE
 from tests.helpers import delete_role, insert_role, insert_user
 
 def person(**overrides: object) -> dict[str, object]:
@@ -15,11 +16,15 @@ def person(**overrides: object) -> dict[str, object]:
 
 
 @pytest.mark.asyncio
-async def test_four_roles_exist(client, admin) -> None:
+async def test_roles_keep_stable_codes(client, admin) -> None:
     response = await client.get("/api/roles", headers=admin)
     assert response.status_code == 200
-    names = [role["name"] for role in response.json()]
-    assert names == ["Адмін", "Менеджер", "Технолог", "Виконавець"]
+    assert [(role["id"], role["code"], role["name"]) for role in response.json()] == [
+        (1, "admin", "Адмін"),
+        (2, "manager", "Менеджер"),
+        (3, "technologist", "Технолог"),
+        (4, "executor", "Виконавець"),
+    ]
 
 
 @pytest.mark.asyncio
@@ -104,12 +109,53 @@ async def test_empty_surname_is_rejected(client, admin) -> None:
 
 
 @pytest.mark.asyncio
+async def test_manager_edits_people_but_cannot_add_or_remove(client, admin) -> None:
+    insert_user(
+        surname="Менеджер",
+        name="Цех",
+        phone="+380502220001",
+        role_id=2,
+        employee_code="MGR001",
+    )
+    created = await client.post("/api/users", headers=admin, json=person())
+    assert created.status_code == 201
+    user_id = created.json()["id"]
+
+    login = await client.post("/api/auth/login", json={"employee_code": "MGR001"})
+    assert login.status_code == 200
+    assert login.json()["pages"] == MANAGER_PAGES
+    headers = {"Authorization": f"Bearer {login.json()['token']}"}
+    assert (await client.get("/api/me", headers=headers)).json()["pages"] == MANAGER_PAGES
+
+    listed = await client.get("/api/users", headers=headers)
+    assert listed.status_code == 200
+    assert (await client.get("/api/roles", headers=headers)).status_code == 200
+    renamed = await client.patch(
+        f"/api/users/{user_id}",
+        headers=headers,
+        json={"surname": "Новак"},
+    )
+    assert renamed.status_code == 200
+    assert renamed.json()["surname"] == "Новак"
+
+    forbidden = await client.post(
+        "/api/users",
+        headers=headers,
+        json=person(surname="Новий", name="Працівник", phone="+380505050505", role_id=4),
+    )
+    assert forbidden.status_code == 403
+    assert forbidden.json()["detail"] == "Немає доступу."
+    deleted = await client.delete(f"/api/users/{user_id}", headers=headers)
+    assert deleted.status_code == 403
+    assert deleted.json()["detail"] == "Немає доступу."
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("role_id", "phone", "code", "page"),
     [
-        (2, "+380502220001", "MGR001", {"id": "manager", "path": "/manager", "title": "Менеджер"}),
-        (3, "+380502220002", "TECH01", {"id": "technologist", "path": "/technologist", "title": "Технолог"}),
-        (4, "+380502220003", "EXEC01", {"id": "executor", "path": "/executor", "title": "Виконавець"}),
+        (3, "+380502220002", "TECH01", TECHNOLOGIST_PAGE),
+        (4, "+380502220003", "EXEC01", EXECUTOR_PAGE),
     ],
 )
 async def test_role_opens_its_page_and_cannot_manage_people(client, role_id, phone, code, page) -> None:
@@ -148,7 +194,7 @@ async def test_role_opens_its_page_and_cannot_manage_people(client, role_id, pho
 
 @pytest.mark.asyncio
 async def test_role_without_page_has_no_access(client) -> None:
-    role_id = insert_role("Спостерігач")
+    role_id = insert_role("Спостерігач", "watcher")
     try:
         insert_user(
             surname="Нова",
@@ -298,12 +344,11 @@ async def test_role_change_opens_the_new_page(client, admin) -> None:
 
     login = await client.post("/api/auth/login", json={"employee_code": "000001"})
     assert login.status_code == 200
-    page = {"id": "technologist", "path": "/technologist", "title": "Технолог"}
-    assert login.json()["pages"] == [page]
+    assert login.json()["pages"] == [TECHNOLOGIST_PAGE]
     headers = {"Authorization": f"Bearer {login.json()['token']}"}
     me = await client.get("/api/me", headers=headers)
     assert me.status_code == 200
-    assert me.json()["pages"] == [page]
+    assert me.json()["pages"] == [TECHNOLOGIST_PAGE]
     assert me.json()["role_name"] == "Технолог"
 
 
