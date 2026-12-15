@@ -21,13 +21,24 @@ class UserOut(BaseModel):
     surname: str
     name: str
     phone: str
+    employee_code: str
     role_id: int
     role_name: str
     status: Literal["active", "disabled"]
+    absence: Literal["none", "vacation", "sick"]
+
+
+class UserPatch(BaseModel):
+    status: Literal["active", "disabled"] | None = None
+    absence: Literal["none", "vacation", "sick"] | None = None
+    role_id: int | None = None
+    surname: str | None = Field(default=None, max_length=200)
+    name: str | None = Field(default=None, max_length=200)
+    phone: str | None = Field(default=None, max_length=32)
 
 
 class LoginIn(BaseModel):
-    phone: str = Field(min_length=1, max_length=32)
+    employee_code: str = Field(min_length=1, max_length=32)
 
 
 class PageOut(BaseModel):

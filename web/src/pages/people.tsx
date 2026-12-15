@@ -2,6 +2,14 @@ import { FormEvent, useEffect, useState } from "react"
 
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import {
@@ -24,6 +32,7 @@ import { canonicalPhone, formatPhone } from "@/phone"
 import type { PageProps, Person, Role } from "@/types"
 
 const statusLabel = { active: "Активний", disabled: "Вимкнений" }
+const absenceLabel = { none: "На роботі", vacation: "Відпустка", sick: "Лікарняний" }
 
 async function readError(response: Response) {
   const body = (await response.json()) as { detail?: string }
@@ -43,6 +52,11 @@ export function PeoplePage({ token, me, onLogout }: PageProps) {
   const [roleId, setRoleId] = useState("")
   const [status, setStatus] = useState<"active" | "disabled">("active")
   const [error, setError] = useState("")
+  const [editing, setEditing] = useState<Person | null>(null)
+  const [editSurname, setEditSurname] = useState("")
+  const [editName, setEditName] = useState("")
+  const [editPhone, setEditPhone] = useState("")
+  const [removing, setRemoving] = useState<Person | null>(null)
 
   useEffect(() => {
     void Promise.all([
@@ -85,9 +99,59 @@ export function PeoplePage({ token, me, onLogout }: PageProps) {
     setPhone("")
   }
 
-  async function remove(person: Person) {
+  async function patch(
+    person: Person,
+    body: { status?: Person["status"]; absence?: Person["absence"]; role_id?: number },
+  ) {
     setError("")
     const response = await fetch(`/api/users/${person.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", ...authHeaders(token) },
+      body: JSON.stringify(body),
+    })
+    if (!response.ok) {
+      setError(await readError(response))
+      return
+    }
+    const updated = (await response.json()) as Person
+    setPeople((current) => current.map((item) => (item.id === updated.id ? updated : item)))
+  }
+
+  function openEdit(person: Person) {
+    setError("")
+    setEditing(person)
+    setEditSurname(person.surname)
+    setEditName(person.name)
+    setEditPhone(person.phone)
+  }
+
+  async function onEdit(event: FormEvent) {
+    event.preventDefault()
+    if (!editing) return
+    const canonical = canonicalPhone(editPhone)
+    if (!canonical) {
+      setError("Вкажіть телефон у форматі +380.")
+      return
+    }
+    setError("")
+    const response = await fetch(`/api/users/${editing.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", ...authHeaders(token) },
+      body: JSON.stringify({ surname: editSurname, name: editName, phone: canonical }),
+    })
+    if (!response.ok) {
+      setError(await readError(response))
+      return
+    }
+    const updated = (await response.json()) as Person
+    setPeople((current) => current.map((item) => (item.id === updated.id ? updated : item)))
+    setEditing(null)
+  }
+
+  async function onDelete() {
+    if (!removing) return
+    setError("")
+    const response = await fetch(`/api/users/${removing.id}`, {
       method: "DELETE",
       headers: authHeaders(token),
     })
@@ -95,11 +159,12 @@ export function PeoplePage({ token, me, onLogout }: PageProps) {
       setError(await readError(response))
       return
     }
-    setPeople((current) => current.filter((item) => item.id !== person.id))
+    setPeople((current) => current.filter((item) => item.id !== removing.id))
+    setRemoving(null)
   }
 
   return (
-    <main className="mx-auto flex max-w-5xl flex-col gap-8 px-6 py-10">
+    <main className="mx-auto flex max-w-6xl flex-col gap-8 px-6 py-10">
       <div className="flex items-center justify-between gap-4">
         <h1 className="font-heading text-2xl font-medium tracking-tight">Люди</h1>
         <div className="flex items-center gap-3 text-sm">
@@ -165,32 +230,159 @@ export function PeoplePage({ token, me, onLogout }: PageProps) {
                 <TableHead>Фамілія</TableHead>
                 <TableHead>Ім’я</TableHead>
                 <TableHead>Телефон</TableHead>
+                <TableHead>Код</TableHead>
                 <TableHead>Роль</TableHead>
                 <TableHead>Стан</TableHead>
+                <TableHead>Відсутність</TableHead>
                 <TableHead />
               </TableRow>
             </TableHeader>
             <TableBody>
-              {people.map((person) => (
-                <TableRow key={person.id}>
-                  <TableCell>{person.surname}</TableCell>
-                  <TableCell>{person.name}</TableCell>
-                  <TableCell>{formatPhone(person.phone)}</TableCell>
-                  <TableCell>{person.role_name}</TableCell>
-                  <TableCell>{statusLabel[person.status]}</TableCell>
-                  <TableCell className="text-right">
-                    {person.id === me.id ? null : (
-                      <Button type="button" variant="destructive" size="sm" onClick={() => void remove(person)}>
-                        Видалити
-                      </Button>
-                    )}
-                  </TableCell>
-                </TableRow>
-              ))}
+              {people.map((person) => {
+                const active = person.status === "active"
+                const mine = person.id === me.id
+                return (
+                  <TableRow key={person.id}>
+                    <TableCell>{person.surname}</TableCell>
+                    <TableCell>{person.name}</TableCell>
+                    <TableCell>{formatPhone(person.phone)}</TableCell>
+                    <TableCell>{person.employee_code}</TableCell>
+                    <TableCell>
+                      {active && !mine ? (
+                        <Select
+                          value={String(person.role_id)}
+                          onValueChange={(value) => void patch(person, { role_id: Number(value) })}
+                        >
+                          <SelectTrigger aria-label={`Роль ${person.surname}`} className="w-full">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {roles.map((role) => (
+                              <SelectItem key={role.id} value={String(role.id)}>
+                                {role.name}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      ) : (
+                        person.role_name
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      {mine ? (
+                        statusLabel[person.status]
+                      ) : (
+                        <Select
+                          value={person.status}
+                          onValueChange={(value) => void patch(person, { status: value as Person["status"] })}
+                        >
+                          <SelectTrigger aria-label={`Стан ${person.surname}`} className="w-full">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="active">Активний</SelectItem>
+                            <SelectItem value="disabled">Вимкнений</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      {active ? (
+                        <Select
+                          value={person.absence}
+                          onValueChange={(value) =>
+                            void patch(person, { absence: value as Person["absence"] })
+                          }
+                        >
+                          <SelectTrigger aria-label={`Відсутність ${person.surname}`} className="w-full">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="none">На роботі</SelectItem>
+                            <SelectItem value="vacation">Відпустка</SelectItem>
+                            <SelectItem value="sick">Лікарняний</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      ) : (
+                        absenceLabel[person.absence]
+                      )}
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <div className="flex justify-end gap-2">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          aria-label={`Редагувати ${person.surname}`}
+                          onClick={() => openEdit(person)}
+                        >
+                          Редагувати
+                        </Button>
+                        {mine ? null : (
+                          <Button
+                            type="button"
+                            variant="destructive"
+                            size="sm"
+                            aria-label={`Видалити ${person.surname}`}
+                            onClick={() => {
+                              setError("")
+                              setRemoving(person)
+                            }}
+                          >
+                            Видалити
+                          </Button>
+                        )}
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                )
+              })}
             </TableBody>
           </Table>
         </CardContent>
       </Card>
+      <Dialog open={editing !== null} onOpenChange={(open) => { if (!open) setEditing(null) }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Редагувати</DialogTitle>
+            <DialogDescription>Код {editing?.employee_code} лишається тим самим.</DialogDescription>
+          </DialogHeader>
+          <form onSubmit={onEdit} className="grid gap-4">
+            <TextField label="Фамілія" value={editSurname} onChange={(event) => setEditSurname(event.target.value)} />
+            <TextField label="Ім’я" value={editName} onChange={(event) => setEditName(event.target.value)} />
+            <PhoneField value={editPhone} onChange={setEditPhone} />
+            {error ? (
+              <p role="alert" className="text-sm text-destructive">
+                {error}
+              </p>
+            ) : null}
+            <DialogFooter>
+              <Button type="submit">Зберегти</Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={removing !== null} onOpenChange={(open) => { if (!open) setRemoving(null) }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Видалити {removing?.surname}?</DialogTitle>
+            <DialogDescription>Рядок зникне зі списку. Так прибирають людину, додану випадково.</DialogDescription>
+          </DialogHeader>
+          {error ? (
+            <p role="alert" className="text-sm text-destructive">
+              {error}
+            </p>
+          ) : null}
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setRemoving(null)}>
+              Скасувати
+            </Button>
+            <Button type="button" variant="destructive" onClick={() => void onDelete()}>
+              Видалити
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </main>
   )
 }
