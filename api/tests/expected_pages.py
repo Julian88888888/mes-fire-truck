@@ -26,7 +26,7 @@ ADMIN_PAGES = [
     {
         "id": "assignments",
         "path": "/assignments",
-        "title": "Призначення",
+        "title": "Виконавці",
         "routes": [
             "executors.list",
             "user_operations.read",

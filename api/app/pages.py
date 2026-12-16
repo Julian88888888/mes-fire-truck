@@ -47,11 +47,11 @@ PAGES: tuple[Page, ...] = (
     Page("admin", "admin", "/admin", "Керування", frozenset()),
     Page("admin", "people", "/people", "Люди", _PEOPLE_ADMIN),
     Page("admin", "operations", "/operations", "Операції", _OPERATION_ROUTES),
-    Page("admin", "assignments", "/assignments", "Призначення", _ASSIGNMENT_ROUTES),
+    Page("admin", "assignments", "/assignments", "Виконавці", _ASSIGNMENT_ROUTES),
     Page("manager", "manager", "/manager", "Менеджер", frozenset()),
     Page("manager", "people", "/people", "Люди", _PEOPLE_MANAGER),
     Page("manager", "operations", "/operations", "Операції", _OPERATION_ROUTES),
-    Page("manager", "assignments", "/assignments", "Призначення", _ASSIGNMENT_ROUTES),
+    Page("manager", "assignments", "/assignments", "Виконавці", _ASSIGNMENT_ROUTES),
     Page("technologist", "technologist", "/technologist", "Технолог", frozenset()),
     Page(
         "executor",

@@ -11,14 +11,14 @@ const blocks: Record<string, Block[]> = {
   admin: [
     { title: "Люди", to: "/people" },
     { title: "Операції", to: "/operations" },
-    { title: "Призначення", to: "/assignments" },
+    { title: "Виконавці", to: "/assignments" },
     { title: "Верстати" },
     { title: "Деталі" },
   ],
   manager: [
     { title: "Люди", to: "/people" },
     { title: "Операції", to: "/operations" },
-    { title: "Призначення", to: "/assignments" },
+    { title: "Виконавці", to: "/assignments" },
     { title: "Звіти" },
     { title: "Контроль виконання" },
   ],

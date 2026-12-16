@@ -27,6 +27,7 @@ class User(Base):
     role_id: Mapped[int] = mapped_column(ForeignKey("roles.id"))
     status: Mapped[str] = mapped_column(String(16))
     absence: Mapped[str] = mapped_column(String(16), default="none", server_default="none")
+    qualification_level: Mapped[int | None] = mapped_column(Integer, nullable=True)
     role: Mapped[Role] = relationship()
 
 
@@ -53,5 +54,4 @@ class UserOperation(Base):
         ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
     )
     operation_id: Mapped[int] = mapped_column(ForeignKey("operations.id"), primary_key=True)
-    skill_level: Mapped[int] = mapped_column(Integer)
     operation: Mapped[Operation] = relationship()

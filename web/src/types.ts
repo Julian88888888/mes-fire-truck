@@ -10,6 +10,7 @@ export type Person = {
   role_name: string
   status: "active" | "disabled"
   absence: "none" | "vacation" | "sick"
+  qualification_level: number | null
 }
 
 export type AppPage = { id: string; path: string; title: string; routes?: string[] }
@@ -28,18 +29,19 @@ export type Executor = {
   name: string
   employee_code: string
   status: "active" | "disabled"
+  qualification_level: number | null
 }
 
 export type Assignment = {
   operation_id: number
   code: string
   name: string
-  skill_level: number
 }
 
 export type PageProps = {
   token: string
   me: Person
   page: AppPage
+  sessionRoutes: string[]
   onLogout: () => void
 }

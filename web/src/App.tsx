@@ -94,7 +94,13 @@ function Session() {
           </div>
         </nav>
       ) : null}
-      <Page token={token} me={me} page={page} onLogout={logout} />
+      <Page
+        token={token}
+        me={me}
+        page={page}
+        sessionRoutes={pages.flatMap((item) => item.routes ?? [])}
+        onLogout={logout}
+      />
     </>
   )
 }

@@ -2,7 +2,6 @@ import { useEffect, useState } from "react"
 
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
-import { Checkbox } from "@/components/ui/checkbox"
 import {
   Dialog,
   DialogContent,
@@ -10,15 +9,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
 import {
   Table,
   TableBody,
@@ -30,6 +20,7 @@ import {
 import type { Assignment, Executor, Operation, PageProps } from "@/types"
 
 import { PageHeading } from "./heading"
+import { assignmentPayload, OperationChoices } from "./operation-choices"
 
 const statusLabel = { active: "Активний", disabled: "Вимкнений" }
 
@@ -46,8 +37,7 @@ export function AssignmentsPage({ token, me, page, onLogout }: PageProps) {
   const [executors, setExecutors] = useState<Executor[]>([])
   const [operations, setOperations] = useState<Operation[]>([])
   const [person, setPerson] = useState<Executor | null>(null)
-  const [skills, setSkills] = useState<Record<number, number>>({})
-  const [query, setQuery] = useState("")
+  const [selected, setSelected] = useState<number[]>([])
   const [error, setError] = useState("")
 
   useEffect(() => {
@@ -58,7 +48,6 @@ export function AssignmentsPage({ token, me, page, onLogout }: PageProps) {
 
   async function openPerson(executor: Executor) {
     setError("")
-    setQuery("")
     setPerson(executor)
     const [catalogResponse, assignedResponse] = await Promise.all([
       fetch("/api/operations?active=true&sort=name&order=asc", { headers: authHeaders(token) }),
@@ -67,18 +56,7 @@ export function AssignmentsPage({ token, me, page, onLogout }: PageProps) {
     const catalog = (await catalogResponse.json()) as Operation[]
     const assigned = (await assignedResponse.json()) as Assignment[]
     setOperations(Array.isArray(catalog) ? catalog : [])
-    const next: Record<number, number> = {}
-    for (const row of Array.isArray(assigned) ? assigned : []) next[row.operation_id] = row.skill_level
-    setSkills(next)
-  }
-
-  function toggle(operationId: number, checked: boolean) {
-    setSkills((current) => {
-      const next = { ...current }
-      if (checked) next[operationId] = next[operationId] ?? 1
-      else delete next[operationId]
-      return next
-    })
+    setSelected(Array.isArray(assigned) ? assigned.map((row) => row.operation_id) : [])
   }
 
   async function onSave() {
@@ -87,12 +65,7 @@ export function AssignmentsPage({ token, me, page, onLogout }: PageProps) {
     const response = await fetch(`/api/users/${person.id}/operations`, {
       method: "PUT",
       headers: { ...authHeaders(token), "Content-Type": "application/json" },
-      body: JSON.stringify(
-        Object.entries(skills).map(([operationId, skill]) => ({
-          operation_id: Number(operationId),
-          skill_level: skill,
-        })),
-      ),
+      body: JSON.stringify(assignmentPayload(selected)),
     })
     if (!response.ok) {
       setError(await readError(response))
@@ -100,14 +73,6 @@ export function AssignmentsPage({ token, me, page, onLogout }: PageProps) {
     }
     setPerson(null)
   }
-
-  const visible = operations.filter((operation) => {
-    const needle = query.trim().toLowerCase()
-    if (!needle) return true
-    return (
-      operation.name.toLowerCase().includes(needle) || operation.code.toLowerCase().includes(needle)
-    )
-  })
 
   return (
     <main className="mx-auto flex max-w-6xl flex-col gap-8 px-6 py-10">
@@ -120,6 +85,7 @@ export function AssignmentsPage({ token, me, page, onLogout }: PageProps) {
                 <TableHead>Прізвище</TableHead>
                 <TableHead>Ім’я</TableHead>
                 <TableHead>Код</TableHead>
+                <TableHead>Рівень кваліфікації</TableHead>
                 <TableHead>Стан</TableHead>
                 <TableHead />
               </TableRow>
@@ -130,6 +96,7 @@ export function AssignmentsPage({ token, me, page, onLogout }: PageProps) {
                   <TableCell>{executor.surname}</TableCell>
                   <TableCell>{executor.name}</TableCell>
                   <TableCell>{executor.employee_code}</TableCell>
+                  <TableCell>{executor.qualification_level ?? ""}</TableCell>
                   <TableCell>{statusLabel[executor.status]}</TableCell>
                   <TableCell className="text-right">
                     <Button
@@ -155,51 +122,18 @@ export function AssignmentsPage({ token, me, page, onLogout }: PageProps) {
             </DialogTitle>
           </DialogHeader>
           <div className="grid gap-3">
-            <div className="grid gap-2">
-              <Label htmlFor="assignment-search">Пошук</Label>
-              <Input
-                id="assignment-search"
-                aria-label="Пошук"
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-              />
-            </div>
-            <div className="grid max-h-80 gap-3 overflow-y-auto">
-              {visible.map((operation) => {
-                const checked = operation.id in skills
-                return (
-                  <div key={operation.id} className="flex items-center gap-3">
-                    <Checkbox
-                      checked={checked}
-                      aria-label={operation.name}
-                      onCheckedChange={(value) => toggle(operation.id, value === true)}
-                    />
-                    <span className="min-w-0 flex-1 text-sm">
-                      {operation.code} {operation.name}
-                    </span>
-                    {checked ? (
-                      <Select
-                        value={String(skills[operation.id])}
-                        onValueChange={(value) =>
-                          setSkills((current) => ({ ...current, [operation.id]: Number(value) }))
-                        }
-                      >
-                        <SelectTrigger aria-label={`Рівень ${operation.name}`} className="w-20">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {["1", "2", "3", "4", "5"].map((level) => (
-                            <SelectItem key={level} value={level}>
-                              {level}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    ) : null}
-                  </div>
-                )
-              })}
-            </div>
+            <p className="text-sm">
+              {person?.qualification_level
+                ? `Рівень кваліфікації: ${person.qualification_level}`
+                : "Рівень кваліфікації не задано."}
+            </p>
+            <OperationChoices
+              key={person?.id ?? "assignments"}
+              id="assignment-search"
+              operations={operations}
+              selected={selected}
+              onChange={setSelected}
+            />
             {error ? (
               <p role="alert" className="text-sm text-destructive">
                 {error}

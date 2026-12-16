@@ -12,6 +12,8 @@ def person(**overrides: object) -> dict[str, object]:
         "status": "active",
     }
     body.update(overrides)
+    if body.get("role_id") == 4 and "qualification_level" not in overrides:
+        body["qualification_level"] = 1
     return body
 
 
@@ -44,6 +46,7 @@ async def test_created_user_appears_in_list(client, admin) -> None:
     assert body["status"] == "active"
     assert body["employee_code"] == "000001"
     assert body["absence"] == "none"
+    assert body["qualification_level"] == 1
 
     listed = await client.get("/api/users", headers=admin)
     assert listed.status_code == 200
@@ -75,6 +78,40 @@ async def test_same_phone_and_surname_are_both_kept(client, admin) -> None:
 
 
 @pytest.mark.asyncio
+async def test_executor_requires_qualification(client, admin) -> None:
+    missing = await client.post(
+        "/api/users",
+        headers=admin,
+        json=person(qualification_level=None),
+    )
+    assert missing.status_code == 422
+    assert missing.json()["detail"] == "Вкажіть рівень кваліфікації."
+    low = await client.post(
+        "/api/users",
+        headers=admin,
+        json=person(phone="+380501119999", qualification_level=0),
+    )
+    assert low.status_code == 422
+    assert low.json()["detail"] == "Вкажіть рівень кваліфікації."
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("role_id", [1, 2, 3])
+async def test_other_roles_keep_qualification_empty(client, admin, role_id) -> None:
+    body = person(
+        role_id=role_id,
+        surname=f"Роль{role_id}",
+        phone=f"+38050333000{role_id}",
+    )
+    if role_id == 2:
+        body["qualification_level"] = 5
+    created = await client.post("/api/users", headers=admin, json=body)
+    assert created.status_code == 201
+    assert created.json()["role_id"] == role_id
+    assert created.json()["qualification_level"] is None
+
+
+@pytest.mark.asyncio
 async def test_unknown_role_is_rejected(client, admin) -> None:
     response = await client.post(
         "/api/users",
@@ -95,6 +132,7 @@ async def test_empty_name_is_saved(client, admin) -> None:
     assert response.status_code == 201
     assert response.json()["surname"] == "Порожнє"
     assert response.json()["name"] == ""
+    assert response.json()["qualification_level"] is None
 
 
 @pytest.mark.asyncio
@@ -133,10 +171,11 @@ async def test_manager_edits_people_but_cannot_add_or_remove(client, admin) -> N
     renamed = await client.patch(
         f"/api/users/{user_id}",
         headers=headers,
-        json={"surname": "Новак"},
+        json={"surname": "Новак", "qualification_level": 1},
     )
     assert renamed.status_code == 200
     assert renamed.json()["surname"] == "Новак"
+    assert renamed.json()["qualification_level"] == 1
 
     forbidden = await client.post(
         "/api/users",
@@ -341,6 +380,8 @@ async def test_role_change_opens_the_new_page(client, admin) -> None:
     assert updated.json()["role_id"] == 3
     assert updated.json()["role_name"] == "Технолог"
     assert updated.json()["employee_code"] == "000001"
+    assert created.json()["qualification_level"] == 1
+    assert updated.json()["qualification_level"] is None
 
     login = await client.post("/api/auth/login", json={"employee_code": "000001"})
     assert login.status_code == 200
@@ -401,7 +442,12 @@ async def test_admin_edits_typed_fields(client, admin) -> None:
     updated = await client.patch(
         f"/api/users/{user_id}",
         headers=admin,
-        json={"surname": "петренко", "name": "олена", "phone": "0509998877"},
+        json={
+            "surname": "петренко",
+            "name": "олена",
+            "phone": "0509998877",
+            "qualification_level": 4,
+        },
     )
     assert updated.status_code == 200
     body = updated.json()
@@ -409,6 +455,7 @@ async def test_admin_edits_typed_fields(client, admin) -> None:
     assert body["surname"] == "Петренко"
     assert body["name"] == "Олена"
     assert body["phone"] == "+380509998877"
+    assert body["qualification_level"] == 4
     assert body["employee_code"] == code
     assert body["role_id"] == 4
     assert body["status"] == "active"
@@ -426,10 +473,23 @@ async def test_edit_rejects_empty_surname(client, admin) -> None:
     response = await client.patch(
         f"/api/users/{user_id}",
         headers=admin,
-        json={"surname": "   ", "name": "Іван", "phone": "+380501112233"},
+        json={"surname": "   ", "name": "Іван", "phone": "+380501112233", "qualification_level": 1},
     )
     assert response.status_code == 422
     assert response.json()["detail"] == "Вкажіть прізвище."
+
+
+@pytest.mark.asyncio
+async def test_executor_edit_requires_qualification(client, admin) -> None:
+    created = await client.post("/api/users", headers=admin, json=person())
+    user_id = created.json()["id"]
+    response = await client.patch(
+        f"/api/users/{user_id}",
+        headers=admin,
+        json={"surname": "Новак"},
+    )
+    assert response.status_code == 422
+    assert response.json()["detail"] == "Вкажіть рівень кваліфікації."
 
 
 @pytest.mark.asyncio

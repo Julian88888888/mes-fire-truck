@@ -39,7 +39,6 @@ def to_assignment(row: UserOperation) -> AssignmentOut:
         operation_id=row.operation_id,
         code=row.operation.code,
         name=row.operation.name,
-        skill_level=row.skill_level,
     )
 
 
@@ -204,6 +203,7 @@ async def list_executors(
             name=user.name,
             employee_code=user.employee_code,
             status=user.status,
+            qualification_level=user.qualification_level,
         )
         for user in result
     ]
@@ -243,8 +243,6 @@ async def replace_user_operations(
         if item.operation_id in seen:
             raise HTTPException(status_code=422, detail="Операція вже є в списку.")
         seen.add(item.operation_id)
-        if item.skill_level < 1 or item.skill_level > 5:
-            raise HTTPException(status_code=422, detail="Рівень вміння від 1 до 5.")
     operations = []
     if seen:
         operations = list(
@@ -263,7 +261,6 @@ async def replace_user_operations(
             UserOperation(
                 user_id=user_id,
                 operation_id=item.operation_id,
-                skill_level=item.skill_level,
             )
         )
     await session.commit()
