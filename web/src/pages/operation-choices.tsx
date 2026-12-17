@@ -3,7 +3,7 @@ import { useState } from "react"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import type { Operation } from "@/types"
+type OperationChoice = { id: number; code: string; name: string }
 
 export function assignmentPayload(operationIds: number[]) {
   return operationIds.map((operationId) => ({ operation_id: operationId }))
@@ -16,7 +16,7 @@ export function OperationChoices({
   onChange,
 }: {
   id: string
-  operations: Operation[]
+  operations: OperationChoice[]
   selected: number[]
   onChange: (selected: number[]) => void
 }) {

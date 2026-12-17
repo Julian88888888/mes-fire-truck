@@ -1,10 +1,15 @@
-import os
+import sys
+from pathlib import Path
 
 from alembic import context
 from sqlalchemy import engine_from_config, pool
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from app.settings import get_settings
+
 config = context.config
-config.set_main_option("sqlalchemy.url", os.environ["ALEMBIC_DATABASE_URL"])
+config.set_main_option("sqlalchemy.url", get_settings().alembic_database_url)
 
 
 def run_migrations_offline() -> None:

@@ -2,26 +2,32 @@ services:
   db:
     image: postgres:18
     container_name: db
+    env_file:
+      - .env
     environment:
-      POSTGRES_USER: mes
-      POSTGRES_PASSWORD: mes
-      POSTGRES_DB: mes
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
     ports:
       - "127.0.0.1:5434:5432"
     volumes:
       - mes-data:/var/lib/postgresql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U mes -d mes"]
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
       interval: 5s
       timeout: 5s
       retries: 20
 
   api:
     build: ./api
+    env_file:
+      - .env
     environment:
-      DATABASE_URL: postgresql+asyncpg://mes:mes@db:5432/mes
-      ALEMBIC_DATABASE_URL: postgresql+psycopg://mes:mes@db:5432/mes
-      JWT_SECRET: mes-dev-secret-for-local-docker-only
+      DATABASE_URL: ${DATABASE_URL}
+      ALEMBIC_DATABASE_URL: ${ALEMBIC_DATABASE_URL}
+      JWT_SECRET: ${JWT_SECRET}
+      JWT_TTL_MINUTES: ${JWT_TTL_MINUTES:-720}
+      LOGIN_RATE_LIMIT: ${LOGIN_RATE_LIMIT:-20/minute}
     depends_on:
       db:
         condition: service_healthy

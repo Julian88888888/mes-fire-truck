@@ -7,23 +7,28 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 os.environ["DATABASE_URL"] = "postgresql+asyncpg://mes:mes@db:5432/mes_test"
 os.environ["ALEMBIC_DATABASE_URL"] = "postgresql+psycopg://mes:mes@db:5432/mes_test"
-os.environ.setdefault("JWT_SECRET", "mes-dev-secret-for-local-docker-only")
+os.environ["JWT_SECRET"] = "mes-test-secret-at-least-32-bytes!!"
+os.environ["JWT_TTL_MINUTES"] = "720"
+os.environ["LOGIN_RATE_LIMIT"] = "1000/minute"
 
 import psycopg
 import pytest
 from alembic import command
 from alembic.config import Config
+from app.operation_names import OPERATION_NAMES
+from app.settings import get_settings
 from httpx import ASGITransport, AsyncClient
+from tests.helpers import insert_user
+
+get_settings.cache_clear()
 
 from app.main import app
-from app.operation_names import OPERATION_NAMES
-from tests.helpers import insert_user
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 def _admin_url() -> str:
-    parsed = urlparse(os.environ["ALEMBIC_DATABASE_URL"].replace("+psycopg", "", 1))
+    parsed = urlparse(get_settings().alembic_database_url.replace("+psycopg", "", 1))
     return urlunparse(parsed._replace(path="/mes"))
 
 
@@ -39,7 +44,7 @@ def _ensure_test_database() -> None:
 def _upgrade() -> None:
     config = Config(str(ROOT / "alembic.ini"))
     config.set_main_option("script_location", str(ROOT / "alembic"))
-    config.set_main_option("sqlalchemy.url", os.environ["ALEMBIC_DATABASE_URL"])
+    config.set_main_option("sqlalchemy.url", get_settings().alembic_database_url)
     command.upgrade(config, "head")
 
 
@@ -68,7 +73,7 @@ def _reset_operations(connection: psycopg.Connection) -> None:
 
 @pytest.fixture(autouse=True)
 def clean_users() -> None:
-    url = os.environ["ALEMBIC_DATABASE_URL"].replace("+psycopg", "", 1)
+    url = get_settings().alembic_database_url.replace("+psycopg", "", 1)
     with psycopg.connect(url, autocommit=True) as connection:
         connection.execute("TRUNCATE users RESTART IDENTITY CASCADE")
         _reset_operations(connection)

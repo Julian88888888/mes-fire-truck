@@ -1,7 +1,7 @@
 import pytest
-
 from tests.expected_pages import EXECUTOR_PAGE, MANAGER_PAGES, TECHNOLOGIST_PAGE
 from tests.helpers import delete_role, insert_role, insert_user
+
 
 def person(**overrides: object) -> dict[str, object]:
     body: dict[str, object] = {
