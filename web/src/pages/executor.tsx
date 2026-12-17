@@ -17,7 +17,7 @@ function authHeaders(token: string) {
   return { Authorization: `Bearer ${token}` }
 }
 
-export function ExecutorPage({ token, me, page, onLogout }: PageProps) {
+export function ExecutorPage({ token, me, page }: PageProps) {
   const [rows, setRows] = useState<Assignment[]>([])
 
   useEffect(() => {
@@ -27,8 +27,8 @@ export function ExecutorPage({ token, me, page, onLogout }: PageProps) {
   }, [token])
 
   return (
-    <main className="mx-auto flex max-w-6xl flex-col gap-8 px-6 py-10">
-      <PageHeading title={page.title} me={me} onLogout={onLogout} />
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-8 px-6 py-10">
+      <PageHeading title={page.title} />
       <section className="grid gap-3">
         <p className="text-sm">
           {me.qualification_level
@@ -73,6 +73,6 @@ export function ExecutorPage({ token, me, page, onLogout }: PageProps) {
           </Card>
         ))}
       </div>
-    </main>
+    </div>
   )
 }

@@ -45,7 +45,7 @@ const assignmentFormSchema = z.object({
 
 type AssignmentFormValues = z.infer<typeof assignmentFormSchema>
 
-export function AssignmentsPage({ token, me, page, onLogout }: PageProps) {
+export function AssignmentsPage({ token, page }: PageProps) {
   const queryClient = useQueryClient()
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "disabled">("all")
   const [person, setPerson] = useState<Executor | null>(null)
@@ -161,8 +161,8 @@ export function AssignmentsPage({ token, me, page, onLogout }: PageProps) {
   )
 
   return (
-    <main className="mx-auto flex max-w-6xl flex-col gap-8 px-6 py-10">
-      <PageHeading title={page.title} me={me} onLogout={onLogout} />
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-8 px-6 py-10">
+      <PageHeading title={page.title} />
       <Tabs
         value={statusFilter}
         onValueChange={(value) => setStatusFilter(value as "all" | "active" | "disabled")}
@@ -242,6 +242,6 @@ export function AssignmentsPage({ token, me, page, onLogout }: PageProps) {
           )}
         </DialogContent>
       </Dialog>
-    </main>
+    </div>
   )
 }

@@ -17,12 +17,13 @@ React 19 + TypeScript + Vite + Tailwind 4 + shadcn/ui (radix-nova); усе в Do
 - Тести фронтенду: у `web/` виконати `npm test`
 - ESLint: у `web/` виконати `npm run lint`
 - OpenAPI типи: оновити `web/openapi.json` з API, у `web/` виконати `npm run openapi`
-- shadcn-примітиви: CLI запускати з каталогу `web/`
+- shadcn-примітиви: CLI запускати з каталогу `web/`; MCP — `.cursor/mcp.json` (`npx shadcn@latest mcp --cwd web`), увімкнути в Cursor Settings → MCP
 
 ## Правила
 - Схему БД змінюй тільки через нову міграцію Alembic. Старі міграції не редагуй.
 - Нові залежності не встановлюй без погодження: спершу запропонуй з обґрунтуванням.
 - Нову сторінку реєструй у `api/app/pages.py` (роль, шлях, маршрути API).
+- Нові блоки й модулі інтерфейсу роби **під каркас `AppShell`** (`web/src/components/app-shell.tsx`): лише вміст сторінки в `web/src/pages/`, без власного меню, хедера чи «Вийти». Не дублюй layout і не обходь ліве меню.
 - Інтерфейс українською мовою.
 - Секрети не комітити; налаштування через змінні оточення.
 - Після змін оновлюй таблиці в docs/stack.md та чекбокси в docs/roadmap.md.
@@ -32,7 +33,9 @@ React 19 + TypeScript + Vite + Tailwind 4 + shadcn/ui (radix-nova); усе в Do
 - `api/app/pages.py`: реєстр сторінок і ролей
 - `api/app/schemas.py`: схеми Pydantic
 - `api/tests/`: тести на окремій базі `mes_test`
+- `web/src/components/app-shell.tsx`: каркас після входу (меню, хедер, вихід)
 - `web/src/components/ui/`: примітиви shadcn
+- `web/src/pages/`: вміст сторінок під каркасом
 
 ## Skills
 - `.agents/skills/add-api-endpoint/SKILL.md`
