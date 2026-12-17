@@ -16,6 +16,7 @@ class UserCreate(BaseModel):
     phone: str = Field(min_length=1, max_length=32)
     role_id: int
     status: Literal["active", "disabled"] = "active"
+    qualification_level: int | None = None
 
 
 class UserOut(BaseModel):
@@ -28,6 +29,7 @@ class UserOut(BaseModel):
     role_name: str
     status: Literal["active", "disabled"]
     absence: Literal["none", "vacation", "sick"]
+    qualification_level: int | None
 
 
 class UserPatch(BaseModel):
@@ -37,6 +39,7 @@ class UserPatch(BaseModel):
     surname: str | None = Field(default=None, max_length=200)
     name: str | None = Field(default=None, max_length=200)
     phone: str | None = Field(default=None, max_length=32)
+    qualification_level: int | None = None
 
 
 class LoginIn(BaseModel):
@@ -77,18 +80,17 @@ class ExecutorOut(BaseModel):
     name: str
     employee_code: str
     status: Literal["active", "disabled"]
+    qualification_level: int | None
 
 
 class AssignmentIn(BaseModel):
     operation_id: int
-    skill_level: int
 
 
 class AssignmentOut(BaseModel):
     operation_id: int
     code: str
     name: str
-    skill_level: int
 
 
 class LoginOut(BaseModel):

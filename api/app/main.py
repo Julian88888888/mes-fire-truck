@@ -34,6 +34,7 @@ def to_user(user: User) -> UserOut:
         role_name=user.role.name,
         status=user.status,
         absence=user.absence,
+        qualification_level=user.qualification_level,
     )
 
 
@@ -108,6 +109,11 @@ async def create_user(
     surname = payload.surname.strip()
     if not surname:
         raise HTTPException(status_code=422, detail="Вкажіть прізвище.")
+    qualification = None
+    if role.code == "executor":
+        qualification = payload.qualification_level
+        if qualification is None or qualification < 1 or qualification > 5:
+            raise HTTPException(status_code=422, detail="Вкажіть рівень кваліфікації.")
     phone = normalize_phone(payload.phone)
     created_id: int | None = None
     for _ in range(5):
@@ -120,6 +126,7 @@ async def create_user(
             role_id=role.id,
             status=payload.status,
             absence="none",
+            qualification_level=qualification,
         )
         session.add(user)
         try:
@@ -147,10 +154,15 @@ async def update_user(
     current: User = Depends(require_route("users.update")),
 ) -> UserOut:
     fields = payload.model_fields_set
-    identity = fields & {"surname", "name", "phone"}
     user = await session.get(User, user_id)
     if user is None:
         raise HTTPException(status_code=404, detail="Такої людини немає.")
+    current_role = await session.get(Role, user.role_id)
+    executor = current_role is not None and current_role.code == "executor"
+    identity_keys = {"surname", "name", "phone"}
+    if executor:
+        identity_keys.add("qualification_level")
+    identity = fields & identity_keys
     if identity and identity == fields:
         if "surname" in fields:
             surname = (payload.surname or "").strip()
@@ -161,6 +173,11 @@ async def update_user(
             user.name = capital_first(payload.name or "")
         if "phone" in fields:
             user.phone = normalize_phone(payload.phone or "")
+        if executor:
+            level = payload.qualification_level
+            if "qualification_level" not in fields or level is None or level < 1 or level > 5:
+                raise HTTPException(status_code=422, detail="Вкажіть рівень кваліфікації.")
+            user.qualification_level = level
     elif fields not in ({"status"}, {"absence"}, {"role_id"}):
         raise HTTPException(status_code=422, detail="Змініть одне поле.")
     elif fields == {"status"}:
@@ -188,6 +205,8 @@ async def update_user(
         if role is None:
             raise HTTPException(status_code=422, detail="Оберіть роль зі списку.")
         user.role_id = role.id
+        if role.code != "executor":
+            user.qualification_level = None
     await session.commit()
     updated = await session.scalar(
         select(User).options(selectinload(User.role)).where(User.id == user.id)

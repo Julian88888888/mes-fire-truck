@@ -31,7 +31,7 @@ const adminPages = [
   { id: "admin", path: "/admin", title: "Керування", routes: [] },
   peoplePage,
   { id: "operations", path: "/operations", title: "Операції", routes: operationRoutes },
-  { id: "assignments", path: "/assignments", title: "Призначення", routes: assignmentRoutes },
+  { id: "assignments", path: "/assignments", title: "Виконавці", routes: assignmentRoutes },
 ]
 
 const managerPeople = {
@@ -45,7 +45,7 @@ const managerPages = [
   { id: "manager", path: "/manager", title: "Менеджер", routes: [] },
   managerPeople,
   { id: "operations", path: "/operations", title: "Операції", routes: operationRoutes },
-  { id: "assignments", path: "/assignments", title: "Призначення", routes: assignmentRoutes },
+  { id: "assignments", path: "/assignments", title: "Виконавці", routes: assignmentRoutes },
 ]
 
 const sampleOperation = {
@@ -66,6 +66,7 @@ const admin = {
   role_name: "Адмін",
   status: "active" as const,
   absence: "none" as const,
+  qualification_level: null as number | null,
 }
 
 beforeEach(() => {
@@ -114,6 +115,7 @@ test("admin registers a person and the row appears", async () => {
       const body = JSON.parse(String(init.body))
       expect(body.employee_code).toBeUndefined()
       expect(body.phone).toBe("+380501112233")
+      expect(body.qualification_level).toBe(3)
       return new Response(
         JSON.stringify({
           id: 2,
@@ -143,6 +145,9 @@ test("admin registers a person and the row appears", async () => {
   await user.type(screen.getByLabelText("Ім’я"), "Іван")
   fireEvent.change(screen.getByLabelText("Телефон"), { target: { value: "+380501112233" } })
   expect(screen.queryByLabelText("Код")).not.toBeInTheDocument()
+  expect(screen.queryByRole("checkbox", { name: "Балансування" })).not.toBeInTheDocument()
+  await user.click(screen.getByRole("combobox", { name: "Рівень кваліфікації" }))
+  await user.click(await screen.findByRole("option", { name: "3" }))
   await user.click(screen.getByRole("button", { name: "Зареєструвати" }))
 
   expect(await screen.findByText("Коваленко")).toBeInTheDocument()
@@ -165,6 +170,7 @@ test("admin can register a person without a name", async () => {
       expect(body.name).toBe("")
       expect(body.phone).toBe("+380501112233")
       expect(body.employee_code).toBeUndefined()
+      expect(body.qualification_level).toBe(2)
       return new Response(
         JSON.stringify({
           id: 2,
@@ -187,6 +193,9 @@ test("admin can register a person without a name", async () => {
   await enterAsAdmin(user)
   await user.type(await screen.findByLabelText("Прізвище"), "Коваленко")
   fireEvent.change(screen.getByLabelText("Телефон"), { target: { value: "+380501112233" } })
+  expect(screen.queryByRole("checkbox", { name: "Балансування" })).not.toBeInTheDocument()
+  await user.click(screen.getByRole("combobox", { name: "Рівень кваліфікації" }))
+  await user.click(await screen.findByRole("option", { name: "2" }))
   await user.click(screen.getByRole("button", { name: "Зареєструвати" }))
 
   expect(await screen.findAllByText("Коваленко")).not.toHaveLength(0)
@@ -248,6 +257,7 @@ test("admin corrects a typed name and phone", async () => {
     role_name: "Виконавець",
     status: "active" as const,
     absence: "none" as const,
+    qualification_level: 2,
   }
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const url = String(input)
@@ -256,8 +266,14 @@ test("admin corrects a typed name and phone", async () => {
     }
     if (url.endsWith("/api/roles")) return new Response(JSON.stringify(roles))
     if (init?.method === "PATCH") {
-      const body = JSON.parse(String(init.body)) as { surname: string; name: string; phone: string }
+      const body = JSON.parse(String(init.body)) as {
+        surname: string
+        name: string
+        phone: string
+        qualification_level: number
+      }
       expect(body.phone).toBe("+380509998877")
+      expect(body.qualification_level).toBe(2)
       return new Response(JSON.stringify({ ...other, surname: "Петренко", name: body.name, phone: body.phone }))
     }
     return new Response(JSON.stringify([other, admin]))
@@ -355,6 +371,220 @@ test("admin sets vacation and changes the role of an active person", async () =>
   expect(screen.getAllByText("Активний").length).toBeGreaterThan(0)
 })
 
+const executorPerson = {
+  id: 2,
+  surname: "Коваленко",
+  name: "Іван",
+  phone: "+380501112233",
+  employee_code: "000001",
+  role_id: 4,
+  role_name: "Виконавець",
+  status: "active" as const,
+  absence: "none" as const,
+  qualification_level: 2,
+}
+
+test("admin registers an executor together with an operation", async () => {
+  const user = userEvent.setup()
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const url = String(input)
+    if (url.endsWith("/api/auth/login")) {
+      return new Response(JSON.stringify({ token: "token", user: admin, pages: adminPages }))
+    }
+    if (url.endsWith("/api/roles")) return new Response(JSON.stringify(roles))
+    if (url.includes("/api/operations")) return new Response(JSON.stringify([sampleOperation]))
+    if (url.endsWith("/api/users") && init?.method === "POST") {
+      const body = JSON.parse(String(init.body))
+      expect(body.role_id).toBe(4)
+      expect(body.qualification_level).toBe(3)
+      return new Response(JSON.stringify({ ...executorPerson, surname: body.surname, name: body.name }), {
+        status: 201,
+      })
+    }
+    if (url.endsWith("/api/users/2/operations") && init?.method === "PUT") {
+      expect(JSON.parse(String(init.body))).toEqual([{ operation_id: 2 }])
+      return new Response("[]")
+    }
+    if (url.endsWith("/api/users")) return new Response(JSON.stringify([admin]))
+    return new Response("[]")
+  })
+
+  render(<App />)
+  await enterAsAdmin(user)
+  await user.click((await screen.findAllByRole("link", { name: "Люди" }))[0])
+  await user.type(await screen.findByLabelText("Прізвище"), "Коваленко")
+  await user.type(screen.getByLabelText("Ім’я"), "Іван")
+  fireEvent.change(screen.getByLabelText("Телефон"), { target: { value: "+380501112233" } })
+  await user.click(screen.getByRole("combobox", { name: "Рівень кваліфікації" }))
+  await user.click(await screen.findByRole("option", { name: "3" }))
+  await user.click(await screen.findByRole("checkbox", { name: "Балансування" }))
+  expect(screen.queryByRole("combobox", { name: "Рівень Балансування" })).not.toBeInTheDocument()
+  await user.click(screen.getByRole("button", { name: "Зареєструвати" }))
+
+  expect(await screen.findByText("000001")).toBeInTheDocument()
+})
+
+test("admin registration hides operations unless the role is executor", async () => {
+  const user = userEvent.setup()
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const url = String(input)
+    if (url.endsWith("/api/auth/login")) {
+      return new Response(JSON.stringify({ token: "token", user: admin, pages: adminPages }))
+    }
+    if (url.endsWith("/api/roles")) return new Response(JSON.stringify(roles))
+    if (url.includes("/api/operations")) return new Response(JSON.stringify([sampleOperation]))
+    if (url.endsWith("/api/users") && init?.method === "POST") {
+      const body = JSON.parse(String(init.body))
+      expect(body.role_id).toBe(1)
+      expect(body.qualification_level).toBeUndefined()
+      return new Response(
+        JSON.stringify({ ...executorPerson, role_id: 1, role_name: "Адмін" }),
+        { status: 201 },
+      )
+    }
+    if (init?.method === "PUT") throw new Error("операції не записують")
+    if (url.endsWith("/api/users")) return new Response(JSON.stringify([admin]))
+    return new Response("[]")
+  })
+
+  render(<App />)
+  await enterAsAdmin(user)
+  await user.click((await screen.findAllByRole("link", { name: "Люди" }))[0])
+  expect(await screen.findByRole("checkbox", { name: "Балансування" })).toBeInTheDocument()
+  expect(screen.getByRole("combobox", { name: "Рівень кваліфікації" })).toBeInTheDocument()
+  await user.click(screen.getByRole("combobox", { name: "Роль" }))
+  await user.click(await screen.findByRole("option", { name: "Адмін" }))
+  expect(screen.queryByRole("checkbox", { name: "Балансування" })).not.toBeInTheDocument()
+  expect(screen.queryByRole("combobox", { name: "Рівень кваліфікації" })).not.toBeInTheDocument()
+  await user.type(screen.getByLabelText("Прізвище"), "Коваленко")
+  fireEvent.change(screen.getByLabelText("Телефон"), { target: { value: "+380501112233" } })
+  await user.click(screen.getByRole("button", { name: "Зареєструвати" }))
+  expect(await screen.findAllByText("Коваленко")).not.toHaveLength(0)
+})
+
+test("admin replaces an executor's operations from the person form", async () => {
+  const user = userEvent.setup()
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const url = String(input)
+    if (url.endsWith("/api/auth/login")) {
+      return new Response(JSON.stringify({ token: "token", user: admin, pages: adminPages }))
+    }
+    if (url.endsWith("/api/roles")) return new Response(JSON.stringify(roles))
+    if (url.includes("/api/operations") && !url.includes("/users/")) {
+      return new Response(JSON.stringify([sampleOperation]))
+    }
+    if (url.endsWith("/api/users/2/operations") && init?.method === "PUT") {
+      expect(JSON.parse(String(init.body))).toEqual([{ operation_id: 2 }])
+      return new Response("[]")
+    }
+    if (url.endsWith("/api/users/2/operations")) {
+      return new Response(JSON.stringify([{ operation_id: 2, code: "002", name: "Балансування" }]))
+    }
+    if (init?.method === "PATCH") {
+      const body = JSON.parse(String(init.body))
+      expect(body.qualification_level).toBe(4)
+      return new Response(JSON.stringify({ ...executorPerson, qualification_level: 4 }))
+    }
+    if (url.endsWith("/api/users")) return new Response(JSON.stringify([executorPerson, admin]))
+    return new Response("[]")
+  })
+
+  render(<App />)
+  await enterAsAdmin(user)
+  await user.click((await screen.findAllByRole("link", { name: "Люди" }))[0])
+  await user.click(await screen.findByRole("button", { name: "Редагувати Коваленко" }))
+  const dialog = await screen.findByRole("dialog")
+  expect(await within(dialog).findByRole("checkbox", { name: "Балансування" })).toBeChecked()
+  expect(within(dialog).queryByRole("combobox", { name: "Рівень Балансування" })).not.toBeInTheDocument()
+  await user.click(within(dialog).getByRole("combobox", { name: "Рівень кваліфікації" }))
+  await user.click(await screen.findByRole("option", { name: "4" }))
+  await user.click(within(dialog).getByRole("button", { name: "Зберегти" }))
+  expect(await screen.findByRole("button", { name: "Редагувати Коваленко" })).toBeInTheDocument()
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+})
+
+test("manager edits executor operations and cannot register a person", async () => {
+  const user = userEvent.setup()
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const url = String(input)
+    if (url.endsWith("/api/auth/login")) {
+      return new Response(
+        JSON.stringify({ token: "token", user: { ...admin, role_name: "Менеджер" }, pages: managerPages }),
+      )
+    }
+    if (url.endsWith("/api/roles")) return new Response(JSON.stringify(roles))
+    if (url.includes("/api/operations") && !url.includes("/users/")) {
+      return new Response(JSON.stringify([sampleOperation]))
+    }
+    if (url.endsWith("/api/users/2/operations") && init?.method === "PUT") {
+      expect(JSON.parse(String(init.body))).toEqual([{ operation_id: 2 }])
+      return new Response("[]")
+    }
+    if (url.endsWith("/api/users/2/operations")) {
+      return new Response(JSON.stringify([{ operation_id: 2, code: "002", name: "Балансування" }]))
+    }
+    if (init?.method === "PATCH") {
+      const body = JSON.parse(String(init.body))
+      expect(body.qualification_level).toBe(2)
+      return new Response(JSON.stringify(executorPerson))
+    }
+    if (url.endsWith("/api/users")) return new Response(JSON.stringify([executorPerson]))
+    return new Response("[]")
+  })
+
+  render(<App />)
+  await enterAsAdmin(user)
+  await user.click((await screen.findAllByRole("link", { name: "Люди" }))[0])
+  expect(screen.queryByRole("button", { name: "Зареєструвати" })).not.toBeInTheDocument()
+  await user.click(await screen.findByRole("button", { name: "Редагувати Коваленко" }))
+  const dialog = await screen.findByRole("dialog")
+  expect(await within(dialog).findByRole("checkbox", { name: "Балансування" })).toBeChecked()
+  await user.click(within(dialog).getByRole("button", { name: "Зберегти" }))
+  await waitFor(() => {
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+  })
+})
+
+test("changing an executor to another role clears operations first", async () => {
+  const user = userEvent.setup()
+  const calls: string[] = []
+  let current = { ...executorPerson }
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const url = String(input)
+    if (url.endsWith("/api/auth/login")) {
+      return new Response(JSON.stringify({ token: "token", user: admin, pages: adminPages }))
+    }
+    if (url.endsWith("/api/roles")) return new Response(JSON.stringify(roles))
+    if (url.includes("/api/operations") && !url.includes("/users/")) {
+      return new Response(JSON.stringify([sampleOperation]))
+    }
+    if (url.endsWith("/api/users/2/operations") && init?.method === "PUT") {
+      calls.push("put")
+      expect(JSON.parse(String(init.body))).toEqual([])
+      return new Response("[]")
+    }
+    if (init?.method === "PATCH") {
+      calls.push("patch")
+      expect(calls).toEqual(["put", "patch"])
+      const body = JSON.parse(String(init.body)) as { role_id?: number }
+      const role = roles.find((item) => item.id === body.role_id)
+      current = { ...current, role_id: body.role_id ?? current.role_id, role_name: role?.name ?? current.role_name }
+      return new Response(JSON.stringify(current))
+    }
+    if (url.endsWith("/api/users")) return new Response(JSON.stringify([current, admin]))
+    return new Response("[]")
+  })
+
+  render(<App />)
+  await enterAsAdmin(user)
+  await user.click((await screen.findAllByRole("link", { name: "Люди" }))[0])
+  await user.click(await screen.findByRole("combobox", { name: "Роль Коваленко" }))
+  await user.click(await screen.findByRole("option", { name: "Технолог" }))
+
+  expect(await screen.findByRole("combobox", { name: "Роль Коваленко" })).toHaveTextContent("Технолог")
+  expect(calls).toEqual(["put", "patch"])
+})
+
 test("manager home links to people and keeps later modules closed", async () => {
   const user = userEvent.setup()
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
@@ -434,14 +664,14 @@ test("executor sees assigned operations and no catalog buttons", async () => {
       return new Response(
         JSON.stringify({
           token: "token",
-          user: { ...admin, role_name: "Виконавець" },
+          user: { ...admin, role_name: "Виконавець", qualification_level: 3 },
           pages: [{ id: "executor", path: "/executor", title: "Виконавець", routes: ["user_operations.mine"] }],
         }),
       )
     }
     if (url.endsWith("/api/me/operations")) {
       return new Response(
-        JSON.stringify([{ operation_id: 2, code: "002", name: "Балансування", skill_level: 4 }]),
+        JSON.stringify([{ operation_id: 2, code: "002", name: "Балансування" }]),
       )
     }
     return new Response("[]")
@@ -452,7 +682,8 @@ test("executor sees assigned operations and no catalog buttons", async () => {
 
   expect(await screen.findByRole("heading", { name: "Виконавець" })).toBeInTheDocument()
   expect(await screen.findByText("Балансування")).toBeInTheDocument()
-  expect(screen.getByText("4")).toBeInTheDocument()
+  expect(screen.getByText("Рівень кваліфікації: 3")).toBeInTheDocument()
+  expect(screen.queryByRole("columnheader", { name: "Рівень" })).not.toBeInTheDocument()
   expect(screen.getByText("Мої завдання")).toBeInTheDocument()
   expect(screen.getByText("Сканування")).toBeInTheDocument()
   expect(screen.queryByRole("button", { name: "Додати" })).not.toBeInTheDocument()
@@ -530,7 +761,7 @@ test("admin turns an operation off", async () => {
   })
 })
 
-test("admin assigns an operation and a skill", async () => {
+test("admin assigns an operation", async () => {
   const user = userEvent.setup()
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const url = String(input)
@@ -546,13 +777,14 @@ test("admin assigns an operation and a skill", async () => {
             name: "Іван",
             employee_code: "000001",
             status: "active",
+            qualification_level: 4,
           },
         ]),
       )
     }
     if (url.includes("/api/users/4/operations") && init?.method === "PUT") {
       const body = JSON.parse(String(init.body))
-      expect(body).toEqual([{ operation_id: 2, skill_level: 1 }])
+      expect(body).toEqual([{ operation_id: 2 }])
       return new Response(JSON.stringify(body))
     }
     if (url.includes("/api/users/4/operations")) return new Response("[]")
@@ -562,8 +794,12 @@ test("admin assigns an operation and a skill", async () => {
 
   render(<App />)
   await enterAsAdmin(user)
-  await user.click(await screen.findAllByRole("link", { name: "Призначення" }).then((links) => links[0]))
+  await user.click(await screen.findAllByRole("link", { name: "Виконавці" }).then((links) => links[0]))
+  expect(await screen.findByRole("columnheader", { name: "Рівень кваліфікації" })).toBeInTheDocument()
+  expect(screen.getByRole("cell", { name: "4" })).toBeInTheDocument()
   await user.click(await screen.findByRole("button", { name: "Операції" }))
+  expect(await screen.findByText("Рівень кваліфікації: 4")).toBeInTheDocument()
+  expect(screen.queryByRole("combobox", { name: "Рівень Балансування" })).not.toBeInTheDocument()
   await user.click(await screen.findByRole("checkbox", { name: "Балансування" }))
   await user.click(screen.getByRole("button", { name: "Зберегти" }))
 

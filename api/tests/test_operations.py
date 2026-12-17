@@ -179,6 +179,7 @@ async def test_assignments_belong_only_to_an_executor(client, admin) -> None:
         phone="+380501112233",
         role_id=4,
         employee_code="EXEC01",
+        qualification_level=3,
     )
     insert_user(
         surname="Менеджер",
@@ -191,6 +192,10 @@ async def test_assignments_belong_only_to_an_executor(client, admin) -> None:
     by_code = {row["employee_code"]: row["id"] for row in people.json()}
     executor_id = by_code["EXEC01"]
     manager_id = by_code["MGR001"]
+    executors = await client.get("/api/executors", headers=admin)
+    assert executors.status_code == 200
+    executor_row = next(item for item in executors.json() if item["employee_code"] == "EXEC01")
+    assert executor_row["qualification_level"] == 3
     catalog = await client.get("/api/operations?q=Балансування", headers=admin)
     balancing = catalog.json()[0]["id"]
     inactive = await client.get("/api/operations?q=Крышка", headers=admin)
@@ -200,23 +205,15 @@ async def test_assignments_belong_only_to_an_executor(client, admin) -> None:
     denied = await client.put(
         f"/api/users/{manager_id}/operations",
         headers=admin,
-        json=[{"operation_id": balancing, "skill_level": 2}],
+        json=[{"operation_id": balancing}],
     )
     assert denied.status_code == 422
     assert denied.json()["detail"] == "Призначати можна лише виконавцю."
 
-    bad_skill = await client.put(
-        f"/api/users/{executor_id}/operations",
-        headers=admin,
-        json=[{"operation_id": balancing, "skill_level": 0}],
-    )
-    assert bad_skill.status_code == 422
-    assert bad_skill.json()["detail"] == "Рівень вміння від 1 до 5."
-
     switched_off = await client.put(
         f"/api/users/{executor_id}/operations",
         headers=admin,
-        json=[{"operation_id": cover_id, "skill_level": 3}],
+        json=[{"operation_id": cover_id}],
     )
     assert switched_off.status_code == 422
     assert switched_off.json()["detail"] == "Операція вимкнена."
@@ -224,7 +221,7 @@ async def test_assignments_belong_only_to_an_executor(client, admin) -> None:
     saved = await client.put(
         f"/api/users/{executor_id}/operations",
         headers=admin,
-        json=[{"operation_id": balancing, "skill_level": 4}],
+        json=[{"operation_id": balancing}],
     )
     assert saved.status_code == 200
     assert saved.json() == [
@@ -232,7 +229,6 @@ async def test_assignments_belong_only_to_an_executor(client, admin) -> None:
             "operation_id": balancing,
             "code": "002",
             "name": "Балансування",
-            "skill_level": 4,
         }
     ]
 
@@ -250,7 +246,7 @@ async def test_assignments_belong_only_to_an_executor(client, admin) -> None:
     saved = await client.put(
         f"/api/users/{executor_id}/operations",
         headers=admin,
-        json=[{"operation_id": balancing, "skill_level": 4}],
+        json=[{"operation_id": balancing}],
     )
     assert saved.status_code == 200
 
@@ -258,7 +254,7 @@ async def test_assignments_belong_only_to_an_executor(client, admin) -> None:
     mine = await client.get("/api/me/operations", headers=executor)
     assert mine.status_code == 200
     assert mine.json()[0]["name"] == "Балансування"
-    assert mine.json()[0]["skill_level"] == 4
+    assert "skill_level" not in mine.json()[0]
     foreign = await client.get(f"/api/users/{executor_id}/operations", headers=executor)
     assert foreign.status_code == 403
     assert (
