@@ -1,5 +1,4 @@
-import os
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import jwt
 from fastapi import Depends, Header, HTTPException
@@ -10,14 +9,16 @@ from sqlalchemy.orm import selectinload
 from app.db import Session
 from app.models import User
 from app.pages import allows
+from app.settings import get_settings
 
 
 def issue_token(user_id: int) -> str:
+    settings = get_settings()
     payload = {
         "sub": str(user_id),
-        "exp": datetime.now(timezone.utc) + timedelta(hours=12),
+        "exp": datetime.now(UTC) + timedelta(minutes=settings.jwt_ttl_minutes),
     }
-    return jwt.encode(payload, _secret(), algorithm="HS256")
+    return jwt.encode(payload, settings.jwt_secret, algorithm="HS256")
 
 
 async def get_session():
@@ -49,7 +50,7 @@ async def _user_from_header(authorization: str | None, session: AsyncSession) ->
         return None
     token = authorization.split(" ", 1)[1].strip()
     try:
-        payload = jwt.decode(token, _secret(), algorithms=["HS256"])
+        payload = jwt.decode(token, get_settings().jwt_secret, algorithms=["HS256"])
         user_id = int(payload["sub"])
     except (jwt.PyJWTError, KeyError, ValueError):
         return None
@@ -58,7 +59,3 @@ async def _user_from_header(authorization: str | None, session: AsyncSession) ->
         .options(selectinload(User.role))
         .where(User.id == user_id)
     )
-
-
-def _secret() -> str:
-    return os.environ.get("JWT_SECRET", "mes-dev-secret-for-local-docker-only")

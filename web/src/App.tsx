@@ -1,13 +1,18 @@
 import { FormEvent, useEffect, useState } from "react"
+import { QueryClientProvider } from "@tanstack/react-query"
 import { BrowserRouter, Link, useLocation } from "react-router-dom"
 
+import { createQueryClient } from "@/api/query-client"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
+import { Toaster } from "@/components/ui/sonner"
 import { canonicalCode } from "@/code"
 import { TextField } from "@/fields"
 import { pageComponents } from "@/pages"
 import { MissingPage } from "@/pages/missing"
 import type { AppPage, Person } from "@/types"
+
+const queryClient = createQueryClient()
 
 async function readError(response: Response) {
   const body = (await response.json()) as { detail?: string }
@@ -24,44 +29,49 @@ function readPages(body: { pages?: AppPage[] }): AppPage[] {
 
 export default function App() {
   return (
-    <BrowserRouter>
-      <Session />
-    </BrowserRouter>
+    <QueryClientProvider client={queryClient}>
+      <BrowserRouter>
+        <Session />
+        <Toaster richColors closeButton />
+      </BrowserRouter>
+    </QueryClientProvider>
   )
 }
 
 function Session() {
   const location = useLocation()
-  const [ready, setReady] = useState(false)
-  const [token, setToken] = useState<string | null>(null)
+  const [token, setToken] = useState<string | null>(() => sessionStorage.getItem("mes-token"))
+  const [ready, setReady] = useState(() => sessionStorage.getItem("mes-token") === null)
   const [me, setMe] = useState<Person | null>(null)
   const [pages, setPages] = useState<AppPage[]>([])
 
   useEffect(() => {
-    const saved = sessionStorage.getItem("mes-token")
-    if (!saved) {
-      setReady(true)
-      return
-    }
-    void fetch("/api/me", { headers: authHeaders(saved) }).then(async (response) => {
+    if (!token || me) return
+    let cancelled = false
+    void fetch("/api/me", { headers: authHeaders(token) }).then(async (response) => {
+      if (cancelled) return
       if (!response.ok) {
         sessionStorage.removeItem("mes-token")
+        setToken(null)
         setReady(true)
         return
       }
       const body = (await response.json()) as Person & { pages?: AppPage[] }
-      setToken(saved)
       setMe(body)
       setPages(readPages(body))
       setReady(true)
     })
-  }, [])
+    return () => {
+      cancelled = true
+    }
+  }, [token, me])
 
   function enter(nextToken: string, user: Person, nextPages: AppPage[]) {
     sessionStorage.setItem("mes-token", nextToken)
     setToken(nextToken)
     setMe(user)
     setPages(nextPages)
+    setReady(true)
   }
 
   function logout() {
@@ -69,6 +79,7 @@ function Session() {
     setToken(null)
     setMe(null)
     setPages([])
+    setReady(true)
   }
 
   if (!ready) return <main />

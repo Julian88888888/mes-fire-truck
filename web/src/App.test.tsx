@@ -797,13 +797,15 @@ test("admin assigns an operation", async () => {
   await user.click(await screen.findAllByRole("link", { name: "Виконавці" }).then((links) => links[0]))
   expect(await screen.findByRole("columnheader", { name: "Рівень кваліфікації" })).toBeInTheDocument()
   expect(screen.getByRole("cell", { name: "4" })).toBeInTheDocument()
-  await user.click(await screen.findByRole("button", { name: "Операції" }))
+  expect(screen.getByRole("tab", { name: "Усі" })).toBeInTheDocument()
+  await user.click(await screen.findByRole("button", { name: "Дії Коваленко" }))
+  await user.click(await screen.findByRole("menuitem", { name: "Операції" }))
   expect(await screen.findByText("Рівень кваліфікації: 4")).toBeInTheDocument()
   expect(screen.queryByRole("combobox", { name: "Рівень Балансування" })).not.toBeInTheDocument()
   await user.click(await screen.findByRole("checkbox", { name: "Балансування" }))
   await user.click(screen.getByRole("button", { name: "Зберегти" }))
 
-  expect(await screen.findByRole("button", { name: "Операції" })).toBeInTheDocument()
+  expect(await screen.findByRole("button", { name: "Дії Коваленко" })).toBeInTheDocument()
 })
 
 test("restores the people page from the saved token", async () => {

@@ -1,5 +1,4 @@
 import pytest
-
 from app.operation_names import OPERATION_NAMES
 from tests.helpers import insert_user
 

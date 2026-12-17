@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import delete, or_, select
@@ -87,7 +87,7 @@ async def _executor_or_error(session: AsyncSession, user_id: int) -> User:
 
 
 def _touch(operation: Operation) -> None:
-    operation.updated_at = datetime.now(timezone.utc)
+    operation.updated_at = datetime.now(UTC)
 
 
 @router.get("/api/operations", response_model=list[OperationOut])

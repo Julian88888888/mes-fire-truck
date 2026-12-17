@@ -1,8 +1,14 @@
-from fastapi import Depends, FastAPI, HTTPException
+from contextlib import asynccontextmanager
+
+from fastapi import Depends, FastAPI, HTTPException, Request
+from slowapi import Limiter
+from slowapi.errors import RateLimitExceeded
+from slowapi.util import get_remote_address
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
+from starlette.responses import JSONResponse
 
 from app.auth import get_session, issue_token, require_route, require_user
 from app.codes import next_employee_code, normalize_employee_code
@@ -11,9 +17,27 @@ from app.operations import router as operations_router
 from app.pages import pages_for
 from app.phones import normalize_phone
 from app.schemas import LoginIn, LoginOut, MeOut, PageOut, RoleOut, UserCreate, UserOut, UserPatch
+from app.settings import get_settings
 
-app = FastAPI(title="MES")
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    get_settings()
+    yield
+
+
+limiter = Limiter(key_func=get_remote_address)
+app = FastAPI(title="MES", lifespan=lifespan)
+app.state.limiter = limiter
 app.include_router(operations_router)
+
+
+@app.exception_handler(RateLimitExceeded)
+async def rate_limit_exceeded(_request: Request, _exc: RateLimitExceeded) -> JSONResponse:
+    return JSONResponse(
+        status_code=429,
+        content={"detail": "Забагато спроб входу. Спробуйте пізніше."},
+    )
 
 
 def capital_first(value: str) -> str:
@@ -60,7 +84,12 @@ async def health() -> dict[str, str]:
 
 
 @app.post("/api/auth/login", response_model=LoginOut)
-async def login(payload: LoginIn, session: AsyncSession = Depends(get_session)) -> LoginOut:
+@limiter.limit(get_settings().login_rate_limit)
+async def login(
+    request: Request,
+    payload: LoginIn,
+    session: AsyncSession = Depends(get_session),
+) -> LoginOut:
     code = normalize_employee_code(payload.employee_code)
     user = await session.scalar(
         select(User).options(selectinload(User.role)).where(User.employee_code == code)
