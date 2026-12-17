@@ -18,12 +18,17 @@ description: >-
 
    Tailwind v4, CSS `src/index.css`, base color neutral, CSS variables.
 
-3. Додай примітив **лише CLI** з каталогу `web`, не копіюй з пам’яті:
+3. Додай примітив **лише CLI** з каталогу `web`, не копіюй з пам’яті.
+   Якщо в Cursor увімкнений MCP `shadcn` (`.cursor/mcp.json`, `--cwd web`) —
+   можна шукати й ставити через інструменти MCP; інакше:
 
    ```bash
    cd web
    npx shadcn@latest add input label card table
    ```
+
+   Реєстр за замовчуванням — `@shadcn` (вбудований). Додаткові — у
+   `web/components.json` → `registries`.
 
 4. Імпортуй так:
 
@@ -38,7 +43,10 @@ description: >-
 
 ## Уже є
 
-`button`, `input`, `label`, `card`, `table`, `dialog`, `select`, `checkbox`, `badge`, `textarea`.
+`button`, `input`, `label`, `card`, `table`, `dialog`, `select`, `checkbox`,
+`badge`, `textarea`, `sonner`, `tabs`, `dropdown-menu`, `skeleton`, `field`,
+`separator`, `form`, `data-table`, `sidebar`, `sheet`, `avatar`, `breadcrumb`,
+`tooltip`, `scroll-area`.
 
 ## Заборонено
 

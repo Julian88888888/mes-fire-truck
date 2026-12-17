@@ -45,7 +45,7 @@ async function readError(response: Response) {
   return body.detail ?? "Не вдалося зберегти операцію."
 }
 
-export function OperationsPage({ token, me, page, onLogout }: PageProps) {
+export function OperationsPage({ token, page }: PageProps) {
   const [rows, setRows] = useState<Operation[]>([])
   const [query, setQuery] = useState("")
   const [active, setActive] = useState("true")
@@ -143,8 +143,8 @@ export function OperationsPage({ token, me, page, onLogout }: PageProps) {
   const formOpen = creating || editing !== null
 
   return (
-    <main className="mx-auto flex max-w-6xl flex-col gap-8 px-6 py-10">
-      <PageHeading title={page.title} me={me} onLogout={onLogout} />
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-8 px-6 py-10">
+      <PageHeading title={page.title} />
       <div className="flex flex-wrap items-end gap-3">
         <div className="grid min-w-56 gap-2">
           <Label htmlFor="operation-search">Пошук</Label>
@@ -299,6 +299,6 @@ export function OperationsPage({ token, me, page, onLogout }: PageProps) {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </main>
+    </div>
   )
 }

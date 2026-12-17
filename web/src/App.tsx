@@ -1,8 +1,9 @@
 import { FormEvent, useEffect, useState } from "react"
 import { QueryClientProvider } from "@tanstack/react-query"
-import { BrowserRouter, Link, useLocation } from "react-router-dom"
+import { BrowserRouter, useLocation } from "react-router-dom"
 
 import { createQueryClient } from "@/api/query-client"
+import { AppShell } from "@/components/app-shell"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Toaster } from "@/components/ui/sonner"
@@ -88,23 +89,7 @@ function Session() {
   const Page = page ? pageComponents[page.id] : undefined
   if (!page || !Page) return <MissingPage person={me} onLogout={logout} />
   return (
-    <>
-      {pages.length > 1 ? (
-        <nav className="border-b">
-          <div className="mx-auto flex max-w-6xl flex-wrap gap-2 px-6 py-3">
-            {pages.map((item) => (
-              <Button
-                key={item.path}
-                variant={item.path === page.path ? "default" : "outline"}
-                size="sm"
-                asChild
-              >
-                <Link to={item.path}>{item.title}</Link>
-              </Button>
-            ))}
-          </div>
-        </nav>
-      ) : null}
+    <AppShell pages={pages} page={page} me={me} onLogout={logout}>
       <Page
         token={token}
         me={me}
@@ -112,7 +97,7 @@ function Session() {
         sessionRoutes={pages.flatMap((item) => item.routes ?? [])}
         onLogout={logout}
       />
-    </>
+    </AppShell>
   )
 }
 

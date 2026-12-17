@@ -808,6 +808,33 @@ test("admin assigns an operation", async () => {
   expect(await screen.findByRole("button", { name: "Дії Коваленко" })).toBeInTheDocument()
 })
 
+test("shows a left sidebar with pages and opens a page from it", async () => {
+  const user = userEvent.setup()
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    const url = String(input)
+    if (url.endsWith("/api/auth/login")) {
+      return new Response(JSON.stringify({ token: "token", user: admin, pages: adminPages }))
+    }
+    if (url.endsWith("/api/roles")) return new Response(JSON.stringify(roles))
+    if (url.endsWith("/api/users")) return new Response(JSON.stringify([admin]))
+    if (url.includes("/api/operations")) return new Response(JSON.stringify([sampleOperation]))
+    return new Response("[]")
+  })
+
+  render(<App />)
+  await enterAsAdmin(user)
+
+  const nav = await screen.findByLabelText("Меню")
+  expect(nav).toBeInTheDocument()
+  for (const title of ["Керування", "Люди", "Операції", "Виконавці"]) {
+    expect(within(nav).getByRole("link", { name: title })).toBeInTheDocument()
+  }
+
+  await user.click(within(nav).getByRole("link", { name: "Операції" }))
+  expect(await screen.findByRole("heading", { name: "Операції" })).toBeInTheDocument()
+  expect(await screen.findByText("Балансування")).toBeInTheDocument()
+})
+
 test("restores the people page from the saved token", async () => {
   sessionStorage.setItem("mes-token", "token")
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {

@@ -75,7 +75,7 @@ function QualificationField({
   )
 }
 
-export function PeoplePage({ token, me, page, sessionRoutes, onLogout }: PageProps) {
+export function PeoplePage({ token, me, page, sessionRoutes }: PageProps) {
   const routes = page.routes ?? []
   const canCreate = routes.includes("users.create")
   const canUpdate = routes.includes("users.update")
@@ -305,16 +305,8 @@ export function PeoplePage({ token, me, page, sessionRoutes, onLogout }: PagePro
   }
 
   return (
-    <main className="mx-auto flex max-w-6xl flex-col gap-8 px-6 py-10">
-      <div className="flex items-center justify-between gap-4">
-        <h1 className="font-heading text-2xl font-medium tracking-tight">Люди</h1>
-        <div className="flex items-center gap-3 text-sm">
-          <span>{[me.surname, me.name].filter(Boolean).join(" ")}</span>
-          <Button type="button" variant="outline" onClick={onLogout}>
-            Вийти
-          </Button>
-        </div>
-      </div>
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-8 px-6 py-10">
+      <h1 className="font-heading text-2xl font-medium tracking-tight">Люди</h1>
       {canCreate ? (
       <Card>
         <CardContent>
@@ -555,6 +547,6 @@ export function PeoplePage({ token, me, page, sessionRoutes, onLogout }: PagePro
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </main>
+    </div>
   )
 }

@@ -25,10 +25,10 @@ const blocks: Record<string, Block[]> = {
   technologist: [{ title: "Техпроцеси" }, { title: "Маршрути деталей" }],
 }
 
-export function HomePage({ me, page, onLogout }: PageProps) {
+export function HomePage({ page }: PageProps) {
   return (
-    <main className="mx-auto flex max-w-6xl flex-col gap-8 px-6 py-10">
-      <PageHeading title={page.title} me={me} onLogout={onLogout} />
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-8 px-6 py-10">
+      <PageHeading title={page.title} />
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {(blocks[page.id] ?? []).map((block) =>
           block.to ? (
@@ -51,6 +51,6 @@ export function HomePage({ me, page, onLogout }: PageProps) {
           ),
         )}
       </div>
-    </main>
+    </div>
   )
 }

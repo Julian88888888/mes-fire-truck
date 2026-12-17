@@ -11,7 +11,7 @@ alwaysApply: true
 - Класи зливай через `cn` з `@/lib/utils`. Алиас `@` вказує на `web/src`.
 - Стек: Vite, React, Tailwind CSS 4. Не підключай іншу UI-бібліотеку.
 - Якщо немає `web/components.json`, спочатку в каталозі `web` виконай `npx shadcn@latest init` (Tailwind v4, CSS `src/index.css`, base color neutral, CSS variables).
-- Відсутній примітив додавай CLI з каталогу `web`, наприклад `npx shadcn@latest add input label card table`. Не копіюй компоненти з пам'яті.
+- Відсутній примітив додавай CLI з каталогу `web`, наприклад `npx shadcn@latest add input label card table`, або через MCP `shadcn` (`.cursor/mcp.json`, cwd `web`). Не копіюй компоненти з пам'яті. Реєстр `@shadcn` вбудований; додаткові — у `web/components.json` → `registries`.
 - Відступи й сітку сторінки лишай на Tailwind. Інтерактив і повторювані блоки — примітиви shadcn. Іконки — `lucide-react`.
 
 ```tsx

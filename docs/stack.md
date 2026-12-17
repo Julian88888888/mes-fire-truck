@@ -41,9 +41,11 @@
 | ESLint 9 + typescript-eslint | flat config | так — `npm run lint` |
 | Prettier + prettier-plugin-tailwindcss | 3.x | так — `npm run format` |
 
-Примітиви shadcn: `button`, `input`, `label`, `card`, `table`, `dialog`, `select`, `checkbox`, `badge`, `textarea`, `sonner`, `tabs`, `dropdown-menu`, `skeleton`, `field`, `separator`, `form`, `data-table`.
+Примітиви shadcn: `button`, `input`, `label`, `card`, `table`, `dialog`, `select`, `checkbox`, `badge`, `textarea`, `sonner`, `tabs`, `dropdown-menu`, `skeleton`, `field`, `separator`, `form`, `data-table`, `sidebar`, `sheet`, `avatar`, `breadcrumb`, `tooltip`, `scroll-area`. Каркас: `AppShell` + хук `use-mobile`.
 
 Типи API: `npm run openapi` (потрібен актуальний `web/openapi.json` з FastAPI `/openapi.json`).
+
+Повний розпис стилів, бібліотек і модулів — у розділі [Стилі інтерфейсу](#стилі-інтерфейсу) нижче.
 
 ### Прибрано з залежностей
 
@@ -51,6 +53,178 @@
 |---|---|
 | `cn` | замінено на `clsx` + `tailwind-merge` у `web/src/lib/utils.ts` |
 | `@radix-ui/react-slot` | не імпортувався; `Slot` береться з `radix-ui` |
+
+## Стилі інтерфейсу
+
+Усе оформлення дашборда зібрано в `web/`. Окремої UI-бібліотеки (MUI, Ant Design, Chakra тощо) немає: лише Tailwind CSS 4 + shadcn/ui (стиль `radix-nova`) поверх Radix. Інша UI-бібліотека не підключається.
+
+### Як з’єднані шари
+
+```
+AppShell (web/src/components/app-shell.tsx) — меню, хедер, вихід
+  → сторінка-модуль (web/src/pages/) — лише вміст
+      → примітив shadcn (web/src/components/ui/)
+          → класи Tailwind + CSS-змінні теми (src/index.css)
+          → поведінка Radix (пакет radix-ui)
+          → іконки lucide-react
+      → сітка й відступи сторінки — класи Tailwind напряму
+      → злиття className — cn() з @/lib/utils (clsx + tailwind-merge)
+```
+
+Підключення в збірці:
+
+| Файл | Роль |
+|---|---|
+| `web/vite.config.ts` | плагін `@tailwindcss/vite`; алиас `@` → `web/src` |
+| `web/src/main.tsx` | імпортує `./index.css` один раз на старті |
+| `web/src/index.css` | імпорти Tailwind / анімацій / shadcn / шрифту; тема і базові стилі |
+| `web/components.json` | конфіг CLI shadcn: стиль, колір, CSS, алиаси |
+| `web/src/lib/utils.ts` | функція `cn` для злиття класів |
+| `web/.prettierrc.json` | `prettier-plugin-tailwindcss` — сортує класи Tailwind при `npm run format` |
+
+### Бібліотеки й модулі стилів
+
+| Пакет | Версія (з `package.json`) | Навіщо |
+|---|---|---|
+| `tailwindcss` | 4.1 | utility-класи (`flex`, `gap-4`, `bg-background` …) |
+| `@tailwindcss/vite` | 4.1 | плагін Vite: без окремого `tailwind.config.js` |
+| `shadcn` | 4.24 | CLI і CSS-шар (`shadcn/tailwind.css`); примітиви лежать у репо, не в npm як «готовий UI» |
+| `radix-ui` | 1.8 | примітиви доступності: Slot, Dialog, Select, Checkbox, Label тощо |
+| `class-variance-authority` (`cva`) | 0.7 | варіанти вигляду (`button`: default/outline/…; `badge`) |
+| `clsx` | 2.1 | умовні класи в `cn` |
+| `tailwind-merge` | 3.4 | у `cn` прибирає конфлікти Tailwind-класів |
+| `lucide-react` | 1.90 | іконки в примітивах і на сторінках (`iconLibrary: lucide` у `components.json`) |
+| `sonner` | 2.0 | тости; обгортка shadcn — `web/src/components/ui/sonner.tsx` |
+| `tw-animate-css` | 1.4 | анімації (відкриття діалогу тощо), імпорт у `index.css` |
+| `@fontsource-variable/geist` | 5.3 | шрифт Geist Variable; у темі як `--font-sans` |
+| `prettier-plugin-tailwindcss` | 0.7 | dev: порядок класів у розмітці |
+
+Утиліта злиття класів (єдине місце для `cn`):
+
+```ts
+// web/src/lib/utils.ts
+import { clsx, type ClassValue } from "clsx"
+import { twMerge } from "tailwind-merge"
+
+export function cn(...inputs: ClassValue[]) {
+  return twMerge(clsx(inputs))
+}
+```
+
+### Точка входу CSS (`web/src/index.css`)
+
+Імпорти на початку файлу:
+
+1. `tailwindcss` — ядро Tailwind 4  
+2. `tw-animate-css` — анімації  
+3. `shadcn/tailwind.css` — базові утиліти/шари shadcn  
+4. `@fontsource-variable/geist` — файли шрифту  
+
+Далі в тому ж файлі:
+
+| Блок | Зміст |
+|---|---|
+| `@custom-variant dark` | темна тема через клас `.dark` (змінні є; дашборд за замовчуванням світлий) |
+| `@theme inline` | мапінг CSS-змінних на токени Tailwind (`--color-background`, `--radius-*`, `--font-sans`) |
+| `:root` | світла палітра steel blue (`oklch`, hue ~250), `--radius: 0.625rem` |
+| `.dark` | темна палітра того ж відтінку (ті самі імена змінних) |
+| `@layer base` | `border-border`, `bg-background text-foreground` на `body`, `font-sans` на `html` |
+
+Кольори в розмітці беруться з токенів теми (`bg-primary`, `text-muted-foreground`, `border-border` …), не з «сирих» hex у сторінках. Палітра steel blue: світлий фон з холодним відтінком, `primary` / `sidebar-primary` синьо-сірі, кнопка збереження на `primary`. Каркас після входу — `AppShell` (`web/src/components/app-shell.tsx`): ліве меню shadcn `Sidebar` з пунктів `pages`, хедер і вихід у футері меню.
+
+**Нові блоки / модулі** — тільки під цей каркас: сторінка в `web/src/pages/` + запис у `api/app/pages.py` (+ іконка в `pageIcons`). Не додавай власне меню, хедер з «Вийти» чи другий layout. Вхід і missing-role — поза shell. Skill: `.agents/skills/add-page/SKILL.md`.
+
+### Конфіг shadcn (`web/components.json`)
+
+| Поле | Значення | Значення для проєкту |
+|---|---|---|
+| `style` | `radix-nova` | візуальний стиль примітивів |
+| `tsx` | `true` | компоненти TypeScript/React |
+| `rsc` | `false` | без React Server Components (Vite SPA) |
+| `tailwind.css` | `src/index.css` | куди пишеться/читається тема |
+| `tailwind.baseColor` | `neutral` | нейтральна база |
+| `tailwind.cssVariables` | `true` | тема через CSS-змінні |
+| `iconLibrary` | `lucide` | іконки Lucide |
+| `registries` | `{}` | додаткові реєстри; `@shadcn` завжди вбудований |
+| aliases | `@/components`, `@/components/ui`, `@/lib/utils` … | імпорти як у коді |
+
+Новий примітив додавати лише CLI з каталогу `web` (не копіювати з пам’яті):
+
+```bash
+cd web
+npx shadcn@latest add input label card table
+```
+
+Skill агента: `.agents/skills/add-shadcn-component/SKILL.md`. Правило Cursor: `.cursor/rules/shadcn-ui.mdc`.
+
+### MCP shadcn (Cursor)
+
+Сервер MCP дає агенту доступ до реєстру компонентів: перегляд, пошук, встановлення через CLI.
+
+| Що | Де |
+|---|---|
+| Конфіг MCP | `.cursor/mcp.json` (проєктний, не глобальний) |
+| Команда | `npx shadcn@latest mcp --cwd web` |
+| `--cwd web` | щоб читати `web/components.json` і ставити файли в `web/src/components/ui/` |
+| Реєстр за замовчуванням | `@shadcn` → `https://ui.shadcn.com/r/styles/{style}/{name}.json` (вбудований, у `registries` не дублювати) |
+| Додаткові реєстри | поле `registries` у `web/components.json` (`@namespace` → URL з `{name}`) |
+| Приватний реєстр | URL + `headers` з `${ENV_VAR}`; змінні в `web/.env.local` (у git не комітити) |
+
+Після додавання `.cursor/mcp.json` увімкни сервер **shadcn** у Cursor Settings → MCP (зелена точка). Без увімкнення інструменти MCP недоступні.
+
+Приклади запитів агенту: «покажи компоненти з реєстру shadcn», «додай Dialog і Tabs», «знайди форму логіну в реєстрі».
+
+Сторонній реєстр (приклад у `components.json`):
+
+```json
+"registries": {
+  "@acme": "https://registry.acme.com/{name}.json"
+}
+```
+
+Потім: `npx shadcn@latest add @acme/header` або той самий запит через MCP.
+
+### Примітиви в репозиторії
+
+Каталог: `web/src/components/ui/`. Імпорт: `@/components/ui/<name>`.
+
+| Файл | Призначення |
+|---|---|
+| `button.tsx` | кнопка; `cva` + `Slot` з `radix-ui` |
+| `input.tsx`, `textarea.tsx` | текстові поля |
+| `label.tsx` | підпис поля |
+| `checkbox.tsx` | прапорець |
+| `select.tsx` | випадаючий список |
+| `card.tsx` | картка-контейнер |
+| `table.tsx` | таблична розмітка |
+| `data-table.tsx` | таблиця даних (TanStack Table + shadcn) |
+| `dialog.tsx` | модальне вікно |
+| `dropdown-menu.tsx` | контекстне / випадаюче меню |
+| `tabs.tsx` | вкладки |
+| `badge.tsx` | мітка; варіанти через `cva` |
+| `skeleton.tsx` | плейсхолдер завантаження |
+| `separator.tsx` | роздільник |
+| `field.tsx`, `form.tsx` | поля й обгортка форм (з React Hook Form на сторінках) |
+| `sonner.tsx` | тости |
+| `sidebar.tsx` | ліве меню застосунку |
+| `sheet.tsx` | бічна панель (мобільне меню) |
+| `avatar.tsx` | аватар користувача |
+| `breadcrumb.tsx` | шлях сторінок |
+| `tooltip.tsx` | підказки (згорнутий сайдбар) |
+| `scroll-area.tsx` | область прокрутки |
+
+Каркас: `web/src/components/app-shell.tsx`. Хук: `web/src/hooks/use-mobile.ts`.
+
+Правило використання: кнопки, поля, таблиці, картки, діалоги, селекти — через ці примітиви. Сітку й відступи сторінки (`flex`, `grid`, `gap-*`, `p-*`) можна писати Tailwind напряму. Сирий `<button>` / `<input className="h-10 rounded-md border …">` замість наявного примітиву — ні.
+
+### Що не входить у шар стилів
+
+| Залежність | Роль | Зв’язок зі стилями |
+|---|---|---|
+| React Hook Form + Zod | валідація форм | стилі полів — через `form` / `field` / `input` shadcn |
+| TanStack Table | логіка колонок і рядків | відображення — `table` / `data-table` |
+| TanStack Query | запити до API | на стилі не впливає |
+| React Router | маршрути сторінок | на стилі не впливає |
 
 ## API (`api/`)
 
