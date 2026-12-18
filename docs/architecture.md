@@ -23,24 +23,40 @@
 
 ## Папки
 
+Повна карта шляхів проєкту. Короткий навігатор для агента — [AGENTS.md](../AGENTS.md) → «Де що лежить».
+
 | Шлях | За що відповідає |
 |---|---|
-| `AGENTS.md` | Правила і команди для агента |
+| `AGENTS.md` | Правила, команди і короткий «де що лежить» для агента |
 | `docker-compose.yml` | Запускає разом базу, API і сайт |
-| `docs/architecture.md` | Рішення по першій версії, базі і бекапу |
+| `docs/architecture.md` | Рішення по продукту, базі, бекапу; ця карта папок |
 | `docs/stack.md` | Що є в стеку і що реально використовується |
 | `docs/roadmap.md` | Що міняти і в якому порядку |
+| `docs/git.md` | Які git-дії можна просити в чаті |
 | `.agents/skills/` | Повторювані кроки: endpoint, міграція, shadcn, сторінка |
+| `.cursor/rules/` | Правила Cursor: ролі, shadcn, тести, git, українські написи |
 | `api/` | Бекенд FastAPI |
 | `api/Dockerfile`, `api/entrypoint.sh` | Образ API: спочатку міграції, потім Uvicorn |
-| `api/alembic/` | Міграції таблиць `roles` і `users` |
-| `api/app/` | Маршрути дашборда, моделі, схеми запитів, сесія бази |
-| `api/tests/` | pytest: збереження людини, код, вимкнення, відсутність, сторінка ролі |
+| `api/alembic/` | Міграції схеми (Alembic); старі файли не редагувати |
+| `api/app/main.py` | Маршрути API |
+| `api/app/pages.py` | Реєстр сторінок і ролей (шлях, назва, маршрути доступу) |
+| `api/app/models.py` | Моделі SQLAlchemy |
+| `api/app/schemas.py` | Схеми Pydantic |
+| `api/app/auth.py` | JWT і перевірка доступу до маршрутів |
+| `api/app/db.py`, `settings.py` | Сесія бази і налаштування з оточення |
+| `api/tests/` | pytest на окремій базі `mes_test` |
+| `api/tests/conftest.py` | Фікстури і підготовка БД |
+| `api/tests/helpers.py` | Спільні insert/login хелпери |
+| `api/tests/expected_pages.py` | Очікувана мапа роль → сторінки |
 | `web/` | Дашборд на React |
 | `web/Dockerfile`, `web/nginx.conf` | Образ сайту: зібраний React і проксі `/api` |
-| `web/src/` | Форма додавання людини і таблиця людей |
-| `web/src/pages/` | Сторінка людей і порожні сторінки ролей. Компонент обирається за ідентифікатором з реєстру |
-| `web/src/App.test.tsx` | Vitest: вхід за кодом, поява людини в таблиці, вимкнення, порожня сторінка ролі |
+| `web/src/App.tsx` | Вхід, роутер, підстановка сторінок за реєстром |
+| `web/src/components/app-shell.tsx` | Каркас після входу: меню, хедер, вихід, `pageIcons` |
+| `web/src/components/ui/` | Примітиви shadcn/ui |
+| `web/src/pages/` | Вміст сторінок під каркасом; компонент за ідентифікатором з реєстру |
+| `web/src/api/` | HTTP-клієнт, TanStack Query, типи з OpenAPI |
+| `web/src/lib/utils.ts` | `cn` (clsx + tailwind-merge) |
+| `web/src/**/*.test.ts(x)` | Vitest: UI і юніт-тести |
 | `scripts/backup.sh` | Щоденний дамп бази на сервері |
 | `scripts/backup.ps1` | Забирає дамп сервера на ноутбук |
 | `scripts/deploy.ps1` | З ноутбука оновлює сервер з main і замінює його базу локальною |

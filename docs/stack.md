@@ -272,4 +272,4 @@ Skill агента: `.agents/skills/add-shadcn-component/SKILL.md`. Правил
          React + Vite + Tailwind + shadcn
 ```
 
-Документ рішень — [architecture.md](architecture.md). Черга робіт — [roadmap.md](roadmap.md). Правила агента — [AGENTS.md](../AGENTS.md).
+Документ рішень і карта папок — [architecture.md](architecture.md). Черга робіт — [roadmap.md](roadmap.md). Правила агента — [AGENTS.md](../AGENTS.md).
