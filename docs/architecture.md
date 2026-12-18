@@ -34,7 +34,7 @@
 | `docs/roadmap.md` | Що міняти і в якому порядку |
 | `docs/git.md` | Які git-дії можна просити в чаті |
 | `.agents/skills/` | Повторювані кроки: endpoint, міграція, shadcn, сторінка |
-| `.cursor/rules/` | Правила Cursor: ролі, shadcn, тести, git, українські написи |
+| `.cursor/rules/` | Правила Cursor: ролі, shadcn, web-stack, тести, git, українські написи |
 | `api/` | Бекенд FastAPI |
 | `api/Dockerfile`, `api/entrypoint.sh` | Образ API: спочатку міграції, потім Uvicorn |
 | `api/alembic/` | Міграції схеми (Alembic); старі файли не редагувати |
