@@ -1,0 +1,77 @@
+---
+description: Код-рев’ю / review / audit змін — лише findings, без правок
+alwaysApply: false
+---
+
+# Code review (MES)
+
+Reply in Ukrainian.
+
+When asked for a review / код-рев’ю / audit of changes, report **findings only**. Do not edit files and do not run commands that modify code or the database until explicitly asked to fix something.
+
+## Scope
+
+1. Default: changes on the current branch vs `main` (`git diff main...HEAD`) plus uncommitted changes (`git diff`, and `git status` for new files). Local-only if the user says so.
+2. Review only what is in the diff. Mention a pre-existing issue only if the change makes it worse.
+3. Order: security → data → behavior → tests → UI → style.
+4. Report a finding only after reading the code. If unsure, mark it Info with "needs verification".
+
+## Severity
+
+- Critical: secrets / `.env` in the diff, authorization bypass, data loss
+- High: broken business logic, unsafe migration, hole in data access
+- Medium: bug in a rare scenario, new logic without tests, weakened assert
+- Low: inconvenience, inconsistency, missing UI state
+- Info: observation, question
+
+## MES checklist
+
+### Access
+- Access only through `require_route` and the routes in `api/app/pages.py`. Hiding a button is not protection.
+- A distinct action (approve, close, write off) has its own permission, not the same one as "view".
+- Data is filtered by workshop / section / role, not only by the id from the URL (IDOR).
+- Tests cover 401 and 403, not only 200.
+
+### Migrations and DB
+- DB schema changes only via a new Alembic migration. Never edit old migrations.
+- `downgrade()` exists and matches `upgrade()`. Single head (`alembic heads`).
+- `NOT NULL` on an existing table needs a `server_default` or a multi-step migration.
+- Schema change and bulk data transformation go in separate migrations.
+- SQLAlchemy models stay in sync with migrations.
+
+### Domain
+- Status transitions: check that the change does not allow a transition that was not possible before (e.g. "Завершено" → "У роботі").
+- Concurrency: two operators changing the same record (order, batch, stock) need a transaction, lock, or version check.
+- Time: store in UTC, display in Europe/Kyiv. No naive `datetime.now()`.
+- Quantities: use `Decimal`, not `float`. Do not mix units (kg/t, pcs/pack).
+- Do not rename field codes (API responses, DB columns, anything reports or other clients read).
+- Critical actions are logged (who, when, what). Personal data (surnames, personnel numbers) must not appear in logs or error messages.
+
+### Tests
+- Behavior change = tests for the new logic, without weakening existing asserts.
+- New endpoint: 200, 401, 403, 422.
+- Bug fix: a test that would have failed before the fix.
+- No `skip` / `xfail` without a reason, and no mocks that replace the very logic under test.
+
+### UI
+- New page: register it in the page registry, put it in `web/src/pages/` under `AppShell`, no own menu or header.
+- Use shadcn from `@/components/ui`, not raw HTML for interactive elements.
+- Handle loading, error, and empty states. Refresh cached data after mutations.
+- All UI labels, validation messages, and errors are in Ukrainian. Use correct wording: "прізвище", not "фамілія".
+
+### Other
+- Secrets / `.env` in the diff: Critical immediately.
+- New dependency: is it really needed, or does the project already have an equivalent?
+
+## Response format
+
+Compact table, severity descending. Write the text in Ukrainian; keep `path:line`, identifiers, and field codes as-is.
+
+| Severity | Location | Finding | Hint |
+| --- | --- | --- | --- |
+| Critical/High/Medium/Low/Info | `path:line` | What is wrong and why it matters | Direction of the fix in one sentence, no code |
+
+- One row = one problem.
+- No problems found: one sentence.
+- Do not propose a large refactor without concrete harm.
+- Finish with one line: what was reviewed and what was not verified (e.g. "tests not run").

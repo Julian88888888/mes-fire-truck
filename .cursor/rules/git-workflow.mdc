@@ -1,0 +1,102 @@
+---
+description: Git/GitHub workflow for MES — commit, push, PR only on explicit ask
+alwaysApply: true
+---
+
+# Git workflow (MES, GitHub)
+
+Reply in Ukrainian. Commit messages, branch names, and PR titles are in English.
+
+## When to act
+
+- Commit only when the user explicitly asks to commit.
+- Push only when the user explicitly asks to push.
+- Open a PR only when the user explicitly asks for a PR.
+- Never merge a PR, never approve one, never delete remote branches.
+- A request to "fix" or "implement" something does NOT imply permission to commit, push, or open a PR.
+
+## Hard prohibitions
+
+- Never commit or push directly to `main` (or `master`). If the current branch is `main`, create a new branch first.
+- Never force-push (`--force`, `-f`). If a force push seems necessary, stop and ask. `--force-with-lease` only on the agent's own feature branch and only with explicit approval.
+- Never use `--no-verify`, never skip hooks or CI checks.
+- Never rewrite history that is already pushed (`rebase`, `commit --amend`, `reset --hard` on pushed commits) without asking.
+- Never commit secrets: `.env`, tokens, keys, credentials, dumps with personal data. If found in the diff, stop and report as Critical.
+- Never change git config, remotes, or GitHub repo settings.
+
+## Branches
+
+- Branch from an up-to-date `main`: `git fetch origin && git switch -c <name> origin/main`.
+- Name format: `<type>/<short-kebab-description>`, optionally with an issue number.
+- Types: `feat`, `fix`, `refactor`, `test`, `docs`, `chore`.
+- Examples: `feat/order-status-history`, `fix/123-stock-rounding`, `chore/bump-alembic`.
+- One branch = one logical change. Do not mix unrelated work.
+- Do not push to a branch the agent did not create or was not told to use.
+
+## Before committing
+
+1. Run `git status` and `git diff` and read what will be committed.
+2. Stage files explicitly by path. Do not use `git add -A` or `git add .` blindly.
+3. Run the relevant checks and report the result honestly (commands from `AGENTS.md`):
+   - API: pytest + ruff; if migrations changed, `alembic heads` must show a single head;
+   - web: `npm test`, `npm run lint`; typecheck/build if the change warrants it.
+4. If checks fail, do not commit unless the user says to. Report what failed.
+5. A model change and its Alembic migration go in the same commit (or the same PR).
+
+## Commits
+
+- Format: Conventional Commits: `<type>(<scope>): <summary>`.
+- Types: `feat`, `fix`, `refactor`, `test`, `docs`, `chore`, `perf`.
+- Scopes: `api`, `web`, `db`, `auth`, or the module name.
+- Summary: imperative mood, lowercase, no trailing period, up to 72 characters.
+  - Good: `fix(api): round stock quantities with Decimal`
+  - Bad: `fixed stuff`, `WIP`, `updates`
+- Body (~72 chars wrap) when the reason is not obvious: explain why, not what.
+- On Windows PowerShell prefer: `git commit -m "summary" -m "body"` (avoid bash heredoc).
+- Footer: `Refs #123` or `Closes #123` when relevant.
+- One logical change per commit. Do not mix a refactor with a behavior change.
+- Do not add AI-tool attribution trailers unless the repo already uses them.
+
+## Push
+
+- First push: `git push -u origin <branch>`.
+- Confirm current branch and remote before pushing.
+- After push, report the branch name and the remote result.
+
+## Pull requests
+
+- Use GitHub CLI. Open as **draft** unless the user asks for a ready PR:
+  `gh pr create --base main --head <branch> --draft`
+- Before creating: branch is pushed; `git fetch origin`; `git diff origin/main...HEAD` matches the intended PR. If the branch is behind `origin/main`, warn and ask before opening.
+- Title: Conventional Commits, e.g. `feat(api): add order status history`.
+- Body in Ukrainian:
+
+```
+## Що змінено
+- ...
+
+## Чому
+...
+
+## Як перевірено
+- [ ] Тести (backend / frontend)
+- [ ] Вручну: ...
+
+## Міграції та ризики
+- Міграція Alembic: так/ні (назва, чи є downgrade)
+- Зміни контракту API / полів: так/ні
+- Зміни в доступі (`require_route`, права): так/ні
+
+## Скриншоти (якщо змінено UI)
+
+Closes #...
+```
+
+- Keep the PR small. If the diff mixes concerns, suggest splitting instead of opening it.
+- Do not claim tests passed unless they were run in this session.
+- Return the PR URL. Do not request reviewers or add labels unless asked.
+- This project rule overrides any global agent PR template (Ukrainian body + draft by default).
+
+## If unclear
+
+- Unknown base branch, unclear issue number, or failing checks: ask one short question instead of guessing.
