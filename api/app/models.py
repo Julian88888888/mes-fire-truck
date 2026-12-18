@@ -1,6 +1,19 @@
-from datetime import datetime
+from __future__ import annotations
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, func
+from datetime import datetime
+from decimal import Decimal
+
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Integer,
+    Numeric,
+    String,
+    UniqueConstraint,
+    func,
+)
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -54,6 +67,42 @@ class UserOperation(Base):
         ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
     )
     operation_id: Mapped[int] = mapped_column(ForeignKey("operations.id"), primary_key=True)
+    operation: Mapped[Operation] = relationship()
+
+
+class Part(Base):
+    __tablename__ = "parts"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    code: Mapped[str] = mapped_column(String(64), unique=True)
+    name: Mapped[str] = mapped_column(String(200))
+    description: Mapped[str] = mapped_column(String(2000), default="", server_default="")
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    route_steps: Mapped[list[PartRouteStep]] = relationship(
+        back_populates="part", cascade="all, delete-orphan"
+    )
+
+
+class PartRouteStep(Base):
+    __tablename__ = "part_route_steps"
+    __table_args__ = (
+        UniqueConstraint("part_id", "step_no", name="uq_part_route_steps_part_step"),
+        CheckConstraint("step_no > 0", name="ck_part_route_steps_step_no"),
+        CheckConstraint("norm_minutes >= 0", name="ck_part_route_steps_norm"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    part_id: Mapped[int] = mapped_column(ForeignKey("parts.id", ondelete="CASCADE"))
+    step_no: Mapped[int] = mapped_column(Integer)
+    operation_id: Mapped[int] = mapped_column(ForeignKey("operations.id"))
+    norm_minutes: Mapped[Decimal] = mapped_column(Numeric(12, 4))
+    part: Mapped[Part] = relationship(back_populates="route_steps")
     operation: Mapped[Operation] = relationship()
 
 

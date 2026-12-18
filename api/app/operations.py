@@ -8,7 +8,7 @@ from sqlalchemy.orm import selectinload
 
 from app.audit import audit_json, record_audit
 from app.auth import get_session, require_route
-from app.models import Operation, Role, User, UserOperation
+from app.models import Operation, PartRouteStep, Role, User, UserOperation
 from app.schemas import (
     AssignmentIn,
     AssignmentOut,
@@ -181,6 +181,14 @@ async def delete_operation(
     operation = await _operation_or_404(session, operation_id)
     if not operation.is_active:
         raise HTTPException(status_code=422, detail="Операцію вже вимкнено.")
+    in_route = await session.scalar(
+        select(PartRouteStep.id).where(PartRouteStep.operation_id == operation_id).limit(1)
+    )
+    if in_route is not None:
+        raise HTTPException(
+            status_code=409,
+            detail="Операцію не можна вимкнути: вона є в маршруті деталі.",
+        )
     operation.is_active = False
     _touch(operation)
     await session.commit()

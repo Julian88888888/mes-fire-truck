@@ -6,6 +6,7 @@ import { AssignmentsPage } from "./assignments"
 import { ExecutorPage } from "./executor"
 import { HomePage } from "./home"
 import { OperationsPage } from "./operations"
+import { PartsPage } from "./parts"
 import { PeoplePage } from "./people"
 
 export const pageComponents: Record<string, ComponentType<PageProps>> = {
@@ -16,4 +17,5 @@ export const pageComponents: Record<string, ComponentType<PageProps>> = {
   people: PeoplePage,
   operations: OperationsPage,
   assignments: AssignmentsPage,
+  parts: PartsPage,
 }

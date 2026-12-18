@@ -1,5 +1,5 @@
 import pytest
-from tests.expected_pages import EXECUTOR_PAGE, MANAGER_PAGES, TECHNOLOGIST_PAGE
+from tests.expected_pages import EXECUTOR_PAGE, MANAGER_PAGES, TECHNOLOGIST_PAGES
 from tests.helpers import delete_role, insert_role, insert_user
 
 
@@ -191,24 +191,26 @@ async def test_manager_edits_people_but_cannot_add_or_remove(client, admin) -> N
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("role_id", "phone", "code", "page"),
+    ("role_id", "phone", "code", "pages"),
     [
-        (3, "+380502220002", "TECH01", TECHNOLOGIST_PAGE),
-        (4, "+380502220003", "EXEC01", EXECUTOR_PAGE),
+        (3, "+380502220002", "TECH01", TECHNOLOGIST_PAGES),
+        (4, "+380502220003", "EXEC01", [EXECUTOR_PAGE]),
     ],
 )
-async def test_role_opens_its_page_and_cannot_manage_people(client, role_id, phone, code, page) -> None:
+async def test_role_opens_its_page_and_cannot_manage_people(
+    client, role_id, phone, code, pages
+) -> None:
     insert_user(surname="Роль", name="Сторінка", phone=phone, role_id=role_id, employee_code=code)
     login = await client.post("/api/auth/login", json={"employee_code": code})
     assert login.status_code == 200
     body = login.json()
-    assert body["pages"] == [page]
+    assert body["pages"] == pages
     headers = {"Authorization": f"Bearer {body['token']}"}
 
     me = await client.get("/api/me", headers=headers)
     assert me.status_code == 200
     assert me.json()["phone"] == phone
-    assert me.json()["pages"] == [page]
+    assert me.json()["pages"] == pages
 
     listed = await client.get("/api/users", headers=headers)
     assert listed.status_code == 403
@@ -385,11 +387,11 @@ async def test_role_change_opens_the_new_page(client, admin) -> None:
 
     login = await client.post("/api/auth/login", json={"employee_code": "000001"})
     assert login.status_code == 200
-    assert login.json()["pages"] == [TECHNOLOGIST_PAGE]
+    assert login.json()["pages"] == TECHNOLOGIST_PAGES
     headers = {"Authorization": f"Bearer {login.json()['token']}"}
     me = await client.get("/api/me", headers=headers)
     assert me.status_code == 200
-    assert me.json()["pages"] == [TECHNOLOGIST_PAGE]
+    assert me.json()["pages"] == TECHNOLOGIST_PAGES
     assert me.json()["role_name"] == "Технолог"
 
 

@@ -1,6 +1,7 @@
 import type { ReactNode } from "react"
 import { Link } from "react-router-dom"
 import {
+  Box,
   ClipboardList,
   Factory,
   LayoutDashboard,
@@ -49,6 +50,7 @@ const pageIcons: Record<string, LucideIcon> = {
   people: Users,
   operations: Wrench,
   assignments: UserCog,
+  parts: Box,
 }
 
 function personLabel(person: Person) {

@@ -25,6 +25,18 @@ _ASSIGNMENT_ROUTES = frozenset(
         "user_operations.replace",
     }
 )
+_PART_ROUTES = frozenset(
+    {
+        "operations.list",
+        "parts.list",
+        "parts.create",
+        "parts.update",
+        "parts.delete",
+        "parts.route.read",
+        "parts.route.replace",
+        "parts.history",
+    }
+)
 _PEOPLE_ADMIN = frozenset(
     {
         "roles.list",
@@ -50,11 +62,14 @@ PAGES: tuple[Page, ...] = (
     Page("admin", "people", "/people", "Люди", _PEOPLE_ADMIN),
     Page("admin", "operations", "/operations", "Операції", _OPERATION_ROUTES),
     Page("admin", "assignments", "/assignments", "Виконавці", _ASSIGNMENT_ROUTES),
+    Page("admin", "parts", "/parts", "Деталі", _PART_ROUTES),
     Page("manager", "manager", "/manager", "Менеджер", frozenset()),
     Page("manager", "people", "/people", "Люди", _PEOPLE_MANAGER),
     Page("manager", "operations", "/operations", "Операції", _OPERATION_ROUTES),
     Page("manager", "assignments", "/assignments", "Виконавці", _ASSIGNMENT_ROUTES),
+    Page("manager", "parts", "/parts", "Деталі", _PART_ROUTES),
     Page("technologist", "technologist", "/technologist", "Технолог", frozenset()),
+    Page("technologist", "parts", "/parts", "Деталі", _PART_ROUTES),
     Page(
         "executor",
         "executor",

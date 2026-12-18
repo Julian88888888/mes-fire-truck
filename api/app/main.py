@@ -16,6 +16,7 @@ from app.codes import next_employee_code, normalize_employee_code
 from app.models import AuditEvent, Role, User
 from app.operations import router as operations_router
 from app.pages import pages_for
+from app.parts import router as parts_router
 from app.phones import normalize_phone
 from app.schemas import (
     AuditEventOut,
@@ -41,6 +42,7 @@ limiter = Limiter(key_func=get_remote_address)
 app = FastAPI(title="MES", lifespan=lifespan)
 app.state.limiter = limiter
 app.include_router(operations_router)
+app.include_router(parts_router)
 
 
 @app.exception_handler(RateLimitExceeded)

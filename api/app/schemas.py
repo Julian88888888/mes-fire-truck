@@ -1,4 +1,5 @@
 from datetime import datetime
+from decimal import Decimal
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -91,6 +92,44 @@ class AssignmentOut(BaseModel):
     operation_id: int
     code: str
     name: str
+
+
+class PartCreate(BaseModel):
+    code: str = Field(min_length=1, max_length=64)
+    name: str = Field(min_length=1, max_length=200)
+    description: str = Field(default="", max_length=2000)
+
+
+class PartUpdate(BaseModel):
+    code: str = Field(min_length=1, max_length=64)
+    name: str = Field(min_length=1, max_length=200)
+    description: str = Field(default="", max_length=2000)
+    is_active: bool
+
+
+class PartOut(BaseModel):
+    id: int
+    code: str
+    name: str
+    description: str
+    is_active: bool
+    created_at: datetime
+    updated_at: datetime
+
+
+class PartRouteStepIn(BaseModel):
+    step_no: int = Field(gt=0)
+    operation_id: int
+    norm_minutes: Decimal = Field(ge=0, max_digits=12, decimal_places=4)
+
+
+class PartRouteStepOut(BaseModel):
+    id: int
+    step_no: int
+    operation_id: int
+    operation_code: str
+    operation_name: str
+    norm_minutes: Decimal
 
 
 class LoginOut(BaseModel):
