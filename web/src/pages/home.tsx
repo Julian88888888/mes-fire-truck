@@ -12,17 +12,18 @@ const blocks: Record<string, Block[]> = {
     { title: "Люди", to: "/people" },
     { title: "Операції", to: "/operations" },
     { title: "Виконавці", to: "/assignments" },
+    { title: "Деталі", to: "/parts" },
     { title: "Верстати" },
-    { title: "Деталі" },
   ],
   manager: [
     { title: "Люди", to: "/people" },
     { title: "Операції", to: "/operations" },
     { title: "Виконавці", to: "/assignments" },
+    { title: "Деталі", to: "/parts" },
     { title: "Звіти" },
     { title: "Контроль виконання" },
   ],
-  technologist: [{ title: "Техпроцеси" }, { title: "Маршрути деталей" }],
+  technologist: [{ title: "Деталі", to: "/parts" }, { title: "Техпроцеси" }],
 }
 
 export function HomePage({ page }: PageProps) {

@@ -1,3 +1,19 @@
+PARTS_PAGE = {
+    "id": "parts",
+    "path": "/parts",
+    "title": "Деталі",
+    "routes": [
+        "operations.list",
+        "parts.create",
+        "parts.delete",
+        "parts.history",
+        "parts.list",
+        "parts.route.read",
+        "parts.route.replace",
+        "parts.update",
+    ],
+}
+
 ADMIN_PAGES = [
     {"id": "admin", "path": "/admin", "title": "Керування", "routes": []},
     {
@@ -34,6 +50,7 @@ ADMIN_PAGES = [
             "user_operations.replace",
         ],
     },
+    PARTS_PAGE,
 ]
 
 MANAGER_PAGES = [
@@ -46,6 +63,7 @@ MANAGER_PAGES = [
     },
     ADMIN_PAGES[2],
     ADMIN_PAGES[3],
+    PARTS_PAGE,
 ]
 
 TECHNOLOGIST_PAGE = {
@@ -54,6 +72,8 @@ TECHNOLOGIST_PAGE = {
     "title": "Технолог",
     "routes": [],
 }
+
+TECHNOLOGIST_PAGES = [TECHNOLOGIST_PAGE, PARTS_PAGE]
 
 EXECUTOR_PAGE = {
     "id": "executor",

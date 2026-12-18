@@ -34,11 +34,25 @@ const operationRoutes = [
 
 const assignmentRoutes = ["executors.list", "user_operations.read", "user_operations.replace"]
 
+const partsRoutes = [
+  "operations.list",
+  "parts.list",
+  "parts.create",
+  "parts.update",
+  "parts.delete",
+  "parts.route.read",
+  "parts.route.replace",
+  "parts.history",
+]
+
+const partsPage = { id: "parts", path: "/parts", title: "Деталі", routes: partsRoutes }
+
 const adminPages = [
   { id: "admin", path: "/admin", title: "Керування", routes: [] },
   peoplePage,
   { id: "operations", path: "/operations", title: "Операції", routes: operationRoutes },
   { id: "assignments", path: "/assignments", title: "Виконавці", routes: assignmentRoutes },
+  partsPage,
 ]
 
 const managerPeople = {
@@ -53,6 +67,7 @@ const managerPages = [
   managerPeople,
   { id: "operations", path: "/operations", title: "Операції", routes: operationRoutes },
   { id: "assignments", path: "/assignments", title: "Виконавці", routes: assignmentRoutes },
+  partsPage,
 ]
 
 const sampleOperation = {
@@ -814,18 +829,24 @@ test("manager home links to people and keeps later modules closed", async () => 
   expect(screen.queryByRole("button", { name: "Видалити Коваленко" })).not.toBeInTheDocument()
 })
 
-test("technologist sees process placeholders", async () => {
+test("technologist sees parts link and process placeholder", async () => {
   const user = userEvent.setup()
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-    if (String(input).endsWith("/api/auth/login")) {
+    const url = String(input)
+    if (url.endsWith("/api/auth/login")) {
       return new Response(
         JSON.stringify({
           token: "token",
           user: { ...admin, role_name: "Технолог" },
-          pages: [{ id: "technologist", path: "/technologist", title: "Технолог", routes: [] }],
+          pages: [
+            { id: "technologist", path: "/technologist", title: "Технолог", routes: [] },
+            partsPage,
+          ],
         }),
       )
     }
+    if (url.includes("/api/parts")) return new Response("[]")
+    if (url.includes("/api/operations")) return new Response("[]")
     return new Response("[]")
   })
 
@@ -833,11 +854,14 @@ test("technologist sees process placeholders", async () => {
   await enterAsAdmin(user)
 
   expect(await screen.findByRole("heading", { name: "Технолог" })).toBeInTheDocument()
+  expect(screen.getAllByRole("link", { name: "Деталі" }).length).toBeGreaterThan(0)
   expect(screen.getByText("Техпроцеси")).toBeInTheDocument()
-  expect(screen.getByText("Маршрути деталей")).toBeInTheDocument()
-  expect(screen.getAllByText("Ще не підключено.")).toHaveLength(2)
+  expect(screen.getAllByText("Ще не підключено.")).toHaveLength(1)
   expect(screen.queryByRole("button", { name: "Зареєструвати" })).not.toBeInTheDocument()
-  expect(screen.queryByRole("button", { name: "Додати" })).not.toBeInTheDocument()
+
+  await user.click(screen.getAllByRole("link", { name: "Деталі" })[0])
+  expect(await screen.findByRole("heading", { name: "Деталі" })).toBeInTheDocument()
+  expect(screen.getByRole("button", { name: "Додати" })).toBeInTheDocument()
 })
 
 test("executor sees assigned operations and no catalog buttons", async () => {
@@ -875,6 +899,77 @@ test("executor sees assigned operations and no catalog buttons", async () => {
   expect(screen.queryByRole("button", { name: "Видалити" })).not.toBeInTheDocument()
 })
 
+test("admin creates a part and opens history", async () => {
+  const user = userEvent.setup()
+  let parts: Array<{
+    id: number
+    code: string
+    name: string
+    description: string
+    is_active: boolean
+    created_at: string
+    updated_at: string
+  }> = []
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const url = String(input)
+    if (url.endsWith("/api/auth/login")) {
+      return new Response(JSON.stringify({ token: "token", user: admin, pages: adminPages }))
+    }
+    if (url.includes("/api/parts") && init?.method === "POST") {
+      const body = JSON.parse(String(init.body)) as { code: string; name: string; description?: string }
+      const created = {
+        id: 1,
+        code: body.code,
+        name: body.name,
+        description: body.description ?? "",
+        is_active: true,
+        created_at: "2026-03-18T10:00:00Z",
+        updated_at: "2026-03-18T10:00:00Z",
+      }
+      parts = [created]
+      return new Response(JSON.stringify(created), { status: 201 })
+    }
+    if (url.match(/\/api\/parts\/\d+\/history/)) {
+      return new Response(
+        JSON.stringify([
+          {
+            id: 1,
+            created_at: "2026-03-18T10:00:00Z",
+            actor_id: 1,
+            actor_name: "Тест Адмін",
+            entity_type: "part",
+            entity_id: 1,
+            action: "created",
+            field: "",
+            old_value: null,
+            new_value: null,
+          },
+        ]),
+      )
+    }
+    if (url.match(/\/api\/parts\/\d+\/route/)) return new Response("[]")
+    if (url.includes("/api/parts")) return new Response(JSON.stringify(parts))
+    if (url.includes("/api/operations")) return new Response(JSON.stringify([sampleOperation]))
+    return new Response("[]")
+  })
+
+  render(<App />)
+  await enterAsAdmin(user)
+  await user.click(screen.getAllByRole("link", { name: "Деталі" })[0])
+  expect(await screen.findByRole("heading", { name: "Деталі" })).toBeInTheDocument()
+  await user.click(screen.getByRole("button", { name: "Додати" }))
+  await user.type(screen.getByLabelText("Код"), "164-00-00-04")
+  await user.type(screen.getByLabelText("Назва"), "Болт")
+  await user.click(screen.getByRole("button", { name: "Зберегти" }))
+  expect(await screen.findByText("164-00-00-04")).toBeInTheDocument()
+  expect(screen.getByText("Болт")).toBeInTheDocument()
+
+  await user.click(screen.getByRole("button", { name: "Дії 164-00-00-04" }))
+  await user.click(screen.getByRole("menuitem", { name: "Історія" }))
+  expect(await screen.findByText("Історія 164-00-00-04")).toBeInTheDocument()
+  expect(screen.getByText("Створено")).toBeInTheDocument()
+})
+
 test("admin adds an operation from the catalog", async () => {
   const user = userEvent.setup()
   let operations = [sampleOperation]
@@ -904,7 +999,7 @@ test("admin adds an operation from the catalog", async () => {
   render(<App />)
   await enterAsAdmin(user)
   expect(await screen.findByText("Верстати")).toBeInTheDocument()
-  expect(screen.getByText("Деталі")).toBeInTheDocument()
+  expect(screen.getAllByRole("link", { name: "Деталі" }).length).toBeGreaterThan(0)
 
   await user.click(screen.getAllByRole("link", { name: "Операції" })[0])
   expect(await screen.findByText("Балансування")).toBeInTheDocument()

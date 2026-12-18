@@ -158,12 +158,14 @@ async def test_manager_writes_operations_others_do_not(client) -> None:
     operation_id = created.json()["id"]
 
     technologist = await login(client, "TECH01")
-    denied = await client.get("/api/operations", headers=technologist)
-    assert denied.status_code == 403
-    assert denied.json()["detail"] == "Немає доступу."
-    assert (
-        await client.post("/api/operations", headers=technologist, json=operation_body())
-    ).status_code == 403
+    listed = await client.get("/api/operations", headers=technologist)
+    assert listed.status_code == 200
+    assert any(row["id"] == operation_id for row in listed.json())
+    denied_write = await client.post(
+        "/api/operations", headers=technologist, json=operation_body()
+    )
+    assert denied_write.status_code == 403
+    assert denied_write.json()["detail"] == "Немає доступу."
 
     executor = await login(client, "EXEC01")
     assert (await client.get("/api/operations", headers=executor)).status_code == 403

@@ -6,7 +6,7 @@
 
 | Що є | Версія / місце | Використовується |
 |---|---|---|
-| Docker Compose | `docker-compose.yml` | так — разом піднімає `db`, `api`, `web` |
+| Docker Compose | `docker-compose.yml` | так — разом піднімає `db`, `api`, `web` (прод-збірка; автооновлення коду під час розробки — [roadmap етап 3а](roadmap.md#етап-3а-автооновлення-коду-під-час-розробки), ще ні) |
 | PostgreSQL | 18 (`postgres:18`) | так — робоча база; healthcheck + `depends_on: service_healthy` |
 | Python | 3.14 (`api/Dockerfile`) | так — образ API |
 | Node.js | 26 (`web/Dockerfile`) | так — збірка інтерфейсу |
@@ -238,7 +238,7 @@ Skill агента: `.agents/skills/add-shadcn-component/SKILL.md`. Правил
 | FastAPI | 0.166 | так — люди, вхід, операції, виконавці, історія змін |
 | SQLAlchemy (asyncio) | 2.1 | так — моделі й сесія |
 | asyncpg | ≥0.30 | так — `DATABASE_URL` |
-| Alembic | 1.20 | так — міграції при старті (`audit_events` з 0013) |
+| Alembic | 1.20 | так — міграції при старті (`parts` / `part_route_steps` з 0014) |
 | psycopg | ≥3.2 | так — `ALEMBIC_DATABASE_URL` |
 | Pydantic | з FastAPI | так — `app/schemas.py` |
 | pydantic-settings | ≥2.6 | **так, використовується** — `app/settings.py` (`Settings`, `get_settings` на старті app) |
@@ -252,7 +252,7 @@ Skill агента: `.agents/skills/add-shadcn-component/SKILL.md`. Правил
 | Що є | Використовується |
 |---|---|
 | PostgreSQL 18 | так |
-| Таблиці через Alembic (`api/alembic/`) | так — зокрема `roles`, `users`, `operations`, `user_operations`, `audit_events` |
+| Таблиці через Alembic (`api/alembic/`) | так — зокрема `roles`, `users`, `operations`, `user_operations`, `parts`, `part_route_steps`, `audit_events` |
 | Audit log людей | так — `GET /api/users/{id}/history` для наявної людини; запис при створенні / зміні / видаленні / операціях (видалення в журналі є, з UI після delete не відкрити) |
 | JWT у заголовку `Authorization: Bearer …` | так |
 | Налаштування з env через Settings | обов’язкові без дефолтів: `DATABASE_URL`, `ALEMBIC_DATABASE_URL`, `JWT_SECRET` (без них старт падає з `RuntimeError`); опційно: `JWT_TTL_MINUTES` (дефолт 720, має бути > 0), `LOGIN_RATE_LIMIT` |

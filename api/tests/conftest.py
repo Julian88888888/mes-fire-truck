@@ -76,6 +76,8 @@ def clean_users() -> None:
     url = get_settings().alembic_database_url.replace("+psycopg", "", 1)
     with psycopg.connect(url, autocommit=True) as connection:
         connection.execute("TRUNCATE users RESTART IDENTITY CASCADE")
+        connection.execute("TRUNCATE parts RESTART IDENTITY CASCADE")
+        connection.execute("TRUNCATE audit_events RESTART IDENTITY CASCADE")
         _reset_operations(connection)
 
 

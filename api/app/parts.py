@@ -1,0 +1,386 @@
+from datetime import UTC, datetime
+from decimal import Decimal
+
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import delete, or_, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+
+from app.audit import audit_json, record_audit
+from app.auth import get_session, require_route
+from app.models import AuditEvent, Operation, Part, PartRouteStep, User
+from app.schemas import (
+    AuditEventOut,
+    PartCreate,
+    PartOut,
+    PartRouteStepIn,
+    PartRouteStepOut,
+    PartUpdate,
+)
+
+router = APIRouter()
+
+
+def _status_label(is_active: bool) -> str:
+    return "active" if is_active else "disabled"
+
+
+def to_part(part: Part) -> PartOut:
+    return PartOut(
+        id=part.id,
+        code=part.code,
+        name=part.name,
+        description=part.description,
+        is_active=part.is_active,
+        created_at=part.created_at,
+        updated_at=part.updated_at,
+    )
+
+
+def to_step(row: PartRouteStep) -> PartRouteStepOut:
+    return PartRouteStepOut(
+        id=row.id,
+        step_no=row.step_no,
+        operation_id=row.operation_id,
+        operation_code=row.operation.code,
+        operation_name=row.operation.name,
+        norm_minutes=row.norm_minutes,
+    )
+
+
+def _actor_display(user: User | None) -> str | None:
+    if user is None:
+        return None
+    full = f"{user.surname} {user.name}".strip()
+    return full or user.surname
+
+
+def to_audit(event: AuditEvent) -> AuditEventOut:
+    return AuditEventOut(
+        id=event.id,
+        created_at=event.created_at,
+        actor_id=event.actor_id,
+        actor_name=_actor_display(event.actor),
+        entity_type=event.entity_type,
+        entity_id=event.entity_id,
+        action=event.action,
+        field=event.field,
+        old_value=event.old_value,
+        new_value=event.new_value,
+    )
+
+
+def _clean_code(value: str) -> str:
+    code = value.strip()
+    if not code:
+        raise HTTPException(status_code=422, detail="Вкажіть код.")
+    return code
+
+
+def _clean_name(value: str) -> str:
+    name = value.strip()
+    if not name:
+        raise HTTPException(status_code=422, detail="Вкажіть назву.")
+    return name
+
+
+def _like(value: str) -> str:
+    escaped = value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{escaped}%"
+
+
+def _touch(part: Part) -> None:
+    part.updated_at = datetime.now(UTC)
+
+
+def _norm_minutes_str(value: Decimal) -> str:
+    text = format(value, "f")
+    if "." in text:
+        text = text.rstrip("0").rstrip(".")
+    return text or "0"
+
+
+def _route_snapshot(steps: list[PartRouteStepOut]) -> list[dict[str, object]]:
+    return [
+        {
+            "step_no": step.step_no,
+            "operation_code": step.operation_code,
+            "norm_minutes": _norm_minutes_str(step.norm_minutes),
+        }
+        for step in steps
+    ]
+
+
+async def _part_or_404(session: AsyncSession, part_id: int) -> Part:
+    part = await session.get(Part, part_id)
+    if part is None:
+        raise HTTPException(status_code=404, detail="Такої деталі немає.")
+    return part
+
+
+async def _route_steps(session: AsyncSession, part_id: int) -> list[PartRouteStepOut]:
+    result = await session.scalars(
+        select(PartRouteStep)
+        .options(selectinload(PartRouteStep.operation))
+        .where(PartRouteStep.part_id == part_id)
+        .order_by(PartRouteStep.step_no, PartRouteStep.id)
+    )
+    return [to_step(row) for row in result]
+
+
+@router.get("/api/parts", response_model=list[PartOut])
+async def list_parts(
+    q: str = "",
+    active: str = "true",
+    sort: str = "code",
+    order: str = "asc",
+    session: AsyncSession = Depends(get_session),
+    _: User = Depends(require_route("parts.list")),
+) -> list[PartOut]:
+    if active not in {"true", "false", "all"}:
+        raise HTTPException(status_code=422, detail="Оберіть фільтр стану.")
+    columns = {
+        "code": Part.code,
+        "name": Part.name,
+    }
+    column = columns.get(sort)
+    if column is None or order not in {"asc", "desc"}:
+        raise HTTPException(status_code=422, detail="Оберіть сортування.")
+    statement = select(Part)
+    if active == "true":
+        statement = statement.where(Part.is_active.is_(True))
+    elif active == "false":
+        statement = statement.where(Part.is_active.is_(False))
+    needle = q.strip()
+    if needle:
+        pattern = _like(needle)
+        statement = statement.where(
+            or_(
+                Part.code.ilike(pattern, escape="\\"),
+                Part.name.ilike(pattern, escape="\\"),
+            )
+        )
+    ranked = column.desc() if order == "desc" else column.asc()
+    result = await session.scalars(statement.order_by(ranked, Part.id))
+    return [to_part(part) for part in result]
+
+
+@router.post("/api/parts", response_model=PartOut, status_code=201)
+async def create_part(
+    payload: PartCreate,
+    session: AsyncSession = Depends(get_session),
+    current: User = Depends(require_route("parts.create")),
+) -> PartOut:
+    part = Part(
+        code=_clean_code(payload.code),
+        name=_clean_name(payload.name),
+        description=payload.description.strip(),
+        is_active=True,
+    )
+    session.add(part)
+    try:
+        await session.flush()
+        record_audit(
+            session,
+            actor_id=current.id,
+            entity_type="part",
+            entity_id=part.id,
+            action="created",
+        )
+        await session.commit()
+    except IntegrityError:
+        await session.rollback()
+        raise HTTPException(status_code=409, detail="Такий код уже є.") from None
+    created = await session.get(Part, part.id)
+    return to_part(created)
+
+
+@router.put("/api/parts/{part_id}", response_model=PartOut)
+async def update_part(
+    part_id: int,
+    payload: PartUpdate,
+    session: AsyncSession = Depends(get_session),
+    current: User = Depends(require_route("parts.update")),
+) -> PartOut:
+    part = await _part_or_404(session, part_id)
+    if not part.is_active and not payload.is_active:
+        raise HTTPException(status_code=422, detail="Деталь вимкнено.")
+    next_code = _clean_code(payload.code)
+    next_name = _clean_name(payload.name)
+    next_description = payload.description.strip()
+    if part.code != next_code:
+        record_audit(
+            session,
+            actor_id=current.id,
+            entity_type="part",
+            entity_id=part.id,
+            action="updated",
+            field="code",
+            old_value=part.code,
+            new_value=next_code,
+        )
+        part.code = next_code
+    if part.name != next_name:
+        record_audit(
+            session,
+            actor_id=current.id,
+            entity_type="part",
+            entity_id=part.id,
+            action="updated",
+            field="name",
+            old_value=part.name,
+            new_value=next_name,
+        )
+        part.name = next_name
+    if part.description != next_description:
+        record_audit(
+            session,
+            actor_id=current.id,
+            entity_type="part",
+            entity_id=part.id,
+            action="updated",
+            field="description",
+            old_value=part.description,
+            new_value=next_description,
+        )
+        part.description = next_description
+    if part.is_active != payload.is_active:
+        record_audit(
+            session,
+            actor_id=current.id,
+            entity_type="part",
+            entity_id=part.id,
+            action="updated",
+            field="status",
+            old_value=_status_label(part.is_active),
+            new_value=_status_label(payload.is_active),
+        )
+        part.is_active = payload.is_active
+    _touch(part)
+    try:
+        await session.commit()
+    except IntegrityError:
+        await session.rollback()
+        raise HTTPException(status_code=409, detail="Такий код уже є.") from None
+    updated = await session.get(Part, part.id)
+    return to_part(updated)
+
+
+@router.delete("/api/parts/{part_id}", status_code=204)
+async def delete_part(
+    part_id: int,
+    session: AsyncSession = Depends(get_session),
+    current: User = Depends(require_route("parts.delete")),
+) -> None:
+    part = await _part_or_404(session, part_id)
+    if not part.is_active:
+        raise HTTPException(status_code=422, detail="Деталь уже вимкнено.")
+    record_audit(
+        session,
+        actor_id=current.id,
+        entity_type="part",
+        entity_id=part.id,
+        action="updated",
+        field="status",
+        old_value="active",
+        new_value="disabled",
+    )
+    part.is_active = False
+    _touch(part)
+    await session.commit()
+
+
+@router.get("/api/parts/{part_id}/route", response_model=list[PartRouteStepOut])
+async def read_part_route(
+    part_id: int,
+    session: AsyncSession = Depends(get_session),
+    _: User = Depends(require_route("parts.route.read")),
+) -> list[PartRouteStepOut]:
+    await _part_or_404(session, part_id)
+    return await _route_steps(session, part_id)
+
+
+@router.put("/api/parts/{part_id}/route", response_model=list[PartRouteStepOut])
+async def replace_part_route(
+    part_id: int,
+    payload: list[PartRouteStepIn],
+    session: AsyncSession = Depends(get_session),
+    current: User = Depends(require_route("parts.route.replace")),
+) -> list[PartRouteStepOut]:
+    part = await _part_or_404(session, part_id)
+    if not part.is_active:
+        raise HTTPException(status_code=422, detail="Деталь вимкнено.")
+    seen_steps: set[int] = set()
+    operation_ids: set[int] = set()
+    for item in payload:
+        if item.step_no in seen_steps:
+            raise HTTPException(status_code=422, detail="Номер кроку вже є в маршруті.")
+        seen_steps.add(item.step_no)
+        operation_ids.add(item.operation_id)
+        if item.norm_minutes < Decimal("0"):
+            raise HTTPException(status_code=422, detail="Норма не може бути від'ємною.")
+    operations: dict[int, Operation] = {}
+    if operation_ids:
+        found = list(
+            await session.scalars(select(Operation).where(Operation.id.in_(operation_ids)))
+        )
+        operations = {operation.id: operation for operation in found}
+    for operation_id in operation_ids:
+        operation = operations.get(operation_id)
+        if operation is None:
+            raise HTTPException(status_code=422, detail="Такої операції немає.")
+        if not operation.is_active:
+            raise HTTPException(status_code=422, detail="Операція вимкнена.")
+    previous = await _route_steps(session, part_id)
+    old_snapshot = _route_snapshot(previous)
+    new_snapshot = [
+        {
+            "step_no": item.step_no,
+            "operation_code": operations[item.operation_id].code,
+            "norm_minutes": _norm_minutes_str(item.norm_minutes),
+        }
+        for item in sorted(payload, key=lambda row: row.step_no)
+    ]
+    await session.execute(delete(PartRouteStep).where(PartRouteStep.part_id == part_id))
+    for item in payload:
+        session.add(
+            PartRouteStep(
+                part_id=part_id,
+                step_no=item.step_no,
+                operation_id=item.operation_id,
+                norm_minutes=item.norm_minutes,
+            )
+        )
+    if old_snapshot != new_snapshot:
+        record_audit(
+            session,
+            actor_id=current.id,
+            entity_type="part",
+            entity_id=part_id,
+            action="updated",
+            field="route",
+            old_value=audit_json(old_snapshot),
+            new_value=audit_json(new_snapshot),
+        )
+    part = await session.get(Part, part_id)
+    if part is not None:
+        _touch(part)
+    await session.commit()
+    return await _route_steps(session, part_id)
+
+
+@router.get("/api/parts/{part_id}/history", response_model=list[AuditEventOut])
+async def part_history(
+    part_id: int,
+    session: AsyncSession = Depends(get_session),
+    _: User = Depends(require_route("parts.history")),
+) -> list[AuditEventOut]:
+    await _part_or_404(session, part_id)
+    result = await session.scalars(
+        select(AuditEvent)
+        .options(selectinload(AuditEvent.actor))
+        .where(AuditEvent.entity_type == "part", AuditEvent.entity_id == part_id)
+        .order_by(AuditEvent.created_at.desc(), AuditEvent.id.desc())
+    )
+    return [to_audit(event) for event in result]
