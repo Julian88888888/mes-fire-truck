@@ -38,7 +38,9 @@ React 19 + TypeScript + Vite + Tailwind 4 + shadcn/ui (radix-nova); усе в Do
 - `api/tests/`: тести на окремій базі `mes_test`
 - `web/src/components/app-shell.tsx`: каркас після входу (меню, хедер, вихід)
 - `web/src/components/ui/`: примітиви shadcn
+- `web/src/api/`: HTTP-клієнт, TanStack Query, типи OpenAPI
 - `web/src/pages/`: вміст сторінок під каркасом
+- `.cursor/rules/web-stack.mdc`: Query, api client, DataTable, RHF/Zod, sonner
 
 ## Skills
 - `.agents/skills/add-api-endpoint/SKILL.md`

@@ -1,0 +1,45 @@
+---
+description: Стек даних і форм у web — Query, api client, OpenAPI, DataTable, RHF/Zod, sonner
+alwaysApply: true
+---
+
+# Стек web (дані й форми)
+
+Нові й змінені екрани в `web/` пиши як на сторінці «Виконавці» (`web/src/pages/assignments.tsx`), не як старий ручний `fetch` у `people.tsx`. UI-примітиви — окреме правило `shadcn-ui.mdc`; каркас і реєстр — `roles.mdc`.
+
+## HTTP і типи
+
+- Запити — `apiJson`, `authHeaders`, `readError` з `@/api/client`. Не розкиданий `fetch` + ручний розбір тіла.
+- Типи відповідей і тіл — `components["schemas"][…]` з `@/api/schema` (openapi-typescript).
+- Після зміни контракту API: онови `web/openapi.json` з FastAPI `/openapi.json`, у `web/` виконай `npm run openapi`.
+
+## Серверний стан
+
+- Списки й деталі з API — TanStack Query: `useQuery` / `useMutation`, інвалідація через `useQueryClient`.
+- Не тримай каталоги з API лише в `useEffect` + `useState`, якщо це той самий серверний стан.
+
+## Таблиці, форми, зворотний зв’язок
+
+- Таблиці списків — `DataTable` з `@/components/ui/data-table` (TanStack Table), не саморобна розмітка поверх `table`.
+- Форми зі збереженням — React Hook Form + Zod (`zodResolver`) + `@/components/ui/form` (`Form`, `FormField`, …).
+- Успіх / помилка мутацій — `toast` з `sonner` (у застосунку вже є `Toaster`). Не `alert`.
+- Заголовок вмісту сторінки — `PageHeading` з `web/src/pages/heading.tsx`.
+
+## Стилі
+
+- Кольори й фон — токени теми (`bg-primary`, `text-muted-foreground`, `border-border` …) з `web/src/index.css`. Сирі hex у сторінках не став.
+- Сітка й відступи — Tailwind; інтерактив — shadcn (див. `shadcn-ui.mdc`).
+
+## Орієнтир
+
+```tsx
+import { apiJson, authHeaders } from "@/api/client"
+import type { components } from "@/api/schema"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useForm } from "react-hook-form"
+import { zodResolver } from "@hookform/resolvers/zod"
+import { toast } from "sonner"
+import { DataTable } from "@/components/ui/data-table"
+import { Form, FormField, FormItem, FormControl, FormMessage } from "@/components/ui/form"
+import { PageHeading } from "./heading"
+```
