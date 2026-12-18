@@ -33,7 +33,6 @@
 2. «Закоміть» → перевіряє diff, ганяє релевантні тести/лінтер, комітить на feature-гілці.
 3. «Запуш» → `git push -u origin <branch>`.
 4. «Відкрий draft PR» → `gh pr create --base main --draft`, тіло PR українською.
-5. Якщо в PR змінено UI (`web/src/`, не лише тести) → агент знімає скріншоти локального UI (`http://localhost`) і додає їх у секцію «Скриншоти»; якщо не вийшло — пише причину в тілі PR.
 
 Гілки: `feat/…`, `fix/…`, `refactor/…`, `test/…`, `docs/…`, `chore/…`.
 Коміти: Conventional Commits, напр. `fix(api): round stock quantities with Decimal`.

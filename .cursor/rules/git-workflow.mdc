@@ -87,21 +87,8 @@ Reply in Ukrainian. Commit messages, branch names, and PR titles are in English.
 - Зміни контракту API / полів: так/ні
 - Зміни в доступі (`require_route`, права): так/ні
 
-## Скриншоти (якщо змінено UI)
-- …або «не зроблено: …»
-
 Closes #...
 ```
-
-### Screenshots (UI PRs)
-
-When opening a PR, if `git diff origin/main...HEAD` touches UI under `web/src/` (pages, components, styles, `index.css`) — not only `*.test.ts(x)`, docs, or generated OpenAPI types — fill the screenshots section.
-
-1. App URL: `http://localhost` (Compose maps web to port 80). Stack must be up (`docker compose up`); do not start a second long-lived stack unless the user asks.
-2. Capture with the IDE browser MCP: navigate to the changed screen(s), lock the tab for a multi-step flow, `browser_take_screenshot` (and snapshot if needed). Prefer after login on the role that owns the page. Do not invent credentials; use a code already in the local DB or ask once if login is required and unknown.
-3. Attach to the PR: create the PR first, then upload image(s) (`gh api` user content / `gh pr comment` with the image, or equivalent). In the body under `## Скриншоти` put markdown images (`![опис](url)`) or a short note that screenshots are in a follow-up comment.
-4. If capture fails (UI down, auth blocked, browser MCP unavailable): do **not** leave the section empty — write `не зроблено: <причина>`. Still open the PR if the user asked for one.
-5. Skip this whole block when the PR has no UI surface change.
 
 - Keep the PR small. If the diff mixes concerns, suggest splitting instead of opening it.
 - Do not claim tests passed unless they were run in this session.
