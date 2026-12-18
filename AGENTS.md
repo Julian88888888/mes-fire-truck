@@ -32,6 +32,7 @@ React 19 + TypeScript + Vite + Tailwind 4 + shadcn/ui (radix-nova); усе в Do
 - Git/GitHub: `docs/git.md` (фразі для вас) і `.cursor/rules/git-workflow.mdc` (правила для агента).
 
 ## Де що лежить
+Повна карта папок — [docs/architecture.md](docs/architecture.md) → «Папки».
 - `api/app/pages.py`: реєстр сторінок і ролей
 - `api/app/schemas.py`: схеми Pydantic
 - `api/tests/`: тести на окремій базі `mes_test`

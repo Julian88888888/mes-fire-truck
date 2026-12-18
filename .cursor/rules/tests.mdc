@@ -1,27 +1,41 @@
 ---
-description: Зміна логіки переписує тести, і їх треба прогнати
+description: Behavior changes rewrite tests; run them before finishing
 alwaysApply: true
 ---
 
-# Тести
+# Tests
 
-Коли змінюєш поведінку, перепиши тести під нову логіку і прожени їх до кінця задачі. Старий тест, який описує вже скасовану поведінку, заміни. Не залишай його і не послаблюй перевірку, щоб він просто став зеленим.
+Reply in Ukrainian. Test code, names, and commands stay as in the repo (English identifiers, Ukrainian UI strings where the product requires them).
 
-- Інтерфейс: у каталозі `web` виконай `npm test` (Vitest, `web/src/**/*.test.ts` і `*.test.tsx`).
-- API: pytest з `api/tests` на окремій базі `mes_test`. Якщо тести йдуть через Docker, контейнер `db` має бути запущений:
+When behavior changes, rewrite tests for the new logic and run them before finishing the task. Replace a test that still describes cancelled behavior. Do not leave it, and do not weaken the assertion just to make it green. Do not hide failures with `skip`, `xfail`, or a commented-out assert — rewrite the expectation.
+
+Run the relevant subset first (file or module). If you touched shared code (helpers, auth, schemas, page registry), run the full suite for that layer before finishing.
+
+- Web: in `web/`, run `npm test` (Vitest, `web/src/**/*.test.ts` and `*.test.tsx`).
+- API: pytest under `api/tests` on the separate `mes_test` database. If tests run via Docker, the `db` container must be up:
 
 ```bash
-docker compose run --rm --no-deps --entrypoint pytest -v "./api:/app" api
+docker compose run --rm --no-deps -v "${PWD}/api:/app" --entrypoint pytest api tests -q
 ```
 
-Переписуй тест так, щоб він вимагав нову поведінку.
+Rewrite the test so it requires the new behavior.
 
 ```python
-# було: людина входить з будь-якого зі своїх номерів
+# was: a person can sign in with any of their phones
 assert user["phones"] == ["+380501110001", "+380501110002"]
 
-# стало: у людини один номер
+# now: a person has one phone
 assert user["phone"] == "+380501110001"
 ```
 
-Якщо тест не проходить, виправ код або сам тест, коли очікування ще від старої логіки. Не закінчуй зміну з червоними тестами.
+If a test fails, fix the code or the test when the expectation is still from the old logic. Do not finish a change with failing tests.
+
+## Where things live
+
+Full project map: `docs/architecture.md` → «Папки». Test entry points:
+
+- `api/tests/`: API pytest suite (`mes_test` DB)
+- `api/tests/conftest.py`: fixtures and DB setup
+- `api/tests/helpers.py`: shared insert/login helpers
+- `api/tests/expected_pages.py`: expected role → pages map
+- `web/src/**/*.test.ts` / `*.test.tsx`: Vitest (UI and unit)
