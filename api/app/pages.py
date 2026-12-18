@@ -32,6 +32,7 @@ _PEOPLE_ADMIN = frozenset(
         "users.create",
         "users.update",
         "users.delete",
+        "users.history",
     }
 )
 _PEOPLE_MANAGER = frozenset(
@@ -39,6 +40,7 @@ _PEOPLE_MANAGER = frozenset(
         "roles.list",
         "users.list",
         "users.update",
+        "users.history",
     }
 )
 

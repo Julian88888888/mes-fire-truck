@@ -101,3 +101,16 @@ class LoginOut(BaseModel):
 
 class MeOut(UserOut):
     pages: list[PageOut]
+
+
+class AuditEventOut(BaseModel):
+    id: int
+    created_at: datetime
+    actor_id: int | None
+    actor_name: str | None
+    entity_type: str
+    entity_id: int
+    action: str
+    field: str
+    old_value: str | None
+    new_value: str | None

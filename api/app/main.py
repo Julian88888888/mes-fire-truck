@@ -10,13 +10,24 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 from starlette.responses import JSONResponse
 
+from app.audit import audit_text, record_audit
 from app.auth import get_session, issue_token, require_route, require_user
 from app.codes import next_employee_code, normalize_employee_code
-from app.models import Role, User
+from app.models import AuditEvent, Role, User
 from app.operations import router as operations_router
 from app.pages import pages_for
 from app.phones import normalize_phone
-from app.schemas import LoginIn, LoginOut, MeOut, PageOut, RoleOut, UserCreate, UserOut, UserPatch
+from app.schemas import (
+    AuditEventOut,
+    LoginIn,
+    LoginOut,
+    MeOut,
+    PageOut,
+    RoleOut,
+    UserCreate,
+    UserOut,
+    UserPatch,
+)
 from app.settings import get_settings
 
 
@@ -78,6 +89,28 @@ def to_me(user: User) -> MeOut:
     return MeOut(**to_user(user).model_dump(), pages=page_outs(user.role.code))
 
 
+def actor_display(user: User | None) -> str | None:
+    if user is None:
+        return None
+    full = f"{user.surname} {user.name}".strip()
+    return full or user.surname
+
+
+def to_audit(event: AuditEvent) -> AuditEventOut:
+    return AuditEventOut(
+        id=event.id,
+        created_at=event.created_at,
+        actor_id=event.actor_id,
+        actor_name=actor_display(event.actor),
+        entity_type=event.entity_type,
+        entity_id=event.entity_id,
+        action=event.action,
+        field=event.field,
+        old_value=event.old_value,
+        new_value=event.new_value,
+    )
+
+
 @app.get("/api/health")
 async def health() -> dict[str, str]:
     return {"status": "ok"}
@@ -130,7 +163,7 @@ async def list_users(
 async def create_user(
     payload: UserCreate,
     session: AsyncSession = Depends(get_session),
-    _: User = Depends(require_route("users.create")),
+    current: User = Depends(require_route("users.create")),
 ) -> UserOut:
     role = await session.get(Role, payload.role_id)
     if role is None:
@@ -159,6 +192,14 @@ async def create_user(
         )
         session.add(user)
         try:
+            await session.flush()
+            record_audit(
+                session,
+                actor_id=current.id,
+                entity_type="user",
+                entity_id=user.id,
+                action="created",
+            )
             await session.commit()
         except IntegrityError:
             await session.rollback()
@@ -173,6 +214,24 @@ async def create_user(
         .where(User.id == created_id)
     )
     return to_user(created)
+
+
+@app.get("/api/users/{user_id}/history", response_model=list[AuditEventOut])
+async def user_history(
+    user_id: int,
+    session: AsyncSession = Depends(get_session),
+    _: User = Depends(require_route("users.history")),
+) -> list[AuditEventOut]:
+    user = await session.get(User, user_id)
+    if user is None:
+        raise HTTPException(status_code=404, detail="Такої людини немає.")
+    result = await session.scalars(
+        select(AuditEvent)
+        .options(selectinload(AuditEvent.actor))
+        .where(AuditEvent.entity_type == "user", AuditEvent.entity_id == user_id)
+        .order_by(AuditEvent.created_at.desc(), AuditEvent.id.desc())
+    )
+    return [to_audit(event) for event in result]
 
 
 @app.patch("/api/users/{user_id}", response_model=UserOut)
@@ -197,15 +256,62 @@ async def update_user(
             surname = (payload.surname or "").strip()
             if not surname:
                 raise HTTPException(status_code=422, detail="Вкажіть прізвище.")
-            user.surname = capital_first(surname)
+            next_surname = capital_first(surname)
+            if next_surname != user.surname:
+                record_audit(
+                    session,
+                    actor_id=current.id,
+                    entity_type="user",
+                    entity_id=user.id,
+                    action="updated",
+                    field="surname",
+                    old_value=user.surname,
+                    new_value=next_surname,
+                )
+            user.surname = next_surname
         if "name" in fields:
-            user.name = capital_first(payload.name or "")
+            next_name = capital_first(payload.name or "")
+            if next_name != user.name:
+                record_audit(
+                    session,
+                    actor_id=current.id,
+                    entity_type="user",
+                    entity_id=user.id,
+                    action="updated",
+                    field="name",
+                    old_value=user.name,
+                    new_value=next_name,
+                )
+            user.name = next_name
         if "phone" in fields:
-            user.phone = normalize_phone(payload.phone or "")
+            next_phone = normalize_phone(payload.phone or "")
+            if next_phone != user.phone:
+                record_audit(
+                    session,
+                    actor_id=current.id,
+                    entity_type="user",
+                    entity_id=user.id,
+                    action="updated",
+                    field="phone",
+                    old_value=user.phone,
+                    new_value=next_phone,
+                )
+            user.phone = next_phone
         if executor:
             level = payload.qualification_level
             if "qualification_level" not in fields or level is None or level < 1 or level > 5:
                 raise HTTPException(status_code=422, detail="Вкажіть рівень кваліфікації.")
+            if level != user.qualification_level:
+                record_audit(
+                    session,
+                    actor_id=current.id,
+                    entity_type="user",
+                    entity_id=user.id,
+                    action="updated",
+                    field="qualification_level",
+                    old_value=audit_text(user.qualification_level),
+                    new_value=audit_text(level),
+                )
             user.qualification_level = level
     elif fields not in ({"status"}, {"absence"}, {"role_id"}):
         raise HTTPException(status_code=422, detail="Змініть одне поле.")
@@ -216,14 +322,47 @@ async def update_user(
             raise HTTPException(status_code=422, detail="Людина вже активна.")
         if payload.status == "disabled" and user_id == current.id:
             raise HTTPException(status_code=422, detail="Себе вимкнути не можна.")
+        record_audit(
+            session,
+            actor_id=current.id,
+            entity_type="user",
+            entity_id=user.id,
+            action="updated",
+            field="status",
+            old_value=user.status,
+            new_value=payload.status,
+        )
         user.status = payload.status
-        if payload.status == "disabled":
+        if payload.status == "disabled" and user.absence != "none":
+            record_audit(
+                session,
+                actor_id=current.id,
+                entity_type="user",
+                entity_id=user.id,
+                action="updated",
+                field="absence",
+                old_value=user.absence,
+                new_value="none",
+            )
+            user.absence = "none"
+        elif payload.status == "disabled":
             user.absence = "none"
     elif fields == {"absence"}:
         if user.status != "active":
             raise HTTPException(status_code=422, detail="Вимкненій людині відсутність не змінюють.")
         if payload.absence is None:
             raise HTTPException(status_code=422, detail="Змініть одне поле.")
+        if payload.absence != user.absence:
+            record_audit(
+                session,
+                actor_id=current.id,
+                entity_type="user",
+                entity_id=user.id,
+                action="updated",
+                field="absence",
+                old_value=user.absence,
+                new_value=payload.absence,
+            )
         user.absence = payload.absence
     else:
         if user_id == current.id:
@@ -233,9 +372,19 @@ async def update_user(
         role = await session.get(Role, payload.role_id)
         if role is None:
             raise HTTPException(status_code=422, detail="Оберіть роль зі списку.")
+        if role.id != user.role_id:
+            old_role = current_role.code if current_role is not None else audit_text(user.role_id)
+            record_audit(
+                session,
+                actor_id=current.id,
+                entity_type="user",
+                entity_id=user.id,
+                action="updated",
+                field="role_id",
+                old_value=old_role,
+                new_value=role.code,
+            )
         user.role_id = role.id
-        if role.code != "executor":
-            user.qualification_level = None
     await session.commit()
     updated = await session.scalar(
         select(User).options(selectinload(User.role)).where(User.id == user.id)
@@ -254,5 +403,13 @@ async def delete_user(
     user = await session.get(User, user_id)
     if user is None:
         raise HTTPException(status_code=404, detail="Такої людини немає.")
+    record_audit(
+        session,
+        actor_id=current.id,
+        entity_type="user",
+        entity_id=user.id,
+        action="deleted",
+        old_value=f"{user.surname} {user.name}".strip(),
+    )
     await session.delete(user)
     await session.commit()

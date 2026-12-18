@@ -381,7 +381,7 @@ async def test_role_change_opens_the_new_page(client, admin) -> None:
     assert updated.json()["role_name"] == "Технолог"
     assert updated.json()["employee_code"] == "000001"
     assert created.json()["qualification_level"] == 1
-    assert updated.json()["qualification_level"] is None
+    assert updated.json()["qualification_level"] == 1
 
     login = await client.post("/api/auth/login", json={"employee_code": "000001"})
     assert login.status_code == 200
@@ -391,6 +391,40 @@ async def test_role_change_opens_the_new_page(client, admin) -> None:
     assert me.status_code == 200
     assert me.json()["pages"] == [TECHNOLOGIST_PAGE]
     assert me.json()["role_name"] == "Технолог"
+
+
+@pytest.mark.asyncio
+async def test_executor_keeps_level_and_operations_after_role_roundtrip(client, admin) -> None:
+    created = await client.post(
+        "/api/users",
+        headers=admin,
+        json=person(qualification_level=3),
+    )
+    user_id = created.json()["id"]
+    catalog = await client.get("/api/operations?q=Балансування", headers=admin)
+    balancing = catalog.json()[0]["id"]
+    saved = await client.put(
+        f"/api/users/{user_id}/operations",
+        headers=admin,
+        json=[{"operation_id": balancing}],
+    )
+    assert saved.status_code == 200
+
+    as_manager = await client.patch(f"/api/users/{user_id}", headers=admin, json={"role_id": 2})
+    assert as_manager.status_code == 200
+    assert as_manager.json()["role_id"] == 2
+    assert as_manager.json()["qualification_level"] == 3
+    denied = await client.get(f"/api/users/{user_id}/operations", headers=admin)
+    assert denied.status_code == 422
+    assert denied.json()["detail"] == "Призначати можна лише виконавцю."
+
+    back = await client.patch(f"/api/users/{user_id}", headers=admin, json={"role_id": 4})
+    assert back.status_code == 200
+    assert back.json()["role_id"] == 4
+    assert back.json()["qualification_level"] == 3
+    restored = await client.get(f"/api/users/{user_id}/operations", headers=admin)
+    assert restored.status_code == 200
+    assert restored.json() == saved.json()
 
 
 @pytest.mark.asyncio

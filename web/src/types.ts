@@ -38,6 +38,19 @@ export type Assignment = {
   name: string
 }
 
+export type AuditEvent = {
+  id: number
+  created_at: string
+  actor_id: number | null
+  actor_name: string | null
+  entity_type: string
+  entity_id: number
+  action: string
+  field: string
+  old_value: string | null
+  new_value: string | null
+}
+
 export type PageProps = {
   token: string
   me: Person

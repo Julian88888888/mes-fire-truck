@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useState } from "react"
+import { FormEvent, useEffect, useRef, useState } from "react"
 
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
@@ -29,7 +29,7 @@ import {
 } from "@/components/ui/table"
 import { PhoneField, TextField } from "@/fields"
 import { canonicalPhone, formatPhone } from "@/phone"
-import type { Assignment, Operation, PageProps, Person, Role } from "@/types"
+import type { Assignment, AuditEvent, Operation, PageProps, Person, Role } from "@/types"
 
 import { assignmentPayload, OperationChoices } from "./operation-choices"
 
@@ -37,6 +37,50 @@ const catalogUrl = "/api/operations?active=true&sort=name&order=asc"
 
 const statusLabel = { active: "Активний", disabled: "Вимкнений" }
 const absenceLabel = { none: "На роботі", vacation: "Відпустка", sick: "Лікарняний" }
+
+const fieldLabel: Record<string, string> = {
+  surname: "Прізвище",
+  name: "Ім’я",
+  phone: "Телефон",
+  role_id: "Роль",
+  status: "Стан",
+  absence: "Відсутність",
+  qualification_level: "Рівень кваліфікації",
+  operations: "Операції",
+}
+
+function displayValue(field: string, value: string | null, roles: Role[] = []) {
+  if (value === null || value === "") return "—"
+  if (field === "status") return statusLabel[value as keyof typeof statusLabel] ?? value
+  if (field === "absence") return absenceLabel[value as keyof typeof absenceLabel] ?? value
+  if (field === "role_id") {
+    return roles.find((role) => role.code === value)?.name ?? value
+  }
+  if (field === "operations") {
+    try {
+      const codes = JSON.parse(value) as string[]
+      return codes.length ? codes.join(", ") : "немає"
+    } catch {
+      return value
+    }
+  }
+  return value
+}
+
+function historyLine(event: AuditEvent, roles: Role[]) {
+  if (event.action === "created") return "Створено"
+  if (event.action === "deleted") {
+    return event.old_value ? `Видалено (${event.old_value})` : "Видалено"
+  }
+  const label = fieldLabel[event.field] ?? event.field
+  return `${label}: ${displayValue(event.field, event.old_value, roles)} → ${displayValue(event.field, event.new_value, roles)}`
+}
+
+function formatWhen(value: string) {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return value
+  return date.toLocaleString("uk-UA", { timeZone: "Europe/Kyiv" })
+}
 
 async function readError(response: Response) {
   const body = (await response.json()) as { detail?: string }
@@ -80,6 +124,7 @@ export function PeoplePage({ token, me, page, sessionRoutes }: PageProps) {
   const canCreate = routes.includes("users.create")
   const canUpdate = routes.includes("users.update")
   const canDelete = routes.includes("users.delete")
+  const canHistory = routes.includes("users.history")
   const canAssign =
     sessionRoutes.includes("operations.list") && sessionRoutes.includes("user_operations.replace")
   const [roles, setRoles] = useState<Role[]>([])
@@ -102,6 +147,11 @@ export function PeoplePage({ token, me, page, sessionRoutes }: PageProps) {
   const [editLevel, setEditLevel] = useState("")
   const [editReady, setEditReady] = useState(false)
   const [removing, setRemoving] = useState<Person | null>(null)
+  const [historyPerson, setHistoryPerson] = useState<Person | null>(null)
+  const [historyRows, setHistoryRows] = useState<AuditEvent[]>([])
+  const [historyLoading, setHistoryLoading] = useState(false)
+  const [historyError, setHistoryError] = useState("")
+  const historyAbort = useRef<AbortController | null>(null)
 
   function roleCode(id: string | number) {
     return roles.find((role) => String(role.id) === String(id))?.code
@@ -206,17 +256,6 @@ export function PeoplePage({ token, me, page, sessionRoutes }: PageProps) {
   }
 
   async function changeRole(person: Person, nextRoleId: number) {
-    if (canAssign && roleCode(person.role_id) === "executor" && roleCode(nextRoleId) !== "executor") {
-      const cleared = await fetch(`/api/users/${person.id}/operations`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json", ...authHeaders(token) },
-        body: JSON.stringify([]),
-      })
-      if (!cleared.ok) {
-        setError(await readError(cleared))
-        return
-      }
-    }
     await patch(person, { role_id: nextRoleId })
   }
 
@@ -302,6 +341,43 @@ export function PeoplePage({ token, me, page, sessionRoutes }: PageProps) {
     }
     setPeople((current) => current.filter((item) => item.id !== removing.id))
     setRemoving(null)
+  }
+
+  async function openHistory(person: Person) {
+    historyAbort.current?.abort()
+    const controller = new AbortController()
+    historyAbort.current = controller
+    setHistoryError("")
+    setHistoryPerson(person)
+    setHistoryRows([])
+    setHistoryLoading(true)
+    try {
+      const response = await fetch(`/api/users/${person.id}/history`, {
+        headers: authHeaders(token),
+        signal: controller.signal,
+      })
+      if (!response.ok) {
+        setHistoryLoading(false)
+        setHistoryError(await readError(response))
+        return
+      }
+      const body = (await response.json()) as AuditEvent[]
+      setHistoryRows(Array.isArray(body) ? body : [])
+      setHistoryLoading(false)
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return
+      setHistoryLoading(false)
+      setHistoryError("Не вдалося завантажити історію.")
+    }
+  }
+
+  function closeHistory() {
+    historyAbort.current?.abort()
+    historyAbort.current = null
+    setHistoryPerson(null)
+    setHistoryRows([])
+    setHistoryError("")
+    setHistoryLoading(false)
   }
 
   return (
@@ -417,7 +493,9 @@ export function PeoplePage({ token, me, page, sessionRoutes }: PageProps) {
                         person.role_name
                       )}
                     </TableCell>
-                    <TableCell>{person.qualification_level ?? ""}</TableCell>
+                    <TableCell>
+                      {roleCode(person.role_id) === "executor" ? (person.qualification_level ?? "") : ""}
+                    </TableCell>
                     <TableCell>
                       {!canUpdate || mine ? (
                         statusLabel[person.status]
@@ -459,6 +537,17 @@ export function PeoplePage({ token, me, page, sessionRoutes }: PageProps) {
                     </TableCell>
                     <TableCell className="text-right">
                       <div className="flex justify-end gap-2">
+                        {canHistory ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            aria-label={`Історія ${person.surname}`}
+                            onClick={() => void openHistory(person)}
+                          >
+                            Історія
+                          </Button>
+                        ) : null}
                         {canUpdate ? (
                         <Button
                           type="button"
@@ -545,6 +634,40 @@ export function PeoplePage({ token, me, page, sessionRoutes }: PageProps) {
               Видалити
             </Button>
           </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <Dialog
+        open={historyPerson !== null}
+        onOpenChange={(open) => {
+          if (!open) closeHistory()
+        }}
+      >
+        <DialogContent className="max-h-[85svh] overflow-y-auto sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Історія {historyPerson?.surname}</DialogTitle>
+            <DialogDescription>Зміни картки людини від новіших до старіших.</DialogDescription>
+          </DialogHeader>
+          {historyLoading ? (
+            <p className="text-sm text-muted-foreground">Завантаження…</p>
+          ) : historyError ? (
+            <p role="alert" className="text-sm text-destructive">
+              {historyError}
+            </p>
+          ) : historyRows.length === 0 ? (
+            <p className="text-sm text-muted-foreground">Подій ще немає.</p>
+          ) : (
+            <ul className="grid gap-3">
+              {historyRows.map((event) => (
+                <li key={event.id} className="border-b border-border pb-3 last:border-0 last:pb-0">
+                  <p className="text-sm font-medium">{historyLine(event, roles)}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {formatWhen(event.created_at)}
+                    {event.actor_name ? ` · ${event.actor_name}` : ""}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          )}
         </DialogContent>
       </Dialog>
     </div>

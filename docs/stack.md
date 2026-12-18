@@ -230,10 +230,10 @@ Skill агента: `.agents/skills/add-shadcn-component/SKILL.md`. Правил
 
 | Що є | Версія | Використовується |
 |---|---|---|
-| FastAPI | 0.166 | так — люди, вхід, операції, виконавці |
+| FastAPI | 0.166 | так — люди, вхід, операції, виконавці, історія змін |
 | SQLAlchemy (asyncio) | 2.1 | так — моделі й сесія |
 | asyncpg | ≥0.30 | так — `DATABASE_URL` |
-| Alembic | 1.20 | так — міграції при старті |
+| Alembic | 1.20 | так — міграції при старті (`audit_events` з 0013) |
 | psycopg | ≥3.2 | так — `ALEMBIC_DATABASE_URL` |
 | Pydantic | з FastAPI | так — `app/schemas.py` |
 | pydantic-settings | ≥2.6 | **так, використовується** — `app/settings.py` (`Settings`, `get_settings` на старті app) |
@@ -247,7 +247,8 @@ Skill агента: `.agents/skills/add-shadcn-component/SKILL.md`. Правил
 | Що є | Використовується |
 |---|---|
 | PostgreSQL 18 | так |
-| Таблиці через Alembic (`api/alembic/`) | так |
+| Таблиці через Alembic (`api/alembic/`) | так — зокрема `roles`, `users`, `operations`, `user_operations`, `audit_events` |
+| Audit log людей | так — `GET /api/users/{id}/history` для наявної людини; запис при створенні / зміні / видаленні / операціях (видалення в журналі є, з UI після delete не відкрити) |
 | JWT у заголовку `Authorization: Bearer …` | так |
 | Налаштування з env через Settings | обов’язкові без дефолтів: `DATABASE_URL`, `ALEMBIC_DATABASE_URL`, `JWT_SECRET` (без них старт падає з `RuntimeError`); опційно: `JWT_TTL_MINUTES` (дефолт 720, має бути > 0), `LOGIN_RATE_LIMIT` |
 | Секрети й паролі БД | `.env` (у `.gitignore`, у git не комітиться); шаблон — `.env.example` із заглушками; `JWT_SECRET` краще `openssl rand -hex 32`. Старі значення з історії git на сервері не використовуй |

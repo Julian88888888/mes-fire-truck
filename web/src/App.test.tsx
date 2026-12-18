@@ -15,7 +15,14 @@ const peoplePage = {
   id: "people",
   path: "/people",
   title: "Люди",
-  routes: ["roles.list", "users.list", "users.create", "users.update", "users.delete"],
+  routes: [
+    "roles.list",
+    "users.list",
+    "users.create",
+    "users.update",
+    "users.delete",
+    "users.history",
+  ],
 }
 
 const operationRoutes = [
@@ -38,7 +45,7 @@ const managerPeople = {
   id: "people",
   path: "/people",
   title: "Люди",
-  routes: ["roles.list", "users.list", "users.update"],
+  routes: ["roles.list", "users.list", "users.update", "users.history"],
 }
 
 const managerPages = [
@@ -545,7 +552,7 @@ test("manager edits executor operations and cannot register a person", async () 
   })
 })
 
-test("changing an executor to another role clears operations first", async () => {
+test("changing an executor to another role keeps operations in place", async () => {
   const user = userEvent.setup()
   const calls: string[] = []
   let current = { ...executorPerson }
@@ -559,16 +566,18 @@ test("changing an executor to another role clears operations first", async () =>
       return new Response(JSON.stringify([sampleOperation]))
     }
     if (url.endsWith("/api/users/2/operations") && init?.method === "PUT") {
-      calls.push("put")
-      expect(JSON.parse(String(init.body))).toEqual([])
-      return new Response("[]")
+      throw new Error("операції не очищають при зміні ролі")
     }
     if (init?.method === "PATCH") {
       calls.push("patch")
-      expect(calls).toEqual(["put", "patch"])
       const body = JSON.parse(String(init.body)) as { role_id?: number }
       const role = roles.find((item) => item.id === body.role_id)
-      current = { ...current, role_id: body.role_id ?? current.role_id, role_name: role?.name ?? current.role_name }
+      current = {
+        ...current,
+        role_id: body.role_id ?? current.role_id,
+        role_name: role?.name ?? current.role_name,
+        qualification_level: current.qualification_level,
+      }
       return new Response(JSON.stringify(current))
     }
     if (url.endsWith("/api/users")) return new Response(JSON.stringify([current, admin]))
@@ -582,7 +591,144 @@ test("changing an executor to another role clears operations first", async () =>
   await user.click(await screen.findByRole("option", { name: "Технолог" }))
 
   expect(await screen.findByRole("combobox", { name: "Роль Коваленко" })).toHaveTextContent("Технолог")
-  expect(calls).toEqual(["put", "patch"])
+  expect(calls).toEqual(["patch"])
+})
+
+test("admin opens person history dialog", async () => {
+  const user = userEvent.setup()
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    const url = String(input)
+    if (url.endsWith("/api/auth/login")) {
+      return new Response(JSON.stringify({ token: "token", user: admin, pages: adminPages }))
+    }
+    if (url.endsWith("/api/roles")) return new Response(JSON.stringify(roles))
+    if (url.endsWith("/api/users/2/history")) {
+      return new Response(
+        JSON.stringify([
+          {
+            id: 3,
+            created_at: "2026-12-17T12:00:00+00:00",
+            actor_id: 1,
+            actor_name: "Тест Адмін",
+            entity_type: "user",
+            entity_id: 2,
+            action: "updated",
+            field: "role_id",
+            old_value: "executor",
+            new_value: "manager",
+          },
+          {
+            id: 1,
+            created_at: "2026-12-17T10:00:00+00:00",
+            actor_id: 1,
+            actor_name: "Тест Адмін",
+            entity_type: "user",
+            entity_id: 2,
+            action: "created",
+            field: "",
+            old_value: null,
+            new_value: null,
+          },
+        ]),
+      )
+    }
+    if (url.endsWith("/api/users")) return new Response(JSON.stringify([executorPerson, admin]))
+    return new Response("[]")
+  })
+
+  render(<App />)
+  await enterAsAdmin(user)
+  await user.click((await screen.findAllByRole("link", { name: "Люди" }))[0])
+  await user.click(await screen.findByRole("button", { name: "Історія Коваленко" }))
+
+  const dialog = await screen.findByRole("dialog")
+  expect(within(dialog).getByText("Історія Коваленко")).toBeInTheDocument()
+  expect(within(dialog).getByText("Роль: Виконавець → Менеджер")).toBeInTheDocument()
+  expect(within(dialog).getByText("Створено")).toBeInTheDocument()
+  expect(within(dialog).getAllByText(/Тест Адмін/).length).toBeGreaterThan(0)
+})
+
+test("history dialog keeps the later person's response", async () => {
+  const user = userEvent.setup()
+  const other = {
+    ...admin,
+    id: 3,
+    surname: "Петренко",
+    name: "Олег",
+    employee_code: "000003",
+  }
+  let releaseFirst: (() => void) | undefined
+  const firstHistory = new Promise<void>((resolve) => {
+    releaseFirst = resolve
+  })
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const url = String(input)
+    if (url.endsWith("/api/auth/login")) {
+      return new Response(JSON.stringify({ token: "token", user: admin, pages: adminPages }))
+    }
+    if (url.endsWith("/api/roles")) return new Response(JSON.stringify(roles))
+    if (url.endsWith("/api/users/2/history")) {
+      await firstHistory
+      if (init?.signal?.aborted) throw new DOMException("Aborted", "AbortError")
+      return new Response(
+        JSON.stringify([
+          {
+            id: 10,
+            created_at: "2026-12-17T12:00:00+00:00",
+            actor_id: 1,
+            actor_name: "Тест Адмін",
+            entity_type: "user",
+            entity_id: 2,
+            action: "updated",
+            field: "status",
+            old_value: "active",
+            new_value: "disabled",
+          },
+        ]),
+      )
+    }
+    if (url.endsWith("/api/users/3/history")) {
+      return new Response(
+        JSON.stringify([
+          {
+            id: 11,
+            created_at: "2026-12-17T13:00:00+00:00",
+            actor_id: 1,
+            actor_name: "Тест Адмін",
+            entity_type: "user",
+            entity_id: 3,
+            action: "created",
+            field: "",
+            old_value: null,
+            new_value: null,
+          },
+        ]),
+      )
+    }
+    if (url.endsWith("/api/users")) return new Response(JSON.stringify([executorPerson, other, admin]))
+    return new Response("[]")
+  })
+
+  render(<App />)
+  await enterAsAdmin(user)
+  await user.click((await screen.findAllByRole("link", { name: "Люди" }))[0])
+  await user.click(await screen.findByRole("button", { name: "Історія Коваленко" }))
+  expect(await screen.findByText("Завантаження…")).toBeInTheDocument()
+  await user.keyboard("{Escape}")
+  await waitFor(() => {
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+  })
+  await user.click(await screen.findByRole("button", { name: "Історія Петренко" }))
+
+  const dialog = await screen.findByRole("dialog")
+  expect(within(dialog).getByText("Історія Петренко")).toBeInTheDocument()
+  expect(within(dialog).getByText("Створено")).toBeInTheDocument()
+  releaseFirst?.()
+  await waitFor(() => {
+    expect(within(dialog).queryByText("Стан: Активний → Вимкнений")).not.toBeInTheDocument()
+  })
+  expect(within(dialog).getByText("Історія Петренко")).toBeInTheDocument()
+  expect(within(dialog).getByText("Створено")).toBeInTheDocument()
 })
 
 test("manager home links to people and keeps later modules closed", async () => {
