@@ -30,7 +30,8 @@
 | openapi-typescript | 7 | так — `web/src/api/schema.d.ts` з `web/openapi.json` |
 | Tailwind CSS | 4 (`@tailwindcss/vite`) | так — стилі в `src/index.css` |
 | shadcn/ui | CLI `shadcn` 4, стиль `radix-nova` | так — примітиви в `web/src/components/ui/` |
-| Radix UI | пакет `radix-ui` | так — кнопка, діалог, селект, чекбокс, label, badge |
+| Radix UI | пакет `radix-ui` | так — кнопка, діалог, селект, чекбокс, label, badge, popover |
+| cmdk | 1.1 | так — пошук у `command` (призначення операцій) |
 | lucide-react | 1.90 | так — іконки в примітивах shadcn |
 | sonner | 2 | так — тости (`Toaster`) |
 | class-variance-authority | 0.7 | так — варіанти `button` і `badge` |
@@ -41,7 +42,7 @@
 | ESLint 9 + typescript-eslint | flat config | так — `npm run lint` |
 | Prettier + prettier-plugin-tailwindcss | 3.x | так — `npm run format` |
 
-Примітиви shadcn: `button`, `input`, `label`, `card`, `table`, `dialog`, `select`, `checkbox`, `badge`, `textarea`, `sonner`, `tabs`, `dropdown-menu`, `skeleton`, `field`, `separator`, `form`, `data-table`, `sidebar`, `sheet`, `avatar`, `breadcrumb`, `tooltip`, `scroll-area`. Каркас: `AppShell` + хук `use-mobile`.
+Примітиви shadcn: `button`, `input`, `label`, `card`, `table`, `dialog`, `select`, `checkbox`, `badge`, `textarea`, `sonner`, `tabs`, `dropdown-menu`, `skeleton`, `field`, `separator`, `form`, `data-table`, `sidebar`, `sheet`, `avatar`, `breadcrumb`, `tooltip`, `scroll-area`, `popover`, `command`, `input-group`. Каркас: `AppShell` + хук `use-mobile`.
 
 Типи API: `npm run openapi` (потрібен актуальний `web/openapi.json` з FastAPI `/openapi.json`).
 
@@ -89,7 +90,8 @@ AppShell (web/src/components/app-shell.tsx) — меню, хедер, вихід
 | `tailwindcss` | 4.1 | utility-класи (`flex`, `gap-4`, `bg-background` …) |
 | `@tailwindcss/vite` | 4.1 | плагін Vite: без окремого `tailwind.config.js` |
 | `shadcn` | 4.24 | CLI і CSS-шар (`shadcn/tailwind.css`); примітиви лежать у репо, не в npm як «готовий UI» |
-| `radix-ui` | 1.8 | примітиви доступності: Slot, Dialog, Select, Checkbox, Label тощо |
+| `radix-ui` | 1.8 | примітиви доступності: Slot, Dialog, Select, Checkbox, Label, Popover тощо |
+| `cmdk` | 1.1 | пошуковий список у `command` |
 | `class-variance-authority` (`cva`) | 0.7 | варіанти вигляду (`button`: default/outline/…; `badge`) |
 | `clsx` | 2.1 | умовні класи в `cn` |
 | `tailwind-merge` | 3.4 | у `cn` прибирає конфлікти Tailwind-класів |
@@ -202,6 +204,9 @@ Skill агента: `.agents/skills/add-shadcn-component/SKILL.md`. Правил
 | `dropdown-menu.tsx` | контекстне / випадаюче меню |
 | `tabs.tsx` | вкладки |
 | `badge.tsx` | мітка; варіанти через `cva` |
+| `popover.tsx` | спливаюча панель |
+| `command.tsx` | пошук і список команд (`cmdk`) |
+| `input-group.tsx` | поле з аддонами (для `command`) |
 | `skeleton.tsx` | плейсхолдер завантаження |
 | `separator.tsx` | роздільник |
 | `field.tsx`, `form.tsx` | поля й обгортка форм (з React Hook Form на сторінках) |
