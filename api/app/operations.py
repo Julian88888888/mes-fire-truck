@@ -6,6 +6,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.audit import audit_json, record_audit
 from app.auth import get_session, require_route
 from app.models import Operation, Role, User, UserOperation
 from app.schemas import (
@@ -235,7 +236,7 @@ async def replace_user_operations(
     user_id: int,
     payload: list[AssignmentIn],
     session: AsyncSession = Depends(get_session),
-    _: User = Depends(require_route("user_operations.replace")),
+    current: User = Depends(require_route("user_operations.replace")),
 ) -> list[AssignmentOut]:
     await _executor_or_error(session, user_id)
     seen: set[int] = set()
@@ -255,6 +256,9 @@ async def replace_user_operations(
             raise HTTPException(status_code=422, detail="Такої операції немає.")
         if not operation.is_active:
             raise HTTPException(status_code=422, detail="Операція вимкнена.")
+    previous = await _assignments(session, user_id)
+    old_codes = sorted(row.code for row in previous)
+    new_codes = sorted(found[item.operation_id].code for item in payload)
     await session.execute(delete(UserOperation).where(UserOperation.user_id == user_id))
     for item in payload:
         session.add(
@@ -262,6 +266,17 @@ async def replace_user_operations(
                 user_id=user_id,
                 operation_id=item.operation_id,
             )
+        )
+    if old_codes != new_codes:
+        record_audit(
+            session,
+            actor_id=current.id,
+            entity_type="user",
+            entity_id=user_id,
+            action="updated",
+            field="operations",
+            old_value=audit_json(old_codes),
+            new_value=audit_json(new_codes),
         )
     await session.commit()
     return await _assignments(session, user_id)

@@ -55,3 +55,22 @@ class UserOperation(Base):
     )
     operation_id: Mapped[int] = mapped_column(ForeignKey("operations.id"), primary_key=True)
     operation: Mapped[Operation] = relationship()
+
+
+class AuditEvent(Base):
+    __tablename__ = "audit_events"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    actor_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    entity_type: Mapped[str] = mapped_column(String(32))
+    entity_id: Mapped[int] = mapped_column(Integer)
+    action: Mapped[str] = mapped_column(String(16))
+    field: Mapped[str] = mapped_column(String(64), default="", server_default="")
+    old_value: Mapped[str | None] = mapped_column(String(2000), nullable=True)
+    new_value: Mapped[str | None] = mapped_column(String(2000), nullable=True)
+    actor: Mapped[User | None] = relationship(foreign_keys=[actor_id])

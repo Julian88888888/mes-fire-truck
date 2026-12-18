@@ -8,6 +8,7 @@ React 19 + TypeScript + Vite + Tailwind 4 + shadcn/ui (radix-nova); усе в Do
 1. docs/stack.md: що підключено, а що ні
 2. docs/architecture.md: рішення щодо продукту
 3. docs/roadmap.md: поточний етап і чекбокси
+4. docs/git.md: які git-дії можна просити в чаті
 
 ## Команди
 - Запуск: `docker compose up --build`
@@ -28,6 +29,7 @@ React 19 + TypeScript + Vite + Tailwind 4 + shadcn/ui (radix-nova); усе в Do
 - Секрети не комітити; налаштування через змінні оточення.
 - Після змін оновлюй таблиці в docs/stack.md та чекбокси в docs/roadmap.md.
 - Перед зміною схеми БД або авторизації покажи план і дочекайся підтвердження.
+- Git/GitHub: `docs/git.md` (фразі для вас) і `.cursor/rules/git-workflow.mdc` (правила для агента).
 
 ## Де що лежить
 - `api/app/pages.py`: реєстр сторінок і ролей
