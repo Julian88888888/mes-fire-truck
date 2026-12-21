@@ -113,14 +113,24 @@ class PartOut(BaseModel):
     name: str
     description: str
     is_active: bool
+    route_step_count: int = 0
+    max_complexity: int | None = None
     created_at: datetime
     updated_at: datetime
+
+
+class PartListOut(BaseModel):
+    items: list[PartOut]
+    total: int
+    limit: int
+    offset: int
 
 
 class PartRouteStepIn(BaseModel):
     step_no: int = Field(gt=0)
     operation_id: int
     norm_minutes: Decimal = Field(ge=0, max_digits=12, decimal_places=4)
+    complexity: int | None = Field(default=None, ge=1, le=5)
 
 
 class PartRouteStepOut(BaseModel):
@@ -130,6 +140,7 @@ class PartRouteStepOut(BaseModel):
     operation_code: str
     operation_name: str
     norm_minutes: Decimal
+    complexity: int | None
 
 
 class LoginOut(BaseModel):

@@ -95,6 +95,10 @@ class PartRouteStep(Base):
         UniqueConstraint("part_id", "step_no", name="uq_part_route_steps_part_step"),
         CheckConstraint("step_no > 0", name="ck_part_route_steps_step_no"),
         CheckConstraint("norm_minutes >= 0", name="ck_part_route_steps_norm"),
+        CheckConstraint(
+            "complexity IS NULL OR (complexity >= 1 AND complexity <= 5)",
+            name="ck_part_route_steps_complexity",
+        ),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -102,6 +106,7 @@ class PartRouteStep(Base):
     step_no: Mapped[int] = mapped_column(Integer)
     operation_id: Mapped[int] = mapped_column(ForeignKey("operations.id"))
     norm_minutes: Mapped[Decimal] = mapped_column(Numeric(12, 4))
+    complexity: Mapped[int | None] = mapped_column(Integer, nullable=True)
     part: Mapped[Part] = relationship(back_populates="route_steps")
     operation: Mapped[Operation] = relationship()
 

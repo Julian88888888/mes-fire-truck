@@ -15,7 +15,7 @@ Run the relevant subset first (file or module). If you touched shared code (help
 - API: pytest under `api/tests` on the separate `mes_test` database. If tests run via Docker, the `db` container must be up:
 
 ```bash
-docker compose run --rm --no-deps -v "${PWD}/api:/app" --entrypoint pytest api tests -q
+docker compose run --rm --no-deps -v "${PWD}/api:/app" -v "${PWD}/scripts:/scripts:ro" --entrypoint pytest api tests -q
 ```
 
 Rewrite the test so it requires the new behavior.

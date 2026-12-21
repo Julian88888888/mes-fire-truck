@@ -2,7 +2,7 @@ import { FormEvent, useEffect, useState } from "react"
 import { QueryClientProvider } from "@tanstack/react-query"
 import { BrowserRouter, useLocation } from "react-router-dom"
 
-import { createQueryClient } from "@/api/query-client"
+import { queryClient } from "@/api/query-client"
 import { AppShell } from "@/components/app-shell"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
@@ -12,8 +12,6 @@ import { TextField } from "@/fields"
 import { pageComponents } from "@/pages"
 import { MissingPage } from "@/pages/missing"
 import type { AppPage, Person } from "@/types"
-
-const queryClient = createQueryClient()
 
 async function readError(response: Response) {
   const body = (await response.json()) as { detail?: string }

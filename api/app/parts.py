@@ -2,7 +2,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import delete, or_, select
+from sqlalchemy import delete, exists, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -13,6 +13,7 @@ from app.models import AuditEvent, Operation, Part, PartRouteStep, User
 from app.schemas import (
     AuditEventOut,
     PartCreate,
+    PartListOut,
     PartOut,
     PartRouteStepIn,
     PartRouteStepOut,
@@ -26,16 +27,42 @@ def _status_label(is_active: bool) -> str:
     return "active" if is_active else "disabled"
 
 
-def to_part(part: Part) -> PartOut:
+def to_part(
+    part: Part,
+    route_step_count: int = 0,
+    max_complexity: int | None = None,
+) -> PartOut:
     return PartOut(
         id=part.id,
         code=part.code,
         name=part.name,
         description=part.description,
         is_active=part.is_active,
+        route_step_count=route_step_count,
+        max_complexity=max_complexity,
         created_at=part.created_at,
         updated_at=part.updated_at,
     )
+
+
+async def _route_stats(
+    session: AsyncSession, part_ids: list[int]
+) -> dict[int, tuple[int, int | None]]:
+    if not part_ids:
+        return {}
+    rows = await session.execute(
+        select(
+            PartRouteStep.part_id,
+            func.count(),
+            func.max(PartRouteStep.complexity),
+        )
+        .where(PartRouteStep.part_id.in_(part_ids))
+        .group_by(PartRouteStep.part_id)
+    )
+    return {
+        part_id: (count, max_complexity)
+        for part_id, count, max_complexity in rows.all()
+    }
 
 
 def to_step(row: PartRouteStep) -> PartRouteStepOut:
@@ -46,6 +73,7 @@ def to_step(row: PartRouteStep) -> PartRouteStepOut:
         operation_code=row.operation.code,
         operation_name=row.operation.name,
         norm_minutes=row.norm_minutes,
+        complexity=row.complexity,
     )
 
 
@@ -107,6 +135,7 @@ def _route_snapshot(steps: list[PartRouteStepOut]) -> list[dict[str, object]]:
             "step_no": step.step_no,
             "operation_code": step.operation_code,
             "norm_minutes": _norm_minutes_str(step.norm_minutes),
+            "complexity": step.complexity,
         }
         for step in steps
     ]
@@ -129,17 +158,27 @@ async def _route_steps(session: AsyncSession, part_id: int) -> list[PartRouteSte
     return [to_step(row) for row in result]
 
 
-@router.get("/api/parts", response_model=list[PartOut])
+@router.get("/api/parts", response_model=PartListOut)
 async def list_parts(
     q: str = "",
     active: str = "true",
+    has_route: str = "all",
+    operation_id: int | None = None,
+    limit: int = 50,
+    offset: int = 0,
     sort: str = "code",
     order: str = "asc",
     session: AsyncSession = Depends(get_session),
     _: User = Depends(require_route("parts.list")),
-) -> list[PartOut]:
+) -> PartListOut:
     if active not in {"true", "false", "all"}:
         raise HTTPException(status_code=422, detail="Оберіть фільтр стану.")
+    if has_route not in {"true", "false", "all"}:
+        raise HTTPException(status_code=422, detail="Оберіть фільтр маршруту.")
+    if limit < 1 or limit > 200:
+        raise HTTPException(status_code=422, detail="Ліміт має бути від 1 до 200.")
+    if offset < 0:
+        raise HTTPException(status_code=422, detail="Зсув не може бути від’ємним.")
     columns = {
         "code": Part.code,
         "name": Part.name,
@@ -152,6 +191,18 @@ async def list_parts(
         statement = statement.where(Part.is_active.is_(True))
     elif active == "false":
         statement = statement.where(Part.is_active.is_(False))
+    route_exists = exists().where(PartRouteStep.part_id == Part.id)
+    if has_route == "true":
+        statement = statement.where(route_exists)
+    elif has_route == "false":
+        statement = statement.where(~route_exists)
+    if operation_id is not None:
+        statement = statement.where(
+            exists().where(
+                PartRouteStep.part_id == Part.id,
+                PartRouteStep.operation_id == operation_id,
+            )
+        )
     needle = q.strip()
     if needle:
         pattern = _like(needle)
@@ -162,8 +213,20 @@ async def list_parts(
             )
         )
     ranked = column.desc() if order == "desc" else column.asc()
-    result = await session.scalars(statement.order_by(ranked, Part.id))
-    return [to_part(part) for part in result]
+    total = int(await session.scalar(select(func.count()).select_from(statement.subquery())) or 0)
+    parts = list(
+        await session.scalars(statement.order_by(ranked, Part.id).limit(limit).offset(offset))
+    )
+    stats = await _route_stats(session, [part.id for part in parts])
+    items = [
+        to_part(
+            part,
+            stats.get(part.id, (0, None))[0],
+            stats.get(part.id, (0, None))[1],
+        )
+        for part in parts
+    ]
+    return PartListOut(items=items, total=total, limit=limit, offset=offset)
 
 
 @router.post("/api/parts", response_model=PartOut, status_code=201)
@@ -193,7 +256,8 @@ async def create_part(
         await session.rollback()
         raise HTTPException(status_code=409, detail="Такий код уже є.") from None
     created = await session.get(Part, part.id)
-    return to_part(created)
+    assert created is not None
+    return to_part(created, 0)
 
 
 @router.put("/api/parts/{part_id}", response_model=PartOut)
@@ -264,7 +328,10 @@ async def update_part(
         await session.rollback()
         raise HTTPException(status_code=409, detail="Такий код уже є.") from None
     updated = await session.get(Part, part.id)
-    return to_part(updated)
+    assert updated is not None
+    stats = await _route_stats(session, [updated.id])
+    count, max_complexity = stats.get(updated.id, (0, None))
+    return to_part(updated, count, max_complexity)
 
 
 @router.delete("/api/parts/{part_id}", status_code=204)
@@ -339,6 +406,7 @@ async def replace_part_route(
             "step_no": item.step_no,
             "operation_code": operations[item.operation_id].code,
             "norm_minutes": _norm_minutes_str(item.norm_minutes),
+            "complexity": item.complexity,
         }
         for item in sorted(payload, key=lambda row: row.step_no)
     ]
@@ -350,6 +418,7 @@ async def replace_part_route(
                 step_no=item.step_no,
                 operation_id=item.operation_id,
                 norm_minutes=item.norm_minutes,
+                complexity=item.complexity,
             )
         )
     if old_snapshot != new_snapshot:

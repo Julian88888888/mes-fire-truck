@@ -4,6 +4,7 @@ import json
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.audit_limits import clip_audit_value
 from app.models import AuditEvent
 
 
@@ -25,8 +26,8 @@ def record_audit(
             entity_id=entity_id,
             action=action,
             field=field,
-            old_value=old_value,
-            new_value=new_value,
+            old_value=clip_audit_value(old_value),
+            new_value=clip_audit_value(new_value),
         )
     )
 

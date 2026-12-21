@@ -42,7 +42,7 @@
 | ESLint 9 + typescript-eslint | flat config | так — `npm run lint` |
 | Prettier + prettier-plugin-tailwindcss | 3.x | так — `npm run format` |
 
-Примітиви shadcn: `button`, `input`, `label`, `card`, `table`, `dialog`, `select`, `checkbox`, `badge`, `textarea`, `sonner`, `tabs`, `dropdown-menu`, `skeleton`, `field`, `separator`, `form`, `data-table`, `sidebar`, `sheet`, `avatar`, `breadcrumb`, `tooltip`, `scroll-area`, `popover`, `command`, `input-group`. Каркас: `AppShell` + хук `use-mobile`.
+Примітиви shadcn: `button`, `input`, `label`, `card`, `table`, `dialog`, `select`, `checkbox`, `badge`, `textarea`, `sonner`, `tabs`, `dropdown-menu`, `skeleton`, `field`, `separator`, `form`, `data-table`, `sidebar`, `sheet`, `avatar`, `breadcrumb`, `tooltip`, `scroll-area`, `popover`, `command`, `input-group`, `pagination`. Каркас: `AppShell` + хук `use-mobile`.
 
 Типи API: `npm run openapi` (потрібен актуальний `web/openapi.json` з FastAPI `/openapi.json`).
 
@@ -217,6 +217,7 @@ Skill агента: `.agents/skills/add-shadcn-component/SKILL.md`. Правил
 | `breadcrumb.tsx` | шлях сторінок |
 | `tooltip.tsx` | підказки (згорнутий сайдбар) |
 | `scroll-area.tsx` | область прокрутки |
+| `pagination.tsx` | сторінки списку деталей |
 
 Каркас: `web/src/components/app-shell.tsx`. Хук: `web/src/hooks/use-mobile.ts`.
 
@@ -238,7 +239,7 @@ Skill агента: `.agents/skills/add-shadcn-component/SKILL.md`. Правил
 | FastAPI | 0.166 | так — люди, вхід, операції, виконавці, історія змін |
 | SQLAlchemy (asyncio) | 2.1 | так — моделі й сесія |
 | asyncpg | ≥0.30 | так — `DATABASE_URL` |
-| Alembic | 1.20 | так — міграції при старті (`parts` / `part_route_steps` з 0014) |
+| Alembic | 1.20 | так — міграції при старті (`parts` / `part_route_steps`; складність кроку з 0015) |
 | psycopg | ≥3.2 | так — `ALEMBIC_DATABASE_URL` |
 | Pydantic | з FastAPI | так — `app/schemas.py` |
 | pydantic-settings | ≥2.6 | **так, використовується** — `app/settings.py` (`Settings`, `get_settings` на старті app) |
@@ -252,7 +253,9 @@ Skill агента: `.agents/skills/add-shadcn-component/SKILL.md`. Правил
 | Що є | Використовується |
 |---|---|
 | PostgreSQL 18 | так |
-| Таблиці через Alembic (`api/alembic/`) | так — зокрема `roles`, `users`, `operations`, `user_operations`, `parts`, `part_route_steps`, `audit_events` |
+| Таблиці через Alembic (`api/alembic/`) | так — зокрема `roles`, `users`, `operations`, `user_operations`, `parts`, `part_route_steps` (з `complexity` на кроці), `audit_events` |
+| Імпорт деталей з Excel | так — `scripts/import_parts_xlsx.py` (xlsx → JSON / БД; за замовчуванням лише нові коди; `--replace` / `--reactivate`; файл Excel у git не класти) |
+| Пагінація списку деталей | так — `GET /api/parts` → `{items,total,limit,offset}` (за замовчуванням 50) |
 | Audit log людей | так — `GET /api/users/{id}/history` для наявної людини; запис при створенні / зміні / видаленні / операціях (видалення в журналі є, з UI після delete не відкрити) |
 | JWT у заголовку `Authorization: Bearer …` | так |
 | Налаштування з env через Settings | обов’язкові без дефолтів: `DATABASE_URL`, `ALEMBIC_DATABASE_URL`, `JWT_SECRET` (без них старт падає з `RuntimeError`); опційно: `JWT_TTL_MINUTES` (дефолт 720, має бути > 0), `LOGIN_RATE_LIMIT` |
@@ -266,7 +269,7 @@ Skill агента: `.agents/skills/add-shadcn-component/SKILL.md`. Правил
 |---|---|---|
 | Інтерфейс | Vitest | у `web`: `npm test` |
 | Інтерфейс lint | ESLint | у `web`: `npm run lint` |
-| API | pytest | `docker compose run --rm --no-deps -v "${PWD}/api:/app" --entrypoint pytest api tests -q` |
+| API | pytest | `docker compose run --rm --no-deps -v "${PWD}/api:/app" -v "${PWD}/scripts:/scripts:ro" --entrypoint pytest api tests -q` |
 | API lint | Ruff | `docker compose run --rm --no-deps -v "${PWD}/api:/app" --entrypoint ruff api check app tests` |
 
 ## Коротко
