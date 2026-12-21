@@ -51,6 +51,35 @@ ADMIN_PAGES = [
         ],
     },
     PARTS_PAGE,
+    {
+        "id": "orders",
+        "path": "/orders",
+        "title": "Завдання",
+        "routes": [
+            "order_steps.assign",
+            "order_steps.correct",
+            "order_steps.finish",
+            "order_steps.start",
+            "orders.create",
+            "orders.delete",
+            "orders.list",
+            "orders.load",
+            "orders.read",
+            "orders.update",
+            "parts.list",
+            "user_operations.read",
+        ],
+    },
+    {
+        "id": "accounting",
+        "path": "/accounting",
+        "title": "Облік",
+        "routes": [
+            "orders.list",
+            "orders.load",
+            "orders.read",
+        ],
+    },
 ]
 
 MANAGER_PAGES = [
@@ -64,6 +93,8 @@ MANAGER_PAGES = [
     ADMIN_PAGES[2],
     ADMIN_PAGES[3],
     PARTS_PAGE,
+    ADMIN_PAGES[5],
+    ADMIN_PAGES[6],
 ]
 
 TECHNOLOGIST_PAGE = {
@@ -79,5 +110,10 @@ EXECUTOR_PAGE = {
     "id": "executor",
     "path": "/executor",
     "title": "Виконавець",
-    "routes": ["user_operations.mine"],
+    "routes": [
+        "order_steps.finish_own",
+        "order_steps.mine",
+        "order_steps.start",
+        "user_operations.mine",
+    ],
 }

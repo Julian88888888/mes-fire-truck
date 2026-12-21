@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal
 
@@ -150,6 +150,100 @@ class PartRouteStepOut(BaseModel):
     operation_name: str
     norm_minutes: Decimal
     complexity: int | None
+
+
+class OrderCreateItem(BaseModel):
+    part_id: int
+    quantity: int = Field(gt=0)
+
+
+class OrderCreate(BaseModel):
+    items: list[OrderCreateItem] = Field(min_length=1)
+
+
+class OrderStepOut(BaseModel):
+    id: int
+    order_id: int
+    order_number: str
+    part_code: str
+    part_name: str
+    step_no: int
+    operation_id: int
+    operation_code: str
+    operation_name: str
+    norm_minutes: Decimal
+    qty_in: int | None
+    qty_good: int | None
+    qty_scrap: int | None
+    scrap_note: str
+    planned_minutes: Decimal | None
+    assignee_id: int | None
+    assignee_name: str | None
+    status: Literal["waiting", "queued", "assigned", "in_progress", "done", "skipped"]
+    assigned_at: datetime | None
+    started_at: datetime | None
+    finished_at: datetime | None
+
+
+class OrderOut(BaseModel):
+    id: int
+    number: str
+    part_id: int
+    part_code: str
+    part_name: str
+    quantity: int
+    planned_on: date
+    status: Literal["in_progress", "paused", "done", "cancelled"]
+    qty_current: int
+    qty_scrap: int
+    qty_finished: int | None
+    current_step_no: int | None
+    current_operation: str | None
+    current_assignee: str | None
+    created_at: datetime
+    steps: list[OrderStepOut] = []
+
+
+class OrderListOut(BaseModel):
+    items: list[OrderOut]
+    total: int
+    limit: int
+    offset: int
+
+
+class OrderStatusPatch(BaseModel):
+    status: Literal["in_progress", "paused", "cancelled"]
+
+
+class StepFinishIn(BaseModel):
+    qty_good: int = Field(ge=0)
+    qty_scrap: int = Field(ge=0)
+    scrap_note: str = Field(default="", max_length=500)
+
+
+class StepAssignIn(BaseModel):
+    user_id: int
+
+
+class StepCandidateOut(BaseModel):
+    id: int
+    surname: str
+    name: str
+    employee_code: str
+    absence: Literal["none", "vacation", "sick"]
+    open_minutes: Decimal
+    can_assign: bool
+
+
+class ExecutorLoadOut(BaseModel):
+    id: int
+    surname: str
+    name: str
+    employee_code: str
+    absence: Literal["none", "vacation", "sick"]
+    open_minutes: Decimal
+    capacity_minutes: int
+    open_steps: int
 
 
 class LoginOut(BaseModel):

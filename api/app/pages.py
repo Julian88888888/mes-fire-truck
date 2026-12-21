@@ -25,6 +25,29 @@ _ASSIGNMENT_ROUTES = frozenset(
         "user_operations.replace",
     }
 )
+_ORDER_ROUTES = frozenset(
+    {
+        "parts.list",
+        "orders.list",
+        "orders.create",
+        "orders.read",
+        "orders.update",
+        "orders.delete",
+        "orders.load",
+        "order_steps.assign",
+        "order_steps.finish",
+        "order_steps.start",
+        "order_steps.correct",
+        "user_operations.read",
+    }
+)
+_ACCOUNTING_ROUTES = frozenset(
+    {
+        "orders.list",
+        "orders.read",
+        "orders.load",
+    }
+)
 _PART_ROUTES = frozenset(
     {
         "operations.list",
@@ -63,11 +86,15 @@ PAGES: tuple[Page, ...] = (
     Page("admin", "operations", "/operations", "Операції", _OPERATION_ROUTES),
     Page("admin", "assignments", "/assignments", "Виконавці", _ASSIGNMENT_ROUTES),
     Page("admin", "parts", "/parts", "Деталі", _PART_ROUTES),
+    Page("admin", "orders", "/orders", "Завдання", _ORDER_ROUTES),
+    Page("admin", "accounting", "/accounting", "Облік", _ACCOUNTING_ROUTES),
     Page("manager", "manager", "/manager", "Менеджер", frozenset()),
     Page("manager", "people", "/people", "Люди", _PEOPLE_MANAGER),
     Page("manager", "operations", "/operations", "Операції", _OPERATION_ROUTES),
     Page("manager", "assignments", "/assignments", "Виконавці", _ASSIGNMENT_ROUTES),
     Page("manager", "parts", "/parts", "Деталі", _PART_ROUTES),
+    Page("manager", "orders", "/orders", "Завдання", _ORDER_ROUTES),
+    Page("manager", "accounting", "/accounting", "Облік", _ACCOUNTING_ROUTES),
     Page("technologist", "technologist", "/technologist", "Технолог", frozenset()),
     Page("technologist", "parts", "/parts", "Деталі", _PART_ROUTES),
     Page(
@@ -75,7 +102,14 @@ PAGES: tuple[Page, ...] = (
         "executor",
         "/executor",
         "Виконавець",
-        frozenset({"user_operations.mine"}),
+        frozenset(
+            {
+                "user_operations.mine",
+                "order_steps.mine",
+                "order_steps.start",
+                "order_steps.finish_own",
+            }
+        ),
     ),
 )
 

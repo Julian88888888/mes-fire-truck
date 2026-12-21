@@ -15,6 +15,8 @@ from app.auth import get_session, issue_token, require_route, require_user
 from app.codes import next_employee_code, normalize_employee_code
 from app.models import AuditEvent, Role, User
 from app.operations import router as operations_router
+from app.orders import lock_dispatch, redispatch
+from app.orders import router as orders_router
 from app.pages import pages_for
 from app.parts import router as parts_router
 from app.phones import normalize_phone
@@ -43,6 +45,7 @@ app = FastAPI(title="MES", lifespan=lifespan)
 app.state.limiter = limiter
 app.include_router(operations_router)
 app.include_router(parts_router)
+app.include_router(orders_router)
 
 
 @app.exception_handler(RateLimitExceeded)
@@ -366,6 +369,8 @@ async def update_user(
                 new_value=payload.absence,
             )
         user.absence = payload.absence
+        await session.flush()
+        await redispatch(session)
     else:
         if user_id == current.id:
             raise HTTPException(status_code=422, detail="Свою роль змінити не можна.")
@@ -387,6 +392,11 @@ async def update_user(
                 new_value=role.code,
             )
         user.role_id = role.id
+        await session.flush()
+        await redispatch(session)
+    if fields == {"status"}:
+        await session.flush()
+        await redispatch(session)
     await session.commit()
     updated = await session.scalar(
         select(User).options(selectinload(User.role)).where(User.id == user.id)
@@ -402,6 +412,7 @@ async def delete_user(
 ) -> None:
     if user_id == current.id:
         raise HTTPException(status_code=422, detail="Себе видалити не можна.")
+    await lock_dispatch(session)
     user = await session.get(User, user_id)
     if user is None:
         raise HTTPException(status_code=404, detail="Такої людини немає.")
@@ -414,4 +425,6 @@ async def delete_user(
         old_value=f"{user.surname} {user.name}".strip(),
     )
     await session.delete(user)
+    await session.flush()
+    await redispatch(session)
     await session.commit()

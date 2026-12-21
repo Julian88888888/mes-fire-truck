@@ -49,12 +49,38 @@ const partsRoutes = [
 
 const partsPage = { id: "parts", path: "/parts", title: "Деталі", routes: partsRoutes }
 
+const ordersRoutes = [
+  "order_steps.assign",
+  "order_steps.correct",
+  "order_steps.finish",
+  "order_steps.start",
+  "orders.create",
+  "orders.delete",
+  "orders.list",
+  "orders.load",
+  "orders.read",
+  "orders.update",
+  "parts.list",
+  "user_operations.read",
+]
+
+const ordersPage = { id: "orders", path: "/orders", title: "Завдання", routes: ordersRoutes }
+
+const accountingPage = {
+  id: "accounting",
+  path: "/accounting",
+  title: "Облік",
+  routes: ["orders.list", "orders.load", "orders.read"],
+}
+
 const adminPages = [
   { id: "admin", path: "/admin", title: "Керування", routes: [] },
   peoplePage,
   { id: "operations", path: "/operations", title: "Операції", routes: operationRoutes },
   { id: "assignments", path: "/assignments", title: "Виконавці", routes: assignmentRoutes },
   partsPage,
+  ordersPage,
+  accountingPage,
 ]
 
 const managerPeople = {
@@ -70,6 +96,8 @@ const managerPages = [
   { id: "operations", path: "/operations", title: "Операції", routes: operationRoutes },
   { id: "assignments", path: "/assignments", title: "Виконавці", routes: assignmentRoutes },
   partsPage,
+  ordersPage,
+  accountingPage,
 ]
 
 const sampleOperation = {
@@ -960,7 +988,7 @@ test("manager home links to people and keeps later modules closed", async () => 
 
   expect(await screen.findByRole("heading", { name: "Менеджер" })).toBeInTheDocument()
   expect(screen.getByText("Звіти")).toBeInTheDocument()
-  expect(screen.getByText("Контроль виконання")).toBeInTheDocument()
+  expect(screen.getAllByRole("link", { name: "Завдання" }).length).toBeGreaterThan(0)
   expect(screen.getAllByText("Ще не підключено.").length).toBeGreaterThan(0)
 
   await user.click(screen.getAllByRole("link", { name: "Люди" })[0])
@@ -1016,15 +1044,28 @@ test("executor sees assigned operations and no catalog buttons", async () => {
         JSON.stringify({
           token: "token",
           user: { ...admin, role_name: "Виконавець", qualification_level: 3 },
-          pages: [{ id: "executor", path: "/executor", title: "Виконавець", routes: ["user_operations.mine"] }],
+          pages: [
+            {
+              id: "executor",
+              path: "/executor",
+              title: "Виконавець",
+              routes: [
+                "user_operations.mine",
+                "order_steps.mine",
+                "order_steps.start",
+                "order_steps.finish_own",
+              ],
+            },
+          ],
         }),
       )
     }
     if (url.endsWith("/api/me/operations")) {
       return new Response(
-        JSON.stringify([{ operation_id: 2, code: "002", name: "Балансування" }]),
+        JSON.stringify([{ operation_id: 2, code: "002", name: "Балансування", is_active: true }]),
       )
     }
+    if (url.endsWith("/api/me/tasks")) return new Response("[]")
     return new Response("[]")
   })
 
@@ -1036,6 +1077,7 @@ test("executor sees assigned operations and no catalog buttons", async () => {
   expect(screen.getByText("Рівень кваліфікації: 3")).toBeInTheDocument()
   expect(screen.queryByRole("columnheader", { name: "Рівень" })).not.toBeInTheDocument()
   expect(screen.getByText("Мої завдання")).toBeInTheDocument()
+  expect(await screen.findByText("Завдань немає.")).toBeInTheDocument()
   expect(screen.getByText("Сканування")).toBeInTheDocument()
   expect(screen.queryByRole("button", { name: "Додати" })).not.toBeInTheDocument()
   expect(screen.queryByRole("button", { name: "Редагувати" })).not.toBeInTheDocument()
@@ -2262,4 +2304,754 @@ test("a role without a page sees that none exists", async () => {
   expect(await screen.findByRole("heading", { name: "Нова Роль" })).toBeInTheDocument()
   expect(screen.getByText("Для цієї ролі сторінки ще немає.")).toBeInTheDocument()
   expect(screen.queryByRole("button", { name: "Зареєструвати" })).not.toBeInTheDocument()
+})
+
+test("admin opens orders, sees load and can launch a batch", async () => {
+  const user = userEvent.setup()
+  let stepStatus = "assigned"
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const url = String(input)
+    if (url.endsWith("/api/auth/login")) {
+      return new Response(JSON.stringify({ token: "token", user: admin, pages: adminPages }))
+    }
+    if (url.includes("/api/orders/load")) {
+      return new Response(
+        JSON.stringify([
+          {
+            id: 8,
+            surname: "Бахмач",
+            name: "",
+            employee_code: "000023",
+            absence: "none",
+            open_minutes: "120",
+            capacity_minutes: 960,
+            open_steps: 1,
+          },
+        ]),
+      )
+    }
+    if (url.endsWith("/api/orders/1")) {
+      return new Response(
+        JSON.stringify({
+          id: 1,
+          number: "Н-0001",
+          part_id: 4,
+          part_code: "164-00-00-04",
+          part_name: "Болт",
+          quantity: 40,
+          planned_on: "2026-12-21",
+          status: "in_progress",
+          qty_current: 40,
+          qty_scrap: 0,
+          qty_finished: null,
+          current_step_no: 1,
+          current_operation: "002 Балансування",
+          current_assignee: "Бахмач",
+          created_at: "2026-12-21T10:00:00+00:00",
+          steps: [
+            {
+              id: 11,
+              order_id: 1,
+              order_number: "Н-0001",
+              part_code: "164-00-00-04",
+              part_name: "Болт",
+              step_no: 1,
+              operation_id: 2,
+              operation_code: "002",
+              operation_name: "Балансування",
+              norm_minutes: "10",
+              qty_in: 40,
+              qty_good: null,
+              qty_scrap: null,
+              scrap_note: "",
+              planned_minutes: "400",
+              assignee_id: 8,
+              assignee_name: "Бахмач",
+              status: stepStatus,
+              assigned_at: "2026-12-21T10:00:00+00:00",
+              started_at: stepStatus === "in_progress" ? "2026-12-21T10:05:00+00:00" : null,
+              finished_at: null,
+            },
+          ],
+        }),
+      )
+    }
+    if (url.endsWith("/api/order-steps/11/start") && init?.method === "POST") {
+      stepStatus = "in_progress"
+      return new Response(
+        JSON.stringify({
+          id: 11,
+          order_id: 1,
+          order_number: "Н-0001",
+          part_code: "164-00-00-04",
+          part_name: "Болт",
+          step_no: 1,
+          operation_id: 2,
+          operation_code: "002",
+          operation_name: "Балансування",
+          norm_minutes: "10",
+          qty_in: 40,
+          qty_good: null,
+          qty_scrap: null,
+          scrap_note: "",
+          planned_minutes: "400",
+          assignee_id: 8,
+          assignee_name: "Бахмач",
+          status: "in_progress",
+          assigned_at: "2026-12-21T10:00:00+00:00",
+          started_at: "2026-12-21T10:05:00+00:00",
+          finished_at: null,
+        }),
+      )
+    }
+    if (url.includes("/api/orders")) {
+      return new Response(
+        JSON.stringify({
+          items: [
+            {
+              id: 1,
+              number: "Н-0001",
+              part_id: 4,
+              part_code: "164-00-00-04",
+              part_name: "Болт",
+              quantity: 40,
+              planned_on: "2026-12-21",
+              status: "in_progress",
+              qty_current: 40,
+              qty_scrap: 0,
+              qty_finished: null,
+              current_step_no: 1,
+              current_operation: "002 Балансування",
+              current_assignee: "Бахмач",
+              created_at: "2026-12-21T10:00:00+00:00",
+              steps: [
+                {
+                  id: 11,
+                  order_id: 1,
+                  order_number: "Н-0001",
+                  part_code: "164-00-00-04",
+                  part_name: "Болт",
+                  step_no: 1,
+                  operation_id: 2,
+                  operation_code: "002",
+                  operation_name: "Балансування",
+                  norm_minutes: "10",
+                  qty_in: 40,
+                  qty_good: null,
+                  qty_scrap: null,
+                  scrap_note: "",
+                  planned_minutes: "400",
+                  assignee_id: 8,
+                  assignee_name: "Бахмач",
+                  status: "assigned",
+                  assigned_at: "2026-12-21T10:00:00+00:00",
+                  started_at: null,
+                  finished_at: null,
+                },
+                {
+                  id: 12,
+                  order_id: 1,
+                  order_number: "Н-0001",
+                  part_code: "164-00-00-04",
+                  part_name: "Болт",
+                  step_no: 2,
+                  operation_id: 13,
+                  operation_code: "013",
+                  operation_name: "Вирубування",
+                  norm_minutes: "5",
+                  qty_in: 40,
+                  qty_good: null,
+                  qty_scrap: null,
+                  scrap_note: "",
+                  planned_minutes: "200",
+                  assignee_id: 9,
+                  assignee_name: "Коваль",
+                  status: "waiting",
+                  assigned_at: null,
+                  started_at: null,
+                  finished_at: null,
+                },
+              ],
+            },
+          ],
+          total: 1,
+          limit: 50,
+          offset: 0,
+        }),
+      )
+    }
+    if (url.includes("/api/parts")) {
+      return new Response(JSON.stringify({ items: [], total: 0, limit: 50, offset: 0 }))
+    }
+    if (url.endsWith("/api/users/8/operations")) {
+      return new Response(
+        JSON.stringify([
+          { operation_id: 2, code: "002", name: "Балансування", is_active: true },
+          { operation_id: 15, code: "015", name: "Відрізна", is_active: true },
+          ...Array.from({ length: 18 }, (_, index) => ({
+            operation_id: 100 + index,
+            code: String(200 + index).padStart(3, "0"),
+            name: `Операція ${index + 1}`,
+            is_active: true,
+          })),
+        ]),
+      )
+    }
+    return new Response("[]")
+  })
+
+  render(<App />)
+  await enterAsAdmin(user)
+  await user.click(screen.getAllByRole("link", { name: "Завдання" })[0])
+
+  expect(await screen.findByRole("heading", { name: "Завдання" })).toBeInTheDocument()
+  expect(await screen.findByText("Н-0001")).toBeInTheDocument()
+  expect(screen.getByText("164-00-00-04 · Болт")).toBeInTheDocument()
+  const chain = screen.getByRole("list", { name: "Ланцюжок" })
+  expect(chain).toHaveAttribute("data-orientation", "horizontal")
+  expect(within(chain).getByText("002 Балансування")).toBeInTheDocument()
+  expect(within(chain).getByText("013 Вирубування")).toBeInTheDocument()
+  expect(within(chain).getByText(/Призначено/)).toBeInTheDocument()
+  expect(within(chain).getByRole("button", { name: "Бахмач" })).toBeInTheDocument()
+  expect(within(chain).getByText(/Очікує/)).toBeInTheDocument()
+  expect(within(chain).getByRole("button", { name: "Коваль" })).toBeInTheDocument()
+  expect(within(chain).getByText("002 Балансування").closest("[data-tone]")).toHaveAttribute("data-tone", "ready")
+  expect(within(chain).getByText("013 Вирубування").closest("[data-tone]")).toHaveAttribute("data-tone", "next")
+  expect(screen.getByText("Колір: у роботі, далі, зроблено.")).toBeInTheDocument()
+  expect(screen.getByRole("button", { name: "Видалити Н-0001" })).toBeInTheDocument()
+  expect(screen.getByRole("button", { name: "Запустити партію" })).toBeInTheDocument()
+
+  await user.click(within(chain).getByRole("button", { name: "Бахмач" }))
+  const operationsDialog = await screen.findByRole("dialog")
+  expect(within(operationsDialog).getByRole("heading", { name: "Бахмач" })).toBeInTheDocument()
+  expect(within(operationsDialog).getByText("002")).toBeInTheDocument()
+  expect(within(operationsDialog).getByText("Балансування")).toBeInTheDocument()
+  expect(within(operationsDialog).getByText("015")).toBeInTheDocument()
+  expect(within(operationsDialog).getByText("Відрізна")).toBeInTheDocument()
+  expect(within(operationsDialog).getByText("Операція 18")).toBeInTheDocument()
+  expect(within(operationsDialog).getByRole("table").closest(".overflow-y-auto")).toHaveClass(
+    "max-h-72",
+    "overflow-y-auto",
+  )
+  await user.keyboard("{Escape}")
+
+  await user.click(screen.getByText("Н-0001"))
+  expect(await screen.findByRole("button", { name: "Взяв у роботу" })).toBeInTheDocument()
+  expect(screen.queryByRole("button", { name: "Зробив" })).not.toBeInTheDocument()
+  expect(screen.queryByRole("button", { name: "Закрити крок" })).not.toBeInTheDocument()
+  await user.click(screen.getByRole("button", { name: "Взяв у роботу" }))
+  expect(await screen.findByRole("button", { name: "Зробив" })).toBeInTheDocument()
+  expect(screen.queryByRole("button", { name: "Взяв у роботу" })).not.toBeInTheDocument()
+  await user.keyboard("{Escape}")
+
+  await user.click(screen.getByRole("tab", { name: "Завантаженість" }))
+  expect(await screen.findByText("Бахмач")).toBeInTheDocument()
+  expect(screen.getByText("120 / 960")).toBeInTheDocument()
+
+  await user.click(screen.getByRole("button", { name: "Запустити партію" }))
+  expect(await screen.findByRole("heading", { name: "Запустити партію" })).toBeInTheDocument()
+  expect(screen.getByText("Дата завдання — сьогодні. Можна додати кілька рядків або вставити список.")).toBeInTheDocument()
+})
+
+test("admin deletes an order from the list", async () => {
+  const user = userEvent.setup()
+  let items = [
+    {
+      id: 1,
+      number: "Н-0001",
+      part_id: 4,
+      part_code: "164-00-00-04",
+      part_name: "Болт",
+      quantity: 40,
+      planned_on: "2026-12-21",
+      status: "in_progress",
+      qty_current: 40,
+      qty_scrap: 0,
+      qty_finished: null,
+      current_step_no: 1,
+      current_operation: "002 Балансування",
+      current_assignee: "Бахмач",
+      created_at: "2026-12-21T10:00:00+00:00",
+      steps: [
+        {
+          id: 11,
+          order_id: 1,
+          order_number: "Н-0001",
+          part_code: "164-00-00-04",
+          part_name: "Болт",
+          step_no: 1,
+          operation_id: 2,
+          operation_code: "002",
+          operation_name: "Балансування",
+          norm_minutes: "10",
+          qty_in: 40,
+          qty_good: null,
+          qty_scrap: null,
+          scrap_note: "",
+          planned_minutes: "400",
+          assignee_id: 8,
+          assignee_name: "Бахмач",
+          status: "assigned",
+          assigned_at: "2026-12-21T10:00:00+00:00",
+          started_at: null,
+          finished_at: null,
+        },
+      ],
+    },
+  ]
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const url = String(input)
+    if (url.endsWith("/api/auth/login")) {
+      return new Response(JSON.stringify({ token: "token", user: admin, pages: adminPages }))
+    }
+    if (url.includes("/api/orders/load")) return new Response("[]")
+    if (url.endsWith("/api/orders/1") && init?.method === "DELETE") {
+      items = []
+      return new Response(null, { status: 204 })
+    }
+    if (url.includes("/api/orders")) {
+      return new Response(JSON.stringify({ items, total: items.length, limit: 50, offset: 0 }))
+    }
+    if (url.includes("/api/parts")) {
+      return new Response(JSON.stringify({ items: [], total: 0, limit: 50, offset: 0 }))
+    }
+    return new Response("[]")
+  })
+
+  render(<App />)
+  await enterAsAdmin(user)
+  await user.click(screen.getAllByRole("link", { name: "Завдання" })[0])
+  expect(await screen.findByText("Н-0001")).toBeInTheDocument()
+  await user.click(screen.getByRole("button", { name: "Видалити Н-0001" }))
+  expect(await screen.findByRole("heading", { name: "Видалити Н-0001?" })).toBeInTheDocument()
+  await user.click(screen.getByRole("button", { name: "Видалити" }))
+  expect(await screen.findByText("Завдань немає.")).toBeInTheDocument()
+})
+
+test("admin orders list returns to the previous page after deleting the last row", async () => {
+  const user = userEvent.setup()
+  let items = Array.from({ length: 51 }, (_, index) => ({
+    id: index + 1,
+    number: `Н-${String(index + 1).padStart(4, "0")}`,
+    part_id: 4,
+    part_code: "164-00-00-04",
+    part_name: "Болт",
+    quantity: 2,
+    planned_on: "2026-12-21",
+    status: "in_progress",
+    qty_current: 2,
+    qty_scrap: 0,
+    qty_finished: null,
+    current_step_no: 1,
+    current_operation: "002 Балансування",
+    current_assignee: "Бахмач",
+    created_at: "2026-12-21T10:00:00+00:00",
+    steps: [],
+  }))
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const url = String(input)
+    if (url.endsWith("/api/auth/login")) {
+      return new Response(JSON.stringify({ token: "token", user: admin, pages: adminPages }))
+    }
+    if (url.includes("/api/orders/load")) return new Response("[]")
+    const deleted = url.match(/\/api\/orders\/(\d+)$/)
+    if (deleted && init?.method === "DELETE") {
+      const id = Number(deleted[1])
+      items = items.filter((order) => order.id !== id)
+      return new Response(null, { status: 204 })
+    }
+    if (url.includes("/api/orders")) {
+      const parsed = new URL(url, "http://localhost")
+      const offset = Number(parsed.searchParams.get("offset") ?? "0")
+      const limit = Number(parsed.searchParams.get("limit") ?? "50")
+      return new Response(
+        JSON.stringify({
+          items: items.slice(offset, offset + limit),
+          total: items.length,
+          limit,
+          offset,
+        }),
+      )
+    }
+    if (url.includes("/api/parts")) {
+      return new Response(JSON.stringify({ items: [], total: 0, limit: 50, offset: 0 }))
+    }
+    return new Response("[]")
+  })
+
+  render(<App />)
+  await enterAsAdmin(user)
+  await user.click(screen.getAllByRole("link", { name: "Завдання" })[0])
+  expect(await screen.findByText("Н-0001")).toBeInTheDocument()
+  await user.click(screen.getByRole("link", { name: "На наступну сторінку" }))
+  expect(await screen.findByText("Н-0051")).toBeInTheDocument()
+  expect(screen.getByText("Сторінка 2 з 2")).toBeInTheDocument()
+  await user.click(screen.getByRole("button", { name: "Видалити Н-0051" }))
+  expect(await screen.findByRole("heading", { name: "Видалити Н-0051?" })).toBeInTheDocument()
+  await user.click(screen.getByRole("button", { name: "Видалити" }))
+  expect(await screen.findByText("Н-0001")).toBeInTheDocument()
+  expect(screen.queryByText("Н-0051")).not.toBeInTheDocument()
+  expect(screen.queryByText("Сторінка 2 з 2")).not.toBeInTheDocument()
+})
+
+test("admin corrects quantities only while the order is open", async () => {
+  const user = userEvent.setup()
+  const doneStep = {
+    id: 11,
+    order_id: 1,
+    order_number: "Н-0001",
+    part_code: "164-00-00-04",
+    part_name: "Болт",
+    step_no: 1,
+    operation_id: 2,
+    operation_code: "002",
+    operation_name: "Балансування",
+    norm_minutes: "10",
+    qty_in: 40,
+    qty_good: 38,
+    qty_scrap: 2,
+    scrap_note: "",
+    planned_minutes: "400",
+    assignee_id: 8,
+    assignee_name: "Бахмач",
+    status: "done",
+    assigned_at: "2026-12-21T10:00:00+00:00",
+    started_at: "2026-12-21T10:05:00+00:00",
+    finished_at: "2026-12-21T10:20:00+00:00",
+  }
+  const openOrder = {
+    id: 1,
+    number: "Н-0001",
+    part_id: 4,
+    part_code: "164-00-00-04",
+    part_name: "Болт",
+    quantity: 40,
+    planned_on: "2026-12-21",
+    status: "in_progress",
+    qty_current: 38,
+    qty_scrap: 2,
+    qty_finished: null,
+    current_step_no: 2,
+    current_operation: "013 Вирубування",
+    current_assignee: "Коваль",
+    created_at: "2026-12-21T10:00:00+00:00",
+    steps: [doneStep],
+  }
+  const cancelledOrder = { ...openOrder, id: 2, number: "Н-0002", status: "cancelled", current_step_no: null }
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    const url = String(input)
+    if (url.endsWith("/api/auth/login")) {
+      return new Response(JSON.stringify({ token: "token", user: admin, pages: adminPages }))
+    }
+    if (url.includes("/api/orders/load")) return new Response("[]")
+    if (url.endsWith("/api/orders/1")) return new Response(JSON.stringify(openOrder))
+    if (url.endsWith("/api/orders/2")) return new Response(JSON.stringify(cancelledOrder))
+    if (url.includes("/api/orders")) {
+      return new Response(
+        JSON.stringify({
+          items: [openOrder, cancelledOrder],
+          total: 2,
+          limit: 50,
+          offset: 0,
+        }),
+      )
+    }
+    return new Response("[]")
+  })
+
+  render(<App />)
+  await enterAsAdmin(user)
+  await user.click(screen.getAllByRole("link", { name: "Завдання" })[0])
+  expect(await screen.findByText("Н-0001")).toBeInTheDocument()
+  await user.click(screen.getByText("Н-0001"))
+  expect(await screen.findByRole("button", { name: "Виправити кількості" })).toBeInTheDocument()
+  await user.keyboard("{Escape}")
+  await user.click(screen.getByText("Н-0002"))
+  expect(await screen.findByRole("heading", { name: "Н-0002" })).toBeInTheDocument()
+  expect(screen.getAllByText("Скасовано").length).toBeGreaterThan(0)
+  expect(screen.queryByRole("button", { name: "Виправити кількості" })).not.toBeInTheDocument()
+})
+
+test("admin pastes a shop list into a batch launch", async () => {
+  const user = userEvent.setup()
+  const catalog = [
+    {
+      id: 11,
+      code: "В-00-08",
+      name: "Прокладка",
+      description: "",
+      is_active: true,
+      route_step_count: 2,
+      max_complexity: null,
+      created_at: "2026-12-21T10:00:00+00:00",
+      updated_at: "2026-12-21T10:00:00+00:00",
+    },
+    {
+      id: 12,
+      code: "442R-15-17-03",
+      name: "Труба",
+      description: "",
+      is_active: true,
+      route_step_count: 3,
+      max_complexity: null,
+      created_at: "2026-12-21T10:00:00+00:00",
+      updated_at: "2026-12-21T10:00:00+00:00",
+    },
+  ]
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    const url = String(input)
+    if (url.endsWith("/api/auth/login")) {
+      return new Response(JSON.stringify({ token: "token", user: admin, pages: adminPages }))
+    }
+    if (url.includes("/api/orders/load")) return new Response("[]")
+    if (url.includes("/api/orders")) {
+      return new Response(JSON.stringify({ items: [], total: 0, limit: 50, offset: 0 }))
+    }
+    if (url.includes("/api/parts")) {
+      const query = new URL(url, "http://local").searchParams.get("q") ?? ""
+      const items = catalog.filter((part) => part.code.includes(query) || part.name.includes(query))
+      return new Response(JSON.stringify({ items, total: items.length, limit: 50, offset: 0 }))
+    }
+    return new Response("[]")
+  })
+
+  render(<App />)
+  await enterAsAdmin(user)
+  await user.click(screen.getAllByRole("link", { name: "Завдання" })[0])
+  await user.click(await screen.findByRole("button", { name: "Запустити партію" }))
+  await user.click(screen.getByLabelText("Список деталей"))
+  await user.paste("В-00-08_Прокладка {X}\t24\n442R-15-17-03_Труба\t6")
+  await user.click(screen.getByRole("button", { name: "Додати зі списку" }))
+
+  expect(await screen.findByText("Додано 2.")).toBeInTheDocument()
+  expect(screen.getByLabelText("Деталь рядка 1")).toHaveTextContent("В-00-08 · Прокладка")
+  expect(screen.getByLabelText("Деталь рядка 2")).toHaveTextContent("442R-15-17-03 · Труба")
+  expect(screen.getAllByLabelText("Кількість")[0]).toHaveValue("24")
+  expect(screen.getAllByLabelText("Кількість")[1]).toHaveValue("6")
+})
+
+test("executor takes a step, then closes it after the work", async () => {
+  const user = userEvent.setup()
+  let tasks: Array<{
+    id: number
+    order_id: number
+    order_number: string
+    part_code: string
+    part_name: string
+    step_no: number
+    operation_id: number
+    operation_code: string
+    operation_name: string
+    norm_minutes: string
+    qty_in: number
+    qty_good: number | null
+    qty_scrap: number | null
+    scrap_note: string
+    planned_minutes: string
+    assignee_id: number
+    assignee_name: string
+    status: string
+    assigned_at: string
+    started_at: string | null
+    finished_at: string | null
+  }> = [
+    {
+      id: 11,
+      order_id: 1,
+      order_number: "Н-0001",
+      part_code: "164-00-00-04",
+      part_name: "Болт",
+      step_no: 1,
+      operation_id: 2,
+      operation_code: "002",
+      operation_name: "Балансування",
+      norm_minutes: "10",
+      qty_in: 4,
+      qty_good: null,
+      qty_scrap: null,
+      scrap_note: "",
+      planned_minutes: "40",
+      assignee_id: 8,
+      assignee_name: "Бахмач",
+      status: "assigned",
+      assigned_at: "2026-12-21T10:00:00+00:00",
+      started_at: null,
+      finished_at: null,
+    },
+  ]
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const url = String(input)
+    if (url.endsWith("/api/auth/login")) {
+      return new Response(
+        JSON.stringify({
+          token: "token",
+          user: { ...admin, role_name: "Виконавець", qualification_level: 3 },
+          pages: [
+            {
+              id: "executor",
+              path: "/executor",
+              title: "Виконавець",
+              routes: [
+                "user_operations.mine",
+                "order_steps.mine",
+                "order_steps.start",
+                "order_steps.finish_own",
+              ],
+            },
+          ],
+        }),
+      )
+    }
+    if (url.endsWith("/api/me/operations")) {
+      return new Response(
+        JSON.stringify([{ operation_id: 2, code: "002", name: "Балансування", is_active: true }]),
+      )
+    }
+    if (url.endsWith("/api/me/tasks")) return new Response(JSON.stringify(tasks))
+    if (url.endsWith("/api/order-steps/11/start") && init?.method === "POST") {
+      tasks = [{ ...tasks[0], status: "in_progress", started_at: "2026-12-21T10:05:00+00:00" }]
+      return new Response(JSON.stringify(tasks[0]))
+    }
+    if (url.endsWith("/api/order-steps/11/finish") && init?.method === "POST") {
+      const body = JSON.parse(String(init.body))
+      expect(body.qty_good).toBe(4)
+      expect(body.qty_scrap).toBe(0)
+      tasks = []
+      return new Response(JSON.stringify({ id: 1, status: "done", steps: [] }))
+    }
+    return new Response("[]")
+  })
+
+  render(<App />)
+  await enterAsAdmin(user)
+
+  expect(await screen.findByText("Н-0001 · 164-00-00-04 Болт")).toBeInTheDocument()
+  expect(screen.getByRole("button", { name: "Взяв у роботу" })).toBeInTheDocument()
+  expect(screen.queryByRole("button", { name: "Зробив" })).not.toBeInTheDocument()
+  await user.click(screen.getByRole("button", { name: "Взяв у роботу" }))
+  expect(await screen.findByText("У роботі")).toBeInTheDocument()
+  expect(screen.queryByRole("button", { name: "Взяв у роботу" })).not.toBeInTheDocument()
+  await user.click(screen.getByRole("button", { name: "Зробив" }))
+  expect(await screen.findByRole("heading", { name: "Зробив" })).toBeInTheDocument()
+  await user.click(screen.getByRole("button", { name: "Зберегти" }))
+  expect(await screen.findByText("Завдань немає.")).toBeInTheDocument()
+})
+
+test("admin opens accounting with filters and page controls", async () => {
+  const user = userEvent.setup()
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    const url = String(input)
+    if (url.endsWith("/api/auth/login")) {
+      return new Response(JSON.stringify({ token: "token", user: admin, pages: adminPages }))
+    }
+    if (url.includes("/api/orders/load")) {
+      return new Response(
+        JSON.stringify([
+          {
+            id: 8,
+            surname: "Бахмач",
+            name: "",
+            employee_code: "000023",
+            absence: "none",
+            open_minutes: "0",
+            capacity_minutes: 960,
+            open_steps: 0,
+          },
+        ]),
+      )
+    }
+    if (url.includes("/api/orders")) {
+      const parsed = new URL(url, "http://local")
+      const status = parsed.searchParams.get("status")
+      const assignee = parsed.searchParams.get("assignee_id")
+      const items =
+        status === "done" || assignee === "8"
+          ? []
+          : [
+              {
+                id: 1,
+                number: "Н-0001",
+                part_id: 4,
+                part_code: "164-00-00-04",
+                part_name: "Болт",
+                quantity: 40,
+                planned_on: "2026-12-21",
+                status: "done",
+                qty_current: 38,
+                qty_scrap: 2,
+                qty_finished: 38,
+                current_step_no: null,
+                current_operation: null,
+                current_assignee: null,
+                created_at: "2026-12-21T08:00:00+00:00",
+                steps: [
+                  {
+                    id: 11,
+                    order_id: 1,
+                    order_number: "Н-0001",
+                    part_code: "164-00-00-04",
+                    part_name: "Болт",
+                    step_no: 1,
+                    operation_id: 2,
+                    operation_code: "002",
+                    operation_name: "Балансування",
+                    norm_minutes: "10",
+                    qty_in: 40,
+                    qty_good: 38,
+                    qty_scrap: 2,
+                    scrap_note: "",
+                    planned_minutes: "400",
+                    assignee_id: 8,
+                    assignee_name: "Бахмач",
+                    status: "done",
+                    assigned_at: "2026-12-21T08:00:00+00:00",
+                    started_at: "2026-12-21T08:10:00+00:00",
+                    finished_at: "2026-12-21T09:10:00+00:00",
+                  },
+                ],
+              },
+              {
+                id: 2,
+                number: "Н-0002",
+                part_id: 4,
+                part_code: "164-00-00-04",
+                part_name: "Болт",
+                quantity: 12,
+                planned_on: "2026-12-21",
+                status: "in_progress",
+                qty_current: 12,
+                qty_scrap: 0,
+                qty_finished: null,
+                current_step_no: 1,
+                current_operation: "002 Балансування",
+                current_assignee: "Бахмач",
+                created_at: "2026-12-21T09:00:00+00:00",
+                steps: [],
+              },
+            ]
+      return new Response(JSON.stringify({ items, total: items.length ? 51 : 0, limit: 50, offset: 0 }))
+    }
+    return new Response("[]")
+  })
+
+  render(<App />)
+  await enterAsAdmin(user)
+  await user.click(screen.getAllByRole("link", { name: "Облік" })[0])
+
+  expect(await screen.findByRole("heading", { name: "Облік" })).toBeInTheDocument()
+  expect(await screen.findByText("Н-0001")).toBeInTheDocument()
+  expect(screen.getByText("Н-0002")).toBeInTheDocument()
+  expect(screen.getAllByText("164-00-00-04 · Болт")).toHaveLength(2)
+  expect(screen.getByText("38 / 2")).toBeInTheDocument()
+  expect(screen.getByText("12 / 0")).toBeInTheDocument()
+  expect(screen.queryByText("null / 0")).not.toBeInTheDocument()
+  expect(screen.getByText("Взяв: 21.12.2026, 10:10:00")).toBeInTheDocument()
+  expect(screen.getByText("Передав: 21.12.2026, 11:10:00")).toBeInTheDocument()
+  expect(screen.getByText("Робота: 60 хв")).toBeInTheDocument()
+  expect(screen.getByText("У нормі")).toBeInTheDocument()
+  expect(screen.getByRole("link", { name: "На наступну сторінку" })).toBeInTheDocument()
+
+  await user.click(screen.getByRole("combobox", { name: "Фільтр стану" }))
+  await user.click(await screen.findByRole("option", { name: "Закриті" }))
+  expect(await screen.findByText("Записів немає.")).toBeInTheDocument()
 })

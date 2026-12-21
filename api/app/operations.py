@@ -9,6 +9,7 @@ from sqlalchemy.orm import selectinload
 from app.audit import audit_json, record_audit
 from app.auth import get_session, require_route
 from app.models import Operation, PartRouteStep, Role, User, UserOperation
+from app.orders import redispatch
 from app.schemas import (
     AssignmentIn,
     AssignmentOut,
@@ -358,6 +359,8 @@ async def replace_user_operations(
             old_value=audit_json(old_codes),
             new_value=audit_json(new_codes),
         )
+    await session.flush()
+    await redispatch(session)
     await session.commit()
     return await _assignments(session, user_id)
 

@@ -24,9 +24,9 @@
 | TypeScript | 5.9 | так |
 | Vite | 8 | так — `dev`, `build`, `preview` |
 | React Router | 7 (`react-router-dom`) | так — `BrowserRouter`, `Link`, `useLocation` |
-| TanStack Query | 5 | так — `QueryClientProvider`, сторінка «Виконавці» |
+| TanStack Query | 5 | так — `QueryClientProvider`, сторінки «Виконавці», «Завдання», «Облік», завдання виконавця |
 | TanStack Table | 8 | так — `DataTable` |
-| React Hook Form + Zod + `@hookform/resolvers` | RHF 7, Zod 4 | так — форма призначень операцій |
+| React Hook Form + Zod + `@hookform/resolvers` | RHF 7, Zod 4 | так — форми призначень, запуску завдання і закриття кроку |
 | openapi-typescript | 7 | так — `web/src/api/schema.d.ts` з `web/openapi.json` |
 | Tailwind CSS | 4 (`@tailwindcss/vite`) | так — стилі в `src/index.css` |
 | shadcn/ui | CLI `shadcn` 4, стиль `radix-nova` | так — примітиви в `web/src/components/ui/` |
@@ -239,7 +239,7 @@ Skill агента: `.agents/skills/add-shadcn-component/SKILL.md`. Правил
 | FastAPI | 0.166 | так — люди, вхід, операції, виконавці, історія змін |
 | SQLAlchemy (asyncio) | 2.1 | так — моделі й сесія |
 | asyncpg | ≥0.30 | так — `DATABASE_URL` |
-| Alembic | 1.20 | так — міграції при старті (`parts` / `part_route_steps`; складність кроку з 0015) |
+| Alembic | 1.20 | так — міграції при старті (`parts` / `part_route_steps`; складність кроку з 0015; наряди `orders` / `order_steps` з 0016) |
 | psycopg | ≥3.2 | так — `ALEMBIC_DATABASE_URL` |
 | Pydantic | з FastAPI | так — `app/schemas.py` |
 | pydantic-settings | ≥2.6 | **так, використовується** — `app/settings.py` (`Settings`, `get_settings` на старті app) |
@@ -253,10 +253,12 @@ Skill агента: `.agents/skills/add-shadcn-component/SKILL.md`. Правил
 | Що є | Використовується |
 |---|---|
 | PostgreSQL 18 | так |
-| Таблиці через Alembic (`api/alembic/`) | так — зокрема `roles`, `users`, `operations`, `user_operations`, `parts`, `part_route_steps` (з `complexity` на кроці), `audit_events` |
+| Таблиці через Alembic (`api/alembic/`) | так — зокрема `roles`, `users`, `operations`, `user_operations`, `parts`, `part_route_steps` (з `complexity` на кроці), `orders`, `order_steps`, `audit_events` |
 | Імпорт деталей з Excel | так — `scripts/import_parts_xlsx.py` (xlsx → JSON / БД; за замовчуванням лише нові коди; `--replace` / `--reactivate`; файл Excel у git не класти) |
 | Пагінація списку деталей | так — `GET /api/parts` → `{items,total,limit,offset}` (за замовчуванням 50) |
 | Пагінація списку виконавців | так — `GET /api/executors` → `{items,total,limit,offset}` (за замовчуванням 50); на сторінці «Виконавці» по 20; у рядку є `operations`; у панелі можна відмітити кілька операцій і додати їх разом або вставити список назв (довгі назви з комами зіставляються цілком); уже призначену вимкнену операцію видно під рядком із позначкою «вимкнена», її можна лишити або прибрати; список шукають і фільтрують за станом, рівнем кваліфікації, операцією та наявністю операцій |
+| Завдання | так — `GET/POST/DELETE /api/orders`, кроки, розподіл, брак, ручна передача; список і картка лише читають, перерахунок виконавців у мутаціях; скасування зупиняє крок у роботі; видалення людини перепризначає крок у роботі й кроки призупиненого завдання; виправлення браку лише поки завдання в роботі або на паузі; пошук екранує `%` і `_`; список віддає весь ланцюжок кроків горизонтально з виконавцем на кожному кроці; колір кроку: у роботі, далі, зроблено; часи `started_at` / `finished_at` і тривалість кроку та деталі; сторінка «Завдання» в адміна і менеджера; запуск партії з рядків або вставленого списку `код_назва` і кількості; у виконавця «Мої завдання» і на «Завдання»: спочатку «Взяв у роботу», після взяття «Зробив», далі крок іде наступному; клік по імені відкриває операції людини, довгий список у модалці гортається; на закритому кроці зелене «У нормі» або червоне «Довше норми» |
+| Облік | так — сторінка `/accounting` в адміна і менеджера: усі запущені деталі/завдання, пошук, фільтр стану й виконавця (`assignee_id`), пагінація по 50, ланцюжок з кольорами і часами; поки завдання не закрите, «Придатні / брак» показує `qty_current` |
 | Audit log людей | так — `GET /api/users/{id}/history` для наявної людини; запис при створенні / зміні / видаленні / операціях (видалення в журналі є, з UI після delete не відкрити) |
 | JWT у заголовку `Authorization: Bearer …` | так |
 | Налаштування з env через Settings | обов’язкові без дефолтів: `DATABASE_URL`, `ALEMBIC_DATABASE_URL`, `JWT_SECRET` (без них старт падає з `RuntimeError`); опційно: `JWT_TTL_MINUTES` (дефолт 720, має бути > 0), `LOGIN_RATE_LIMIT` |

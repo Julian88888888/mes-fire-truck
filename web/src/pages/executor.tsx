@@ -1,6 +1,32 @@
-import { useEffect, useState } from "react"
+import { useState } from "react"
+import { zodResolver } from "@hookform/resolvers/zod"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useForm } from "react-hook-form"
+import { toast } from "sonner"
+import { z } from "zod"
 
+import { apiJson, authHeaders } from "@/api/client"
+import type { components } from "@/api/schema"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import {
+  Form,
+  FormControl,
+  FormField,
+  FormItem,
+  FormLabel,
+  FormMessage,
+} from "@/components/ui/form"
+import { Input } from "@/components/ui/input"
+import { Skeleton } from "@/components/ui/skeleton"
 import {
   Table,
   TableBody,
@@ -9,22 +35,85 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
-import type { Assignment, PageProps } from "@/types"
+import { Textarea } from "@/components/ui/textarea"
+import type { PageProps } from "@/types"
 
 import { PageHeading } from "./heading"
 
-function authHeaders(token: string) {
-  return { Authorization: `Bearer ${token}` }
+type Assignment = components["schemas"]["AssignmentOut"]
+type Task = components["schemas"]["OrderStepOut"]
+type Order = components["schemas"]["OrderOut"]
+
+const finishSchema = z.object({
+  qty_good: z.string().trim().refine((value) => /^\d+$/.test(value), "Вкажіть кількість."),
+  qty_scrap: z.string().trim().refine((value) => /^\d+$/.test(value), "Вкажіть кількість."),
+  scrap_note: z.string(),
+})
+
+type FinishValues = z.infer<typeof finishSchema>
+
+const taskStatusLabel = {
+  assigned: "Призначено",
+  in_progress: "У роботі",
+} as const
+
+function formatMinutes(value: string | number | null | undefined) {
+  if (value == null || value === "") return "—"
+  const text = String(value)
+  if (!text.includes(".")) return text
+  return text.replace(/\.?0+$/, "") || "0"
 }
 
 export function ExecutorPage({ token, me, page }: PageProps) {
-  const [rows, setRows] = useState<Assignment[]>([])
+  const queryClient = useQueryClient()
+  const [finishTask, setFinishTask] = useState<Task | null>(null)
+  const operationsQuery = useQuery({
+    queryKey: ["me-operations"],
+    queryFn: () => apiJson<Assignment[]>("/api/me/operations", { headers: authHeaders(token) }),
+  })
+  const tasksQuery = useQuery({
+    queryKey: ["me-tasks"],
+    queryFn: () => apiJson<Task[]>("/api/me/tasks", { headers: authHeaders(token) }),
+  })
+  const finishForm = useForm<FinishValues>({
+    resolver: zodResolver(finishSchema),
+    defaultValues: { qty_good: "0", qty_scrap: "0", scrap_note: "" },
+  })
 
-  useEffect(() => {
-    void fetch("/api/me/operations", { headers: authHeaders(token) })
-      .then((response) => response.json())
-      .then((body: Assignment[]) => setRows(Array.isArray(body) ? body : []))
-  }, [token])
+  const startMutation = useMutation({
+    mutationFn: (stepId: number) =>
+      apiJson<Task>(`/api/order-steps/${stepId}/start`, {
+        method: "POST",
+        headers: authHeaders(token),
+      }),
+    onSuccess: async () => {
+      toast.success("Крок узято в роботу")
+      await queryClient.invalidateQueries({ queryKey: ["me-tasks"] })
+    },
+    onError: (error: Error) => toast.error(error.message),
+  })
+
+  const finishMutation = useMutation({
+    mutationFn: ({ stepId, values }: { stepId: number; values: FinishValues }) =>
+      apiJson<Order>(`/api/order-steps/${stepId}/finish`, {
+        method: "POST",
+        headers: authHeaders(token, true),
+        body: JSON.stringify({
+          qty_good: Number(values.qty_good),
+          qty_scrap: Number(values.qty_scrap),
+          scrap_note: values.scrap_note,
+        }),
+      }),
+    onSuccess: async () => {
+      toast.success("Крок закрито")
+      setFinishTask(null)
+      await queryClient.invalidateQueries({ queryKey: ["me-tasks"] })
+    },
+    onError: (error: Error) => toast.error(error.message),
+  })
+
+  const operations = operationsQuery.data ?? []
+  const tasks = tasksQuery.data ?? []
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-8 px-6 py-10">
@@ -36,7 +125,13 @@ export function ExecutorPage({ token, me, page }: PageProps) {
             : "Рівень кваліфікації не задано."}
         </p>
         <h2 className="font-heading text-lg font-medium">Поточні операції</h2>
-        {rows.length === 0 ? (
+        {operationsQuery.isLoading ? (
+          <Skeleton className="h-24 w-full" />
+        ) : operationsQuery.isError ? (
+          <p className="text-sm text-destructive">
+            {operationsQuery.error.message || "Не вдалося завантажити операції."}
+          </p>
+        ) : operations.length === 0 ? (
           <p className="text-sm text-muted-foreground">Операцій ще немає.</p>
         ) : (
           <Card className="py-0">
@@ -49,10 +144,13 @@ export function ExecutorPage({ token, me, page }: PageProps) {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {rows.map((row) => (
+                  {operations.map((row) => (
                     <TableRow key={row.operation_id}>
                       <TableCell>{row.code}</TableCell>
-                      <TableCell>{row.name}</TableCell>
+                      <TableCell>
+                        {row.name}
+                        {row.is_active === false ? " · вимкнена" : ""}
+                      </TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
@@ -61,18 +159,149 @@ export function ExecutorPage({ token, me, page }: PageProps) {
           </Card>
         )}
       </section>
-      <div className="grid gap-4 sm:grid-cols-2">
-        {["Мої завдання", "Сканування"].map((title) => (
-          <Card key={title}>
-            <CardHeader>
-              <CardTitle>{title}</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <p className="text-sm text-muted-foreground">Ще не підключено.</p>
-            </CardContent>
-          </Card>
-        ))}
-      </div>
+
+      <section className="grid gap-3">
+        <h2 className="font-heading text-lg font-medium">Мої завдання</h2>
+        {tasksQuery.isLoading ? (
+          <Skeleton className="h-24 w-full" />
+        ) : tasksQuery.isError ? (
+          <p className="text-sm text-destructive">
+            {tasksQuery.error.message || "Не вдалося завантажити завдання."}
+          </p>
+        ) : tasks.length === 0 ? (
+          <p className="text-sm text-muted-foreground">Завдань немає.</p>
+        ) : (
+          <div className="grid gap-3">
+            {tasks.map((task) => (
+              <Card key={task.id}>
+                <CardHeader>
+                  <CardTitle className="text-base">
+                    {task.order_number} · {task.part_code} {task.part_name}
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="grid gap-3 text-sm">
+                  <p>
+                    Крок {task.step_no} · {task.operation_code} {task.operation_name}
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <Badge variant="secondary">
+                      {task.status === "in_progress" || task.status === "assigned"
+                        ? taskStatusLabel[task.status]
+                        : task.status}
+                    </Badge>
+                    <Badge variant="outline">{task.qty_in ?? "—"} шт</Badge>
+                    <Badge variant="outline">{formatMinutes(task.planned_minutes)} хв</Badge>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {task.status === "assigned" ? (
+                      <Button
+                        type="button"
+                        onClick={() => startMutation.mutate(task.id)}
+                        disabled={startMutation.isPending}
+                      >
+                        Взяв у роботу
+                      </Button>
+                    ) : null}
+                    {task.status === "in_progress" ? (
+                      <Button
+                        type="button"
+                        onClick={() => {
+                          finishForm.reset({
+                            qty_good: String(task.qty_in ?? 0),
+                            qty_scrap: "0",
+                            scrap_note: "",
+                          })
+                          setFinishTask(task)
+                        }}
+                      >
+                        Зробив
+                      </Button>
+                    ) : null}
+                  </div>
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Сканування</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <p className="text-sm text-muted-foreground">Ще не підключено.</p>
+        </CardContent>
+      </Card>
+
+      <Dialog open={finishTask !== null} onOpenChange={(open) => !open && setFinishTask(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Зробив</DialogTitle>
+          </DialogHeader>
+          <Form {...finishForm}>
+            <form
+              className="grid gap-4"
+              onSubmit={finishForm.handleSubmit((values) => {
+                if (!finishTask) return
+                const good = Number(values.qty_good)
+                const scrap = Number(values.qty_scrap)
+                if (finishTask.qty_in == null || good + scrap !== finishTask.qty_in) {
+                  toast.error("Придатні й брак разом мають дорівнювати кількості кроку.")
+                  return
+                }
+                finishMutation.mutate({ stepId: finishTask.id, values })
+              })}
+            >
+              <p className="text-sm text-muted-foreground">Кількість кроку: {finishTask?.qty_in ?? "—"}</p>
+              <FormField
+                control={finishForm.control}
+                name="qty_good"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Придатні</FormLabel>
+                    <FormControl>
+                      <Input {...field} inputMode="numeric" />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              <FormField
+                control={finishForm.control}
+                name="qty_scrap"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Брак</FormLabel>
+                    <FormControl>
+                      <Input {...field} inputMode="numeric" />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              <FormField
+                control={finishForm.control}
+                name="scrap_note"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Примітка до браку</FormLabel>
+                    <FormControl>
+                      <Textarea {...field} />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              <DialogFooter>
+                <Button type="submit" disabled={finishMutation.isPending}>
+                  Зберегти
+                </Button>
+              </DialogFooter>
+            </form>
+          </Form>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

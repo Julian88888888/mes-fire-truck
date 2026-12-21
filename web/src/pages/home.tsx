@@ -13,6 +13,8 @@ const blocks: Record<string, Block[]> = {
     { title: "Операції", to: "/operations" },
     { title: "Виконавці", to: "/assignments" },
     { title: "Деталі", to: "/parts" },
+    { title: "Завдання", to: "/orders" },
+    { title: "Облік", to: "/accounting" },
     { title: "Верстати" },
   ],
   manager: [
@@ -20,8 +22,9 @@ const blocks: Record<string, Block[]> = {
     { title: "Операції", to: "/operations" },
     { title: "Виконавці", to: "/assignments" },
     { title: "Деталі", to: "/parts" },
+    { title: "Завдання", to: "/orders" },
+    { title: "Облік", to: "/accounting" },
     { title: "Звіти" },
-    { title: "Контроль виконання" },
   ],
   technologist: [{ title: "Деталі", to: "/parts" }, { title: "Техпроцеси" }],
 }
