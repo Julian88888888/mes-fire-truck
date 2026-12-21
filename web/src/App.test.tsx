@@ -2,6 +2,8 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import userEvent from "@testing-library/user-event"
 import { beforeEach, expect, test, vi } from "vitest"
 
+import { queryClient } from "@/api/query-client"
+
 import App from "./App"
 
 const roles = [
@@ -94,6 +96,7 @@ const admin = {
 beforeEach(() => {
   sessionStorage.clear()
   window.history.pushState({}, "", "/")
+  queryClient.clear()
   vi.restoreAllMocks()
 })
 
@@ -845,7 +848,9 @@ test("technologist sees parts link and process placeholder", async () => {
         }),
       )
     }
-    if (url.includes("/api/parts")) return new Response("[]")
+    if (url.includes("/api/parts")) {
+      return new Response(JSON.stringify({ items: [], total: 0, limit: 50, offset: 0 }))
+    }
     if (url.includes("/api/operations")) return new Response("[]")
     return new Response("[]")
   })
@@ -907,6 +912,8 @@ test("admin creates a part and opens history", async () => {
     name: string
     description: string
     is_active: boolean
+    route_step_count: number
+    max_complexity: number | null
     created_at: string
     updated_at: string
   }> = []
@@ -923,6 +930,8 @@ test("admin creates a part and opens history", async () => {
         name: body.name,
         description: body.description ?? "",
         is_active: true,
+        route_step_count: 0,
+        max_complexity: null,
         created_at: "2026-03-18T10:00:00Z",
         updated_at: "2026-03-18T10:00:00Z",
       }
@@ -948,7 +957,11 @@ test("admin creates a part and opens history", async () => {
       )
     }
     if (url.match(/\/api\/parts\/\d+\/route/)) return new Response("[]")
-    if (url.includes("/api/parts")) return new Response(JSON.stringify(parts))
+    if (url.includes("/api/parts")) {
+      return new Response(
+        JSON.stringify({ items: parts, total: parts.length, limit: 50, offset: 0 }),
+      )
+    }
     if (url.includes("/api/operations")) return new Response(JSON.stringify([sampleOperation]))
     return new Response("[]")
   })
@@ -961,13 +974,257 @@ test("admin creates a part and opens history", async () => {
   await user.type(screen.getByLabelText("Код"), "164-00-00-04")
   await user.type(screen.getByLabelText("Назва"), "Болт")
   await user.click(screen.getByRole("button", { name: "Зберегти" }))
-  expect(await screen.findByText("164-00-00-04")).toBeInTheDocument()
-  expect(screen.getByText("Болт")).toBeInTheDocument()
+  expect(await screen.findByRole("heading", { name: "Маршрут деталі" })).toBeInTheDocument()
+  expect(screen.getByText("164-00-00-04 — Болт")).toBeInTheDocument()
+  expect(screen.getAllByText(/Кроків: 0/).length).toBeGreaterThan(0)
+  expect(screen.getByText(/Складність: не вказано/)).toBeInTheDocument()
+  await user.click(screen.getByRole("button", { name: "Закрити" }))
+  expect(screen.queryByRole("heading", { name: "Маршрут деталі" })).not.toBeInTheDocument()
 
   await user.click(screen.getByRole("button", { name: "Дії 164-00-00-04" }))
   await user.click(screen.getByRole("menuitem", { name: "Історія" }))
   expect(await screen.findByText("Історія 164-00-00-04")).toBeInTheDocument()
   expect(screen.getByText("Створено")).toBeInTheDocument()
+})
+
+test("admin opens a part route as labeled step cards", async () => {
+  const user = userEvent.setup()
+  const part = {
+    id: 7,
+    code: "164-00-03-01",
+    name: "Вал",
+    description: "",
+    is_active: true,
+    route_step_count: 2,
+    max_complexity: 2,
+    created_at: "2026-03-18T10:00:00Z",
+    updated_at: "2026-03-18T10:00:00Z",
+  }
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    const url = String(input)
+    if (url.endsWith("/api/auth/login")) {
+      return new Response(JSON.stringify({ token: "token", user: admin, pages: adminPages }))
+    }
+    if (url.match(/\/api\/parts\/7\/route/)) {
+      return new Response(
+        JSON.stringify([
+          {
+            id: 1,
+            step_no: 1,
+            operation_id: 2,
+            operation_code: "002",
+            operation_name: "Балансування",
+            norm_minutes: "0.5000",
+            complexity: null,
+          },
+          {
+            id: 2,
+            step_no: 2,
+            operation_id: 2,
+            operation_code: "002",
+            operation_name: "Балансування",
+            norm_minutes: "5.3000",
+            complexity: 2,
+          },
+        ]),
+      )
+    }
+    if (url.includes("/api/parts")) {
+      return new Response(JSON.stringify({ items: [part], total: 1, limit: 50, offset: 0 }))
+    }
+    if (url.includes("/api/operations")) return new Response(JSON.stringify([sampleOperation]))
+    return new Response("[]")
+  })
+
+  render(<App />)
+  await enterAsAdmin(user)
+  await user.click(screen.getAllByRole("link", { name: "Деталі" })[0])
+  expect(await screen.findByRole("heading", { name: "Деталі" })).toBeInTheDocument()
+  expect(await screen.findByRole("cell", { name: "164-00-03-01" })).toBeInTheDocument()
+  const row = screen.getByRole("cell", { name: "164-00-03-01" }).closest("tr")
+  expect(row).not.toBeNull()
+  row!.focus()
+  await user.keyboard("{Enter}")
+  expect(await screen.findByRole("heading", { name: "Маршрут деталі" })).toBeInTheDocument()
+  expect(screen.getByText("164-00-03-01 — Вал")).toBeInTheDocument()
+  expect(screen.getAllByText("Балансування")).toHaveLength(2)
+  expect(screen.getByText("Норма: 0.5 хв")).toBeInTheDocument()
+  expect(screen.getByText("Норма: 5.3 хв")).toBeInTheDocument()
+  expect(screen.getByText("Складність: 2")).toBeInTheDocument()
+  expect(screen.queryByRole("button", { name: "Прибрати" })).not.toBeInTheDocument()
+  expect(screen.queryByRole("button", { name: "Зберегти маршрут" })).not.toBeInTheDocument()
+  await user.click(screen.getByRole("button", { name: "Редагувати маршрут" }))
+  expect(screen.getByLabelText("Операція кроку 1")).toBeInTheDocument()
+  expect(screen.getByLabelText("Операція кроку 2")).toBeInTheDocument()
+  expect(screen.getByLabelText("Норма кроку 1")).toHaveValue("0.5")
+  expect(screen.getByLabelText("Норма кроку 2")).toHaveValue("5.3")
+  expect(screen.getByLabelText("Складність кроку 2")).toBeInTheDocument()
+  expect(screen.getAllByRole("button", { name: "Прибрати" })).toHaveLength(2)
+  expect(screen.getByRole("button", { name: "Зберегти маршрут" })).toBeInTheDocument()
+  await user.click(screen.getByRole("button", { name: "Скасувати" }))
+  expect(screen.queryByRole("button", { name: "Прибрати" })).not.toBeInTheDocument()
+  expect(screen.getByRole("button", { name: "Редагувати маршрут" })).toBeInTheDocument()
+})
+
+test("admin sees a route load error instead of an empty route", async () => {
+  const user = userEvent.setup()
+  const part = {
+    id: 7,
+    code: "164-00-03-01",
+    name: "Вал",
+    description: "",
+    is_active: true,
+    route_step_count: 2,
+    max_complexity: 2,
+    created_at: "2026-03-18T10:00:00Z",
+    updated_at: "2026-03-18T10:00:00Z",
+  }
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    const url = String(input)
+    if (url.endsWith("/api/auth/login")) {
+      return new Response(JSON.stringify({ token: "token", user: admin, pages: adminPages }))
+    }
+    if (url.match(/\/api\/parts\/7\/route/)) {
+      return new Response(JSON.stringify({ detail: "Немає доступу." }), { status: 403 })
+    }
+    if (url.includes("/api/parts")) {
+      return new Response(JSON.stringify({ items: [part], total: 1, limit: 50, offset: 0 }))
+    }
+    if (url.includes("/api/operations")) return new Response(JSON.stringify([sampleOperation]))
+    return new Response("[]")
+  })
+
+  render(<App />)
+  await enterAsAdmin(user)
+  await user.click(screen.getAllByRole("link", { name: "Деталі" })[0])
+  expect(await screen.findByRole("cell", { name: "164-00-03-01" })).toBeInTheDocument()
+  const row = screen.getByRole("cell", { name: "164-00-03-01" }).closest("tr")
+  expect(row).not.toBeNull()
+  await user.click(row!)
+  expect(await screen.findByRole("heading", { name: "Маршрут деталі" })).toBeInTheDocument()
+  expect(await screen.findByText("Немає доступу.")).toBeInTheDocument()
+  expect(screen.queryByText("Кроків ще немає.")).not.toBeInTheDocument()
+  expect(screen.queryByRole("button", { name: "Редагувати маршрут" })).not.toBeInTheDocument()
+})
+
+test("admin sees a readable route history instead of clipped JSON", async () => {
+  const user = userEvent.setup()
+  const part = {
+    id: 7,
+    code: "164-00-03-01",
+    name: "Вал",
+    description: "",
+    is_active: true,
+    route_step_count: 2,
+    max_complexity: 2,
+    created_at: "2026-03-18T10:00:00Z",
+    updated_at: "2026-03-18T10:00:00Z",
+  }
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    const url = String(input)
+    if (url.endsWith("/api/auth/login")) {
+      return new Response(JSON.stringify({ token: "token", user: admin, pages: adminPages }))
+    }
+    if (url.match(/\/api\/parts\/7\/history/)) {
+      return new Response(
+        JSON.stringify([
+          {
+            id: 2,
+            created_at: "2026-03-18T11:00:00Z",
+            actor_id: 1,
+            actor_name: "Тест Адмін",
+            entity_type: "part",
+            entity_id: 7,
+            action: "updated",
+            field: "route",
+            old_value: "[]",
+            new_value:
+              '[{"step_no":1,"operation_code":"002","norm_minutes":"0.5","complexity":null},{"step_no":2',
+          },
+          {
+            id: 3,
+            created_at: "2026-03-18T10:30:00Z",
+            actor_id: 1,
+            actor_name: "Тест Адмін",
+            entity_type: "part",
+            entity_id: 7,
+            action: "updated",
+            field: "route",
+            old_value: "[]",
+            new_value:
+              '[{"step_no":1,"operation_code":"002","norm_minutes":"0.5","complexity":null},{"step_no":2,"operation_code":"002","norm_minutes":"5.3","complexity":2}]',
+          },
+          {
+            id: 1,
+            created_at: "2026-03-18T10:00:00Z",
+            actor_id: 1,
+            actor_name: "Тест Адмін",
+            entity_type: "part",
+            entity_id: 7,
+            action: "created",
+            field: "",
+            old_value: null,
+            new_value: null,
+          },
+        ]),
+      )
+    }
+    if (url.includes("/api/parts")) {
+      return new Response(JSON.stringify({ items: [part], total: 1, limit: 50, offset: 0 }))
+    }
+    if (url.includes("/api/operations")) return new Response(JSON.stringify([sampleOperation]))
+    return new Response("[]")
+  })
+
+  render(<App />)
+  await enterAsAdmin(user)
+  await user.click(screen.getAllByRole("link", { name: "Деталі" })[0])
+  await user.click(await screen.findByRole("button", { name: "Дії 164-00-03-01" }))
+  await user.click(screen.getByRole("menuitem", { name: "Історія" }))
+  expect(await screen.findByText("Історія 164-00-03-01")).toBeInTheDocument()
+  expect(screen.getByText("Маршрут: немає кроків → Маршрут змінено")).toBeInTheDocument()
+  expect(
+    screen.getByText("Маршрут: немає кроків → 1. 002 · 0.5 хв; 2. 002 · 5.3 хв, скл. 2"),
+  ).toBeInTheDocument()
+  expect(screen.queryByText(/\{"step_no"/)).not.toBeInTheDocument()
+})
+
+test("admin sees a history load error instead of an empty journal", async () => {
+  const user = userEvent.setup()
+  const part = {
+    id: 7,
+    code: "164-00-03-01",
+    name: "Вал",
+    description: "",
+    is_active: true,
+    route_step_count: 2,
+    max_complexity: 2,
+    created_at: "2026-03-18T10:00:00Z",
+    updated_at: "2026-03-18T10:00:00Z",
+  }
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    const url = String(input)
+    if (url.endsWith("/api/auth/login")) {
+      return new Response(JSON.stringify({ token: "token", user: admin, pages: adminPages }))
+    }
+    if (url.match(/\/api\/parts\/7\/history/)) {
+      return new Response(JSON.stringify({ detail: "Немає доступу." }), { status: 403 })
+    }
+    if (url.includes("/api/parts")) {
+      return new Response(JSON.stringify({ items: [part], total: 1, limit: 50, offset: 0 }))
+    }
+    if (url.includes("/api/operations")) return new Response(JSON.stringify([sampleOperation]))
+    return new Response("[]")
+  })
+
+  render(<App />)
+  await enterAsAdmin(user)
+  await user.click(screen.getAllByRole("link", { name: "Деталі" })[0])
+  await user.click(await screen.findByRole("button", { name: "Дії 164-00-03-01" }))
+  await user.click(screen.getByRole("menuitem", { name: "Історія" }))
+  expect(await screen.findByText("Історія 164-00-03-01")).toBeInTheDocument()
+  expect(await screen.findByText("Немає доступу.", {}, { timeout: 4000 })).toBeInTheDocument()
+  expect(screen.queryByText("Подій ще немає.")).not.toBeInTheDocument()
 })
 
 test("admin adds an operation from the catalog", async () => {
@@ -1131,6 +1388,148 @@ test("restores the people page from the saved token", async () => {
   render(<App />)
 
   expect(await screen.findByRole("button", { name: "Зареєструвати" })).toBeInTheDocument()
+})
+
+test("admin parts list returns to the previous page after disabling the last row", async () => {
+  const user = userEvent.setup()
+  let parts = Array.from({ length: 51 }, (_, index) => ({
+    id: index + 1,
+    code: `P-${String(index + 1).padStart(3, "0")}`,
+    name: `Деталь ${index + 1}`,
+    description: "",
+    is_active: true,
+    route_step_count: 0,
+    max_complexity: null as number | null,
+    created_at: "2026-03-18T10:00:00Z",
+    updated_at: "2026-03-18T10:00:00Z",
+  }))
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const url = String(input)
+    if (url.endsWith("/api/auth/login")) {
+      return new Response(JSON.stringify({ token: "token", user: admin, pages: adminPages }))
+    }
+    const disabled = url.match(/\/api\/parts\/(\d+)$/)
+    if (disabled && init?.method === "DELETE") {
+      const id = Number(disabled[1])
+      parts = parts.filter((part) => part.id !== id)
+      return new Response(null, { status: 204 })
+    }
+    if (url.includes("/api/parts")) {
+      const parsed = new URL(url, "http://localhost")
+      const offset = Number(parsed.searchParams.get("offset") ?? "0")
+      const limit = Number(parsed.searchParams.get("limit") ?? "50")
+      return new Response(
+        JSON.stringify({
+          items: parts.slice(offset, offset + limit),
+          total: parts.length,
+          limit,
+          offset,
+        }),
+      )
+    }
+    if (url.includes("/api/operations")) return new Response(JSON.stringify([sampleOperation]))
+    return new Response("[]")
+  })
+
+  render(<App />)
+  await enterAsAdmin(user)
+  await user.click(screen.getAllByRole("link", { name: "Деталі" })[0])
+  expect(await screen.findByRole("heading", { name: "Деталі" })).toBeInTheDocument()
+  expect(await screen.findByRole("cell", { name: "P-001" })).toBeInTheDocument()
+  expect(screen.getByRole("navigation", { name: "Пагінація" })).toBeInTheDocument()
+  expect(screen.getByRole("link", { name: "На наступну сторінку" })).toBeInTheDocument()
+  await user.click(screen.getByRole("link", { name: "На наступну сторінку" }))
+  expect(await screen.findByRole("cell", { name: "P-051" })).toBeInTheDocument()
+  expect(screen.getByText("Сторінка 2 з 2")).toBeInTheDocument()
+
+  await user.click(screen.getByRole("button", { name: "Дії P-051" }))
+  await user.click(screen.getByRole("menuitem", { name: "Вимкнути" }))
+  expect(await screen.findByRole("cell", { name: "P-001" })).toBeInTheDocument()
+  expect(screen.queryByRole("cell", { name: "P-051" })).not.toBeInTheDocument()
+  expect(screen.queryByText("Сторінка 2 з 2")).not.toBeInTheDocument()
+  expect(screen.getByText("Показано 1–50 з 50")).toBeInTheDocument()
+})
+
+test("admin parts without route returns to the previous page after saving the last row", async () => {
+  const user = userEvent.setup()
+  let parts = Array.from({ length: 51 }, (_, index) => ({
+    id: index + 1,
+    code: `N-${String(index + 1).padStart(3, "0")}`,
+    name: `Без маршруту ${index + 1}`,
+    description: "",
+    is_active: true,
+    route_step_count: 0,
+    max_complexity: null as number | null,
+    created_at: "2026-03-18T10:00:00Z",
+    updated_at: "2026-03-18T10:00:00Z",
+  }))
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const url = String(input)
+    if (url.endsWith("/api/auth/login")) {
+      return new Response(JSON.stringify({ token: "token", user: admin, pages: adminPages }))
+    }
+    if (url.match(/\/api\/parts\/\d+\/route/) && init?.method === "PUT") {
+      parts = parts.filter((part) => part.id !== 51)
+      return new Response(
+        JSON.stringify([
+          {
+            id: 1,
+            step_no: 10,
+            operation_id: 2,
+            operation_code: "002",
+            operation_name: "Балансування",
+            norm_minutes: "1",
+            complexity: null,
+          },
+        ]),
+      )
+    }
+    if (url.match(/\/api\/parts\/\d+\/route/)) {
+      return new Response("[]")
+    }
+    if (url.includes("/api/parts")) {
+      const parsed = new URL(url, "http://localhost")
+      const offset = Number(parsed.searchParams.get("offset") ?? "0")
+      const limit = Number(parsed.searchParams.get("limit") ?? "50")
+      const hasRoute = parsed.searchParams.get("has_route")
+      const visible = hasRoute === "false" ? parts.filter((part) => part.route_step_count === 0) : parts
+      return new Response(
+        JSON.stringify({
+          items: visible.slice(offset, offset + limit),
+          total: visible.length,
+          limit,
+          offset,
+        }),
+      )
+    }
+    if (url.includes("/api/operations")) return new Response(JSON.stringify([sampleOperation]))
+    return new Response("[]")
+  })
+
+  render(<App />)
+  await enterAsAdmin(user)
+  await user.click(screen.getAllByRole("link", { name: "Деталі" })[0])
+  expect(await screen.findByRole("heading", { name: "Деталі" })).toBeInTheDocument()
+  await user.click(screen.getByRole("tab", { name: "Без маршруту" }))
+  expect(await screen.findByRole("cell", { name: "N-001" })).toBeInTheDocument()
+  await user.click(screen.getByRole("link", { name: "На наступну сторінку" }))
+  expect(await screen.findByRole("cell", { name: "N-051" })).toBeInTheDocument()
+
+  const row = screen.getByRole("cell", { name: "N-051" }).closest("tr")
+  expect(row).not.toBeNull()
+  await user.click(row!)
+  expect(await screen.findByRole("heading", { name: "Маршрут деталі" })).toBeInTheDocument()
+  await user.click(screen.getByRole("button", { name: "Редагувати маршрут" }))
+  await user.click(screen.getByRole("button", { name: "Додати крок" }))
+  await user.click(screen.getByLabelText("Операція кроку 1"))
+  await user.click(await screen.findByRole("option", { name: "Балансування" }))
+  await user.click(screen.getByRole("button", { name: "Зберегти маршрут" }))
+  expect(await screen.findByText("Маршрут збережено.")).toBeInTheDocument()
+  await user.click(screen.getByRole("button", { name: "Закрити" }))
+
+  expect(await screen.findByRole("cell", { name: "N-001" })).toBeInTheDocument()
+  expect(screen.queryByRole("cell", { name: "N-051" })).not.toBeInTheDocument()
+  expect(screen.getByText("Показано 1–50 з 50")).toBeInTheDocument()
 })
 
 test("a saved session without pages shows that none exist", async () => {

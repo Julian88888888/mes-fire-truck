@@ -13,7 +13,7 @@ React 19 + TypeScript + Vite + Tailwind 4 + shadcn/ui (radix-nova); усе в Do
 ## Команди
 - Запуск: `docker compose up --build`
 - Тести API (db має бути запущений):
-  `docker compose run --rm --no-deps -v "${PWD}/api:/app" --entrypoint pytest api tests -q`
+  `docker compose run --rm --no-deps -v "${PWD}/api:/app" -v "${PWD}/scripts:/scripts:ro" --entrypoint pytest api tests -q`
 - Ruff: `docker compose run --rm --no-deps -v "${PWD}/api:/app" --entrypoint ruff api check app tests`
 - Тести фронтенду: у `web/` виконати `npm test`
 - ESLint: у `web/` виконати `npm run lint`

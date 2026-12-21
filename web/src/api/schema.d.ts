@@ -476,6 +476,13 @@ export interface components {
             /** Is Active */
             is_active: boolean;
             /**
+             * Route Step Count
+             * @default 0
+             */
+            route_step_count: number;
+            /** Max Complexity */
+            max_complexity: number | null;
+            /**
              * Created At
              * Format: date-time
              */
@@ -486,6 +493,17 @@ export interface components {
              */
             updated_at: string;
         };
+        /** PartListOut */
+        PartListOut: {
+            /** Items */
+            items: components["schemas"]["PartOut"][];
+            /** Total */
+            total: number;
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+        };
         /** PartRouteStepIn */
         PartRouteStepIn: {
             /** Step No */
@@ -494,6 +512,11 @@ export interface components {
             operation_id: number;
             /** Norm Minutes */
             norm_minutes: number | string;
+            /**
+             * Complexity
+             * @default null
+             */
+            complexity?: number | null;
         };
         /** PartRouteStepOut */
         PartRouteStepOut: {
@@ -509,6 +532,8 @@ export interface components {
             operation_name: string;
             /** Norm Minutes */
             norm_minutes: string;
+            /** Complexity */
+            complexity: number | null;
         };
         /** PartUpdate */
         PartUpdate: {
@@ -899,6 +924,10 @@ export interface operations {
             query?: {
                 q?: string;
                 active?: string;
+                has_route?: string;
+                operation_id?: number | null;
+                limit?: number;
+                offset?: number;
                 sort?: string;
                 order?: string;
             };
@@ -916,7 +945,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PartOut"][];
+                    "application/json": components["schemas"]["PartListOut"];
                 };
             };
             /** @description Validation Error */

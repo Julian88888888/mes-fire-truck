@@ -16,7 +16,7 @@ description: >-
 4. **Доступ** — `Depends(require_route("resource.action"))`. Ідентифікатор маршруту стабільний, наприклад `parts.list`.
 5. **Реєстр** — додай цей id у `routes` потрібних сторінок у `api/app/pages.py`. Без запису в реєстрі клієнт отримає «Немає доступу.»
 6. **Тести** — `api/tests/`: успіх для ролі зі шляхом у реєстрі, 403 для чужої, онови `expected_pages.py` якщо змінилися сторінки/маршрути.
-7. **Прогін** — `docker compose run --rm --no-deps --entrypoint pytest -v "./api:/app" api` (контейнер `db` запущений).
+7. **Прогін** — `docker compose run --rm --no-deps --entrypoint pytest -v "./api:/app" -v "./scripts:/scripts:ro" api` (контейнер `db` запущений).
 
 ## Шаблон доступу
 

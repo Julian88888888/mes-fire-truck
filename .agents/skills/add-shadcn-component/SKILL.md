@@ -46,7 +46,7 @@ description: >-
 `button`, `input`, `label`, `card`, `table`, `dialog`, `select`, `checkbox`,
 `badge`, `textarea`, `sonner`, `tabs`, `dropdown-menu`, `skeleton`, `field`,
 `separator`, `form`, `data-table`, `sidebar`, `sheet`, `avatar`, `breadcrumb`,
-`tooltip`, `scroll-area`, `popover`, `command`, `input-group`.
+`tooltip`, `scroll-area`, `popover`, `command`, `input-group`, `pagination`.
 
 ## Заборонено
 
