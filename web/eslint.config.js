@@ -29,6 +29,7 @@ export default tseslint.config(
             "badgeVariants",
             "buttonVariants",
             "assignmentPayload",
+            "withAssignedOperations",
             "useFormField",
             "tabsListVariants",
           ],

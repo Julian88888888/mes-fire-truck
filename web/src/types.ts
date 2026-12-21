@@ -36,6 +36,7 @@ export type Assignment = {
   operation_id: number
   code: string
   name: string
+  is_active: boolean
 }
 
 export type AuditEvent = {
