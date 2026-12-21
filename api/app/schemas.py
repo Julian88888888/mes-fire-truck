@@ -75,6 +75,13 @@ class OperationOut(BaseModel):
     updated_at: datetime
 
 
+class AssignmentOut(BaseModel):
+    operation_id: int
+    code: str
+    name: str
+    is_active: bool
+
+
 class ExecutorOut(BaseModel):
     id: int
     surname: str
@@ -82,16 +89,18 @@ class ExecutorOut(BaseModel):
     employee_code: str
     status: Literal["active", "disabled"]
     qualification_level: int | None
+    operations: list[AssignmentOut] = []
+
+
+class ExecutorListOut(BaseModel):
+    items: list[ExecutorOut]
+    total: int
+    limit: int
+    offset: int
 
 
 class AssignmentIn(BaseModel):
     operation_id: int
-
-
-class AssignmentOut(BaseModel):
-    operation_id: int
-    code: str
-    name: str
 
 
 class PartCreate(BaseModel):

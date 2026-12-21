@@ -1,3 +1,4 @@
+import { Fragment, type KeyboardEvent, type MouseEvent, type ReactNode } from "react"
 import {
   flexRender,
   getCoreRowModel,
@@ -23,6 +24,7 @@ type DataTableProps<TData, TValue> = {
   getRowClassName?: (row: Row<TData>) => string | undefined
   isRowSelected?: (row: Row<TData>) => boolean
   onRowClick?: (row: Row<TData>) => void
+  renderAfterRow?: (row: Row<TData>) => ReactNode
 }
 
 export function DataTable<TData, TValue>({
@@ -32,6 +34,7 @@ export function DataTable<TData, TValue>({
   getRowClassName,
   isRowSelected,
   onRowClick,
+  renderAfterRow,
 }: DataTableProps<TData, TValue>) {
   const table = useReactTable({
     data,
@@ -58,28 +61,31 @@ export function DataTable<TData, TValue>({
         {table.getRowModel().rows.length ? (
           table.getRowModel().rows.map((row) => {
             const selected = isRowSelected?.(row) ?? false
-            return (
+            const extra = renderAfterRow?.(row)
+            const rowClass = cn(
+              onRowClick ? "cursor-pointer focus-visible:bg-muted/70 focus-visible:outline-none" : undefined,
+              selected ? "bg-muted/70" : undefined,
+              getRowClassName?.(row),
+              extra ? "border-b-0" : undefined,
+            )
+            const openRow = onRowClick
+              ? (event: MouseEvent<HTMLTableRowElement> | KeyboardEvent<HTMLTableRowElement>) => {
+                  if ("key" in event) {
+                    if (event.target !== event.currentTarget) return
+                    if (event.key !== "Enter" && event.key !== " ") return
+                    event.preventDefault()
+                  }
+                  onRowClick(row)
+                }
+              : undefined
+            const mainRow = (
               <TableRow
                 key={row.id}
                 data-state={selected ? "selected" : undefined}
                 tabIndex={onRowClick ? 0 : undefined}
-                className={cn(
-                  onRowClick ? "cursor-pointer focus-visible:bg-muted/70 focus-visible:outline-none" : undefined,
-                  selected ? "bg-muted/70" : undefined,
-                  getRowClassName?.(row),
-                )}
-                onClick={onRowClick ? () => onRowClick(row) : undefined}
-                onKeyDown={
-                  onRowClick
-                    ? (event) => {
-                        if (event.target !== event.currentTarget) return
-                        if (event.key === "Enter" || event.key === " ") {
-                          event.preventDefault()
-                          onRowClick(row)
-                        }
-                      }
-                    : undefined
-                }
+                className={rowClass}
+                onClick={openRow}
+                onKeyDown={openRow}
               >
                 {row.getVisibleCells().map((cell) => (
                   <TableCell key={cell.id}>
@@ -87,6 +93,21 @@ export function DataTable<TData, TValue>({
                   </TableCell>
                 ))}
               </TableRow>
+            )
+            if (!extra) return mainRow
+            return (
+              <Fragment key={row.id}>
+                {mainRow}
+                <TableRow
+                  data-state={selected ? "selected" : undefined}
+                  className={cn(rowClass, "border-b")}
+                  onClick={openRow}
+                >
+                  <TableCell colSpan={columns.length} className="whitespace-normal pt-0 pb-4">
+                    {extra}
+                  </TableCell>
+                </TableRow>
+              </Fragment>
             )
           })
         ) : (

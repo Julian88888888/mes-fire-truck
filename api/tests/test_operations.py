@@ -195,8 +195,10 @@ async def test_assignments_belong_only_to_an_executor(client, admin) -> None:
     manager_id = by_code["MGR001"]
     executors = await client.get("/api/executors", headers=admin)
     assert executors.status_code == 200
-    executor_row = next(item for item in executors.json() if item["employee_code"] == "EXEC01")
+    executors_body = executors.json()
+    executor_row = next(item for item in executors_body["items"] if item["employee_code"] == "EXEC01")
     assert executor_row["qualification_level"] == 3
+    assert executor_row["operations"] == []
     catalog = await client.get("/api/operations?q=Балансування", headers=admin)
     balancing = catalog.json()[0]["id"]
     inactive = await client.get("/api/operations?q=Крышка", headers=admin)
@@ -230,11 +232,17 @@ async def test_assignments_belong_only_to_an_executor(client, admin) -> None:
             "operation_id": balancing,
             "code": "002",
             "name": "Балансування",
+            "is_active": True,
         }
     ]
 
     listed = await client.get(f"/api/users/{executor_id}/operations", headers=admin)
     assert listed.json() == saved.json()
+    listed_executors = await client.get("/api/executors", headers=admin)
+    listed_row = next(
+        item for item in listed_executors.json()["items"] if item["employee_code"] == "EXEC01"
+    )
+    assert listed_row["operations"] == saved.json()
 
     cleared = await client.put(
         f"/api/users/{executor_id}/operations",
@@ -269,3 +277,194 @@ async def test_assignments_belong_only_to_an_executor(client, admin) -> None:
     manager = await login(client, "MGR001")
     assert (await client.get("/api/executors", headers=manager)).status_code == 200
     assert (await client.get("/api/me/operations", headers=manager)).status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_assigned_disabled_operation_can_be_kept_or_removed(client, admin) -> None:
+    insert_user(
+        surname="Коваленко",
+        name="Іван",
+        phone="+380501112233",
+        role_id=4,
+        employee_code="EXEC01",
+        qualification_level=3,
+    )
+    people = await client.get("/api/users", headers=admin)
+    executor_id = next(row["id"] for row in people.json() if row["employee_code"] == "EXEC01")
+    catalog = await client.get("/api/operations?q=Балансування", headers=admin)
+    balancing = catalog.json()[0]["id"]
+    inactive = await client.get("/api/operations?q=Крышка", headers=admin)
+    cover_id = inactive.json()[0]["id"]
+
+    saved = await client.put(
+        f"/api/users/{executor_id}/operations",
+        headers=admin,
+        json=[{"operation_id": balancing}],
+    )
+    assert saved.status_code == 200
+    assert (await client.delete(f"/api/operations/{balancing}", headers=admin)).status_code == 204
+    assert (await client.delete(f"/api/operations/{cover_id}", headers=admin)).status_code == 204
+
+    listed = await client.get(f"/api/users/{executor_id}/operations", headers=admin)
+    assert listed.json() == [
+        {
+            "operation_id": balancing,
+            "code": "002",
+            "name": "Балансування",
+            "is_active": False,
+        }
+    ]
+    executors = await client.get("/api/executors", headers=admin)
+    row = next(item for item in executors.json()["items"] if item["employee_code"] == "EXEC01")
+    assert row["operations"] == listed.json()
+
+    kept = await client.put(
+        f"/api/users/{executor_id}/operations",
+        headers=admin,
+        json=[{"operation_id": balancing}],
+    )
+    assert kept.status_code == 200
+    assert kept.json() == listed.json()
+
+    added_disabled = await client.put(
+        f"/api/users/{executor_id}/operations",
+        headers=admin,
+        json=[{"operation_id": balancing}, {"operation_id": cover_id}],
+    )
+    assert added_disabled.status_code == 422
+    assert added_disabled.json()["detail"] == "Операція вимкнена."
+
+    cleared = await client.put(
+        f"/api/users/{executor_id}/operations",
+        headers=admin,
+        json=[],
+    )
+    assert cleared.status_code == 200
+    assert cleared.json() == []
+
+    reassigned = await client.put(
+        f"/api/users/{executor_id}/operations",
+        headers=admin,
+        json=[{"operation_id": balancing}],
+    )
+    assert reassigned.status_code == 422
+    assert reassigned.json()["detail"] == "Операція вимкнена."
+
+
+@pytest.mark.asyncio
+async def test_executors_list_includes_operations_and_pages(client, admin) -> None:
+    insert_user(
+        surname="Авраменко",
+        name="Олег",
+        phone="+380501110011",
+        role_id=4,
+        employee_code="EXEC11",
+        qualification_level=2,
+    )
+    insert_user(
+        surname="Бойко",
+        name="Іван",
+        phone="+380501110012",
+        role_id=4,
+        employee_code="EXEC12",
+        status="disabled",
+        qualification_level=1,
+    )
+    people = await client.get("/api/users", headers=admin)
+    by_code = {row["employee_code"]: row["id"] for row in people.json()}
+    catalog = await client.get("/api/operations?q=Балансування", headers=admin)
+    balancing = catalog.json()[0]
+    saved = await client.put(
+        f"/api/users/{by_code['EXEC11']}/operations",
+        headers=admin,
+        json=[{"operation_id": balancing["id"]}],
+    )
+    assert saved.status_code == 200
+
+    first = await client.get("/api/executors?limit=1&offset=0", headers=admin)
+    assert first.status_code == 200
+    first_body = first.json()
+    assert first_body["total"] == 2
+    assert first_body["limit"] == 1
+    assert first_body["offset"] == 0
+    assert [row["employee_code"] for row in first_body["items"]] == ["EXEC11"]
+    assert first_body["items"][0]["operations"] == [
+        {
+            "operation_id": balancing["id"],
+            "code": balancing["code"],
+            "name": balancing["name"],
+            "is_active": True,
+        }
+    ]
+
+    second = await client.get("/api/executors?limit=1&offset=1", headers=admin)
+    assert [row["employee_code"] for row in second.json()["items"]] == ["EXEC12"]
+    assert second.json()["items"][0]["operations"] == []
+
+    active = await client.get("/api/executors?status=active", headers=admin)
+    assert [row["employee_code"] for row in active.json()["items"]] == ["EXEC11"]
+    disabled = await client.get("/api/executors?status=disabled", headers=admin)
+    assert [row["employee_code"] for row in disabled.json()["items"]] == ["EXEC12"]
+
+    for query, detail in (
+        ("limit=0", "Ліміт має бути від 1 до 200."),
+        ("limit=201", "Ліміт має бути від 1 до 200."),
+        ("offset=-1", "Зсув не може бути від’ємним."),
+        ("status=gone", "Оберіть фільтр стану."),
+        ("qualification=9", "Оберіть рівень кваліфікації."),
+        ("operations=gone", "Оберіть фільтр операцій."),
+    ):
+        bad = await client.get(f"/api/executors?{query}", headers=admin)
+        assert bad.status_code == 422
+        assert bad.json()["detail"] == detail
+
+
+@pytest.mark.asyncio
+async def test_executors_list_search_and_filters(client, admin) -> None:
+    insert_user(
+        surname="Авраменко",
+        name="Олег",
+        phone="+380501110011",
+        role_id=4,
+        employee_code="EXEC11",
+        qualification_level=2,
+    )
+    insert_user(
+        surname="Бойко",
+        name="Іван",
+        phone="+380501110012",
+        role_id=4,
+        employee_code="EXEC12",
+        qualification_level=4,
+    )
+    people = await client.get("/api/users", headers=admin)
+    by_code = {row["employee_code"]: row["id"] for row in people.json()}
+    catalog = await client.get("/api/operations?q=Балансування", headers=admin)
+    balancing = catalog.json()[0]
+    saved = await client.put(
+        f"/api/users/{by_code['EXEC11']}/operations",
+        headers=admin,
+        json=[{"operation_id": balancing["id"]}],
+    )
+    assert saved.status_code == 200
+
+    by_surname = await client.get("/api/executors?q=Аврам", headers=admin)
+    assert [row["employee_code"] for row in by_surname.json()["items"]] == ["EXEC11"]
+    by_code_search = await client.get("/api/executors?q=EXEC12", headers=admin)
+    assert [row["employee_code"] for row in by_code_search.json()["items"]] == ["EXEC12"]
+    by_operation_name = await client.get("/api/executors?q=Баланс", headers=admin)
+    assert [row["employee_code"] for row in by_operation_name.json()["items"]] == ["EXEC11"]
+    by_operation_code = await client.get("/api/executors?q=002", headers=admin)
+    assert [row["employee_code"] for row in by_operation_code.json()["items"]] == ["EXEC11"]
+
+    by_level = await client.get("/api/executors?qualification=4", headers=admin)
+    assert [row["employee_code"] for row in by_level.json()["items"]] == ["EXEC12"]
+    by_assigned = await client.get(
+        f"/api/executors?operation_id={balancing['id']}",
+        headers=admin,
+    )
+    assert [row["employee_code"] for row in by_assigned.json()["items"]] == ["EXEC11"]
+    with_operations = await client.get("/api/executors?operations=assigned", headers=admin)
+    assert [row["employee_code"] for row in with_operations.json()["items"]] == ["EXEC11"]
+    without_operations = await client.get("/api/executors?operations=none", headers=admin)
+    assert [row["employee_code"] for row in without_operations.json()["items"]] == ["EXEC12"]

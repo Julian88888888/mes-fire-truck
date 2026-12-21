@@ -31,7 +31,7 @@ import { PhoneField, TextField } from "@/fields"
 import { canonicalPhone, formatPhone } from "@/phone"
 import type { Assignment, AuditEvent, Operation, PageProps, Person, Role } from "@/types"
 
-import { assignmentPayload, OperationChoices } from "./operation-choices"
+import { assignmentPayload, OperationChoices, withAssignedOperations } from "./operation-choices"
 
 const catalogUrl = "/api/operations?active=true&sort=name&order=asc"
 
@@ -82,9 +82,24 @@ function formatWhen(value: string) {
   return date.toLocaleString("uk-UA", { timeZone: "Europe/Kyiv" })
 }
 
-async function readError(response: Response) {
-  const body = (await response.json()) as { detail?: string }
-  return body.detail ?? "Не вдалося зберегти людину."
+function peopleWithSurname(people: Person[], typed: string) {
+  const needle = typed.trim().toLocaleLowerCase("uk-UA")
+  if (!needle) return []
+  return people.filter((person) => person.surname.toLocaleLowerCase("uk-UA").startsWith(needle))
+}
+
+function personHint(person: Person) {
+  const fullName = [person.surname, person.name].filter(Boolean).join(" ")
+  return `${fullName} · ${person.employee_code} · ${person.role_name} · ${statusLabel[person.status]}`
+}
+
+async function readError(response: Response, fallback = "Не вдалося зберегти людину.") {
+  try {
+    const body = (await response.json()) as { detail?: string }
+    return body.detail ?? fallback
+  } catch {
+    return fallback
+  }
 }
 
 function authHeaders(token: string) {
@@ -161,6 +176,7 @@ export function PeoplePage({ token, me, page, sessionRoutes }: PageProps) {
   const editExecutor = editing !== null && roleCode(editing.role_id) === "executor"
   const showCreateChoices = createExecutor && canAssign
   const showEditChoices = editExecutor && editReady && canAssign
+  const surnameHints = peopleWithSurname(people, surname)
 
   useEffect(() => {
     void Promise.all([
@@ -272,16 +288,33 @@ export function PeoplePage({ token, me, page, sessionRoutes }: PageProps) {
       setEditReady(true)
       return
     }
-    const [catalogResponse, assignedResponse] = await Promise.all([
-      fetch(catalogUrl, { headers: authHeaders(token) }),
-      fetch(`/api/users/${person.id}/operations`, { headers: authHeaders(token) }),
-    ])
-    const nextCatalog = (await catalogResponse.json()) as Operation[]
-    const assigned = (await assignedResponse.json()) as Assignment[]
-    setCatalog(Array.isArray(nextCatalog) ? nextCatalog : [])
-    setCatalogReady(true)
-    setEditOperations(Array.isArray(assigned) ? assigned.map((row) => row.operation_id) : [])
-    setEditReady(true)
+    try {
+      const [catalogResponse, assignedResponse] = await Promise.all([
+        fetch(catalogUrl, { headers: authHeaders(token) }),
+        fetch(`/api/users/${person.id}/operations`, { headers: authHeaders(token) }),
+      ])
+      if (!catalogResponse.ok) {
+        setError(await readError(catalogResponse, "Не вдалося завантажити операції."))
+        return
+      }
+      if (!assignedResponse.ok) {
+        setError(await readError(assignedResponse, "Не вдалося завантажити операції."))
+        return
+      }
+      const nextCatalog = (await catalogResponse.json()) as unknown
+      const assigned = (await assignedResponse.json()) as unknown
+      if (!Array.isArray(nextCatalog) || !Array.isArray(assigned)) {
+        setError("Не вдалося завантажити операції.")
+        return
+      }
+      const assignedRows = assigned as Assignment[]
+      setCatalog(withAssignedOperations(nextCatalog as Operation[], assignedRows))
+      setCatalogReady(true)
+      setEditOperations(assignedRows.map((row) => row.operation_id))
+      setEditReady(true)
+    } catch {
+      setError("Не вдалося завантажити операції.")
+    }
   }
 
   async function onEdit(event: FormEvent) {
@@ -294,6 +327,10 @@ export function PeoplePage({ token, me, page, sessionRoutes }: PageProps) {
     }
     if (editExecutor && !editLevel) {
       setError("Вкажіть рівень кваліфікації.")
+      return
+    }
+    if (editExecutor && canAssign && !editReady) {
+      setError("Не вдалося завантажити операції.")
       return
     }
     setError("")
@@ -387,7 +424,19 @@ export function PeoplePage({ token, me, page, sessionRoutes }: PageProps) {
       <Card>
         <CardContent>
           <form onSubmit={onSubmit} className="grid gap-4 sm:grid-cols-2">
-            <TextField label="Прізвище" value={surname} onChange={(event) => setSurname(event.target.value)} />
+            <div className="grid gap-2">
+              <TextField label="Прізвище" value={surname} onChange={(event) => setSurname(event.target.value)} />
+              {surnameHints.length > 0 ? (
+                <div className="rounded-lg border border-border bg-muted/40 p-2 text-sm">
+                  <p className="text-muted-foreground">Уже є з таким прізвищем:</p>
+                  <ul className="mt-1 grid max-h-32 gap-1 overflow-y-auto">
+                    {surnameHints.map((person) => (
+                      <li key={person.id}>{personHint(person)}</li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+            </div>
             <TextField label="Ім’я" value={name} onChange={(event) => setName(event.target.value)} />
             <PhoneField value={phone} onChange={setPhone} />
             <div className="grid gap-2">

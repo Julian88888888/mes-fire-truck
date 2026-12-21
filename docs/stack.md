@@ -256,6 +256,7 @@ Skill агента: `.agents/skills/add-shadcn-component/SKILL.md`. Правил
 | Таблиці через Alembic (`api/alembic/`) | так — зокрема `roles`, `users`, `operations`, `user_operations`, `parts`, `part_route_steps` (з `complexity` на кроці), `audit_events` |
 | Імпорт деталей з Excel | так — `scripts/import_parts_xlsx.py` (xlsx → JSON / БД; за замовчуванням лише нові коди; `--replace` / `--reactivate`; файл Excel у git не класти) |
 | Пагінація списку деталей | так — `GET /api/parts` → `{items,total,limit,offset}` (за замовчуванням 50) |
+| Пагінація списку виконавців | так — `GET /api/executors` → `{items,total,limit,offset}` (за замовчуванням 50); на сторінці «Виконавці» по 20; у рядку є `operations`; у панелі можна відмітити кілька операцій і додати їх разом або вставити список назв (довгі назви з комами зіставляються цілком); уже призначену вимкнену операцію видно під рядком із позначкою «вимкнена», її можна лишити або прибрати; список шукають і фільтрують за станом, рівнем кваліфікації, операцією та наявністю операцій |
 | Audit log людей | так — `GET /api/users/{id}/history` для наявної людини; запис при створенні / зміні / видаленні / операціях (видалення в журналі є, з UI після delete не відкрити) |
 | JWT у заголовку `Authorization: Bearer …` | так |
 | Налаштування з env через Settings | обов’язкові без дефолтів: `DATABASE_URL`, `ALEMBIC_DATABASE_URL`, `JWT_SECRET` (без них старт падає з `RuntimeError`); опційно: `JWT_TTL_MINUTES` (дефолт 720, має бути > 0), `LOGIN_RATE_LIMIT` |

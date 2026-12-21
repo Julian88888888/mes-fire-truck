@@ -301,6 +301,8 @@ export interface components {
             code: string;
             /** Name */
             name: string;
+            /** Is Active */
+            is_active: boolean;
         };
         /** AuditEventOut */
         AuditEventOut: {
@@ -328,6 +330,17 @@ export interface components {
             /** New Value */
             new_value: string | null;
         };
+        /** ExecutorListOut */
+        ExecutorListOut: {
+            /** Items */
+            items: components["schemas"]["ExecutorOut"][];
+            /** Total */
+            total: number;
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+        };
         /** ExecutorOut */
         ExecutorOut: {
             /** Id */
@@ -345,6 +358,11 @@ export interface components {
             status: "active" | "disabled";
             /** Qualification Level */
             qualification_level: number | null;
+            /**
+             * Operations
+             * @default []
+             */
+            operations: components["schemas"]["AssignmentOut"][];
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -463,6 +481,17 @@ export interface components {
              */
             description: string;
         };
+        /** PartListOut */
+        PartListOut: {
+            /** Items */
+            items: components["schemas"]["PartOut"][];
+            /** Total */
+            total: number;
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+        };
         /** PartOut */
         PartOut: {
             /** Id */
@@ -481,7 +510,7 @@ export interface components {
              */
             route_step_count: number;
             /** Max Complexity */
-            max_complexity: number | null;
+            max_complexity?: number | null;
             /**
              * Created At
              * Format: date-time
@@ -493,17 +522,6 @@ export interface components {
              */
             updated_at: string;
         };
-        /** PartListOut */
-        PartListOut: {
-            /** Items */
-            items: components["schemas"]["PartOut"][];
-            /** Total */
-            total: number;
-            /** Limit */
-            limit: number;
-            /** Offset */
-            offset: number;
-        };
         /** PartRouteStepIn */
         PartRouteStepIn: {
             /** Step No */
@@ -512,10 +530,7 @@ export interface components {
             operation_id: number;
             /** Norm Minutes */
             norm_minutes: number | string;
-            /**
-             * Complexity
-             * @default null
-             */
+            /** Complexity */
             complexity?: number | null;
         };
         /** PartRouteStepOut */
@@ -789,7 +804,15 @@ export interface operations {
     };
     list_executors_api_executors_get: {
         parameters: {
-            query?: never;
+            query?: {
+                status?: string;
+                q?: string;
+                qualification?: string;
+                operations?: string;
+                operation_id?: number | null;
+                limit?: number;
+                offset?: number;
+            };
             header?: {
                 authorization?: string | null;
             };
@@ -804,7 +827,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ExecutorOut"][];
+                    "application/json": components["schemas"]["ExecutorListOut"];
                 };
             };
             /** @description Validation Error */

@@ -1,7 +1,7 @@
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import delete, or_, select
+from sqlalchemy import delete, exists, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -12,6 +12,7 @@ from app.models import Operation, PartRouteStep, Role, User, UserOperation
 from app.schemas import (
     AssignmentIn,
     AssignmentOut,
+    ExecutorListOut,
     ExecutorOut,
     OperationCreate,
     OperationOut,
@@ -21,6 +22,11 @@ from app.schemas import (
 router = APIRouter()
 
 EXECUTOR_ROLE = "executor"
+
+
+def _like(value: str) -> str:
+    escaped = value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{escaped}%"
 
 
 def to_operation(operation: Operation) -> OperationOut:
@@ -40,6 +46,7 @@ def to_assignment(row: UserOperation) -> AssignmentOut:
         operation_id=row.operation_id,
         code=row.operation.code,
         name=row.operation.name,
+        is_active=row.operation.is_active,
     )
 
 
@@ -48,11 +55,6 @@ def _clean_name(value: str) -> str:
     if not name:
         raise HTTPException(status_code=422, detail="Вкажіть назву.")
     return name
-
-
-def _like(value: str) -> str:
-    escaped = value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-    return f"%{escaped}%"
 
 
 async def _next_code(session: AsyncSession) -> str:
@@ -194,28 +196,97 @@ async def delete_operation(
     await session.commit()
 
 
-@router.get("/api/executors", response_model=list[ExecutorOut])
+@router.get("/api/executors", response_model=ExecutorListOut)
 async def list_executors(
+    status: str = "all",
+    q: str = "",
+    qualification: str = "all",
+    operations: str = "all",
+    operation_id: int | None = None,
+    limit: int = 50,
+    offset: int = 0,
     session: AsyncSession = Depends(get_session),
     _: User = Depends(require_route("executors.list")),
-) -> list[ExecutorOut]:
-    result = await session.scalars(
-        select(User)
-        .join(User.role)
-        .where(Role.code == EXECUTOR_ROLE)
-        .order_by(User.surname, User.name, User.id)
-    )
-    return [
-        ExecutorOut(
-            id=user.id,
-            surname=user.surname,
-            name=user.name,
-            employee_code=user.employee_code,
-            status=user.status,
-            qualification_level=user.qualification_level,
+) -> ExecutorListOut:
+    if status not in {"all", "active", "disabled"}:
+        raise HTTPException(status_code=422, detail="Оберіть фільтр стану.")
+    if qualification not in {"all", "1", "2", "3", "4", "5"}:
+        raise HTTPException(status_code=422, detail="Оберіть рівень кваліфікації.")
+    if operations not in {"all", "assigned", "none"}:
+        raise HTTPException(status_code=422, detail="Оберіть фільтр операцій.")
+    if limit < 1 or limit > 200:
+        raise HTTPException(status_code=422, detail="Ліміт має бути від 1 до 200.")
+    if offset < 0:
+        raise HTTPException(status_code=422, detail="Зсув не може бути від’ємним.")
+    statement = select(User).join(User.role).where(Role.code == EXECUTOR_ROLE)
+    if status != "all":
+        statement = statement.where(User.status == status)
+    if qualification != "all":
+        statement = statement.where(User.qualification_level == int(qualification))
+    assigned_exists = exists().where(UserOperation.user_id == User.id)
+    if operations == "assigned":
+        statement = statement.where(assigned_exists)
+    elif operations == "none":
+        statement = statement.where(~assigned_exists)
+    if operation_id is not None:
+        statement = statement.where(
+            exists().where(
+                UserOperation.user_id == User.id,
+                UserOperation.operation_id == operation_id,
+            )
         )
-        for user in result
-    ]
+    needle = q.strip()
+    if needle:
+        pattern = _like(needle)
+        statement = statement.where(
+            or_(
+                User.surname.ilike(pattern, escape="\\"),
+                User.name.ilike(pattern, escape="\\"),
+                User.employee_code.ilike(pattern, escape="\\"),
+                exists().where(
+                    UserOperation.user_id == User.id,
+                    UserOperation.operation_id == Operation.id,
+                    or_(
+                        Operation.code.ilike(pattern, escape="\\"),
+                        Operation.name.ilike(pattern, escape="\\"),
+                    ),
+                ),
+            )
+        )
+    total = int(await session.scalar(select(func.count()).select_from(statement.subquery())) or 0)
+    users = list(
+        await session.scalars(
+            statement.order_by(User.surname, User.name, User.id).limit(limit).offset(offset)
+        )
+    )
+    operations_by_user: dict[int, list[AssignmentOut]] = {user.id: [] for user in users}
+    if users:
+        assigned = await session.scalars(
+            select(UserOperation)
+            .options(selectinload(UserOperation.operation))
+            .where(UserOperation.user_id.in_([user.id for user in users]))
+            .join(UserOperation.operation)
+            .order_by(Operation.code, Operation.id)
+        )
+        for row in assigned:
+            operations_by_user[row.user_id].append(to_assignment(row))
+    return ExecutorListOut(
+        items=[
+            ExecutorOut(
+                id=user.id,
+                surname=user.surname,
+                name=user.name,
+                employee_code=user.employee_code,
+                status=user.status,
+                qualification_level=user.qualification_level,
+                operations=operations_by_user[user.id],
+            )
+            for user in users
+        ],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
 
 
 async def _assignments(session: AsyncSession, user_id: int) -> list[AssignmentOut]:
@@ -258,13 +329,14 @@ async def replace_user_operations(
             await session.scalars(select(Operation).where(Operation.id.in_(seen)))
         )
     found = {operation.id: operation for operation in operations}
+    previous = await _assignments(session, user_id)
+    already = {row.operation_id for row in previous}
     for operation_id in seen:
         operation = found.get(operation_id)
         if operation is None:
             raise HTTPException(status_code=422, detail="Такої операції немає.")
-        if not operation.is_active:
+        if not operation.is_active and operation_id not in already:
             raise HTTPException(status_code=422, detail="Операція вимкнена.")
-    previous = await _assignments(session, user_id)
     old_codes = sorted(row.code for row in previous)
     new_codes = sorted(found[item.operation_id].code for item in payload)
     await session.execute(delete(UserOperation).where(UserOperation.user_id == user_id))
