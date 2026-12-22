@@ -29,6 +29,49 @@ export function workPace(
   return end ? "on_time" : null
 }
 
+export type StepClock = {
+  status: string
+  spent_minutes?: number | null
+  clock_started_at?: string | null
+  broken?: boolean
+  finished_at?: string | null
+}
+
+export function stepWorkMinutes(step: StepClock, now = Date.now()) {
+  const accrued = step.spent_minutes ?? 0
+  if (step.broken || !step.clock_started_at) return accrued
+  const started = new Date(step.clock_started_at).getTime()
+  if (!Number.isFinite(started)) return accrued
+  return accrued + Math.max(0, Math.floor((now - started) / 60000))
+}
+
+function stepHasWork(step: StepClock) {
+  return (
+    step.status === "in_progress" ||
+    step.status === "done" ||
+    Boolean(step.clock_started_at) ||
+    (step.spent_minutes ?? 0) > 0 ||
+    Boolean(step.finished_at)
+  )
+}
+
+export function formatStepWork(step: StepClock, now = Date.now()) {
+  if (!stepHasWork(step)) return "—"
+  return `${stepWorkMinutes(step, now)} хв`
+}
+
+export function stepWorkPace(
+  step: StepClock,
+  plannedMinutes: string | number | null | undefined,
+  now = Date.now(),
+): "on_time" | "late" | null {
+  if (!stepHasWork(step) || plannedMinutes == null || plannedMinutes === "") return null
+  const planned = Number(plannedMinutes)
+  if (!Number.isFinite(planned) || planned < 0) return null
+  if (stepWorkMinutes(step, now) > planned) return "late"
+  return step.status === "done" || step.finished_at ? "on_time" : null
+}
+
 export function formatWorkMinutes(start: string | null | undefined, end: string | null | undefined) {
   if (!start || !end) return "—"
   const ms = new Date(end).getTime() - new Date(start).getTime()

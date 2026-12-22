@@ -3,7 +3,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 
-import { formatWhen, formatWorkMinutes, workPace } from "./order-time"
+import { formatStepWork, formatWhen, stepWorkPace } from "./order-time"
 
 type OrderStep = components["schemas"]["OrderStepOut"]
 
@@ -88,7 +88,7 @@ export function OrderChain({
     >
       {steps.map((step, index) => {
         const tone = chainTone(step.status)
-        const pace = workPace(step.started_at, step.finished_at, step.planned_minutes)
+        const pace = stepWorkPace(step, step.planned_minutes)
         return (
           <li key={step.id} className="flex shrink-0 items-center gap-2">
             <div
@@ -135,11 +135,11 @@ export function OrderChain({
                   {step.qty_in} шт · {formatMinutes(step.planned_minutes)} хв
                 </p>
               ) : null}
-              {!compact || step.started_at || step.finished_at ? (
+              {!compact || step.started_at || step.finished_at || (step.spent_minutes ?? 0) > 0 || step.clock_started_at ? (
                 <div className="grid gap-0.5 text-xs text-muted-foreground">
                   <p>Взяв: {formatWhen(step.started_at)}</p>
                   <p>Передав: {formatWhen(step.finished_at)}</p>
-                  <p>Робота: {formatWorkMinutes(step.started_at, step.finished_at)}</p>
+                  <p>Робота: {formatStepWork(step)}</p>
                   {pace === "on_time" ? (
                     <Badge className="w-fit bg-success/15 text-success">У нормі</Badge>
                   ) : null}

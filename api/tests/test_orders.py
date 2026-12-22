@@ -18,6 +18,20 @@ async def take_step(client, headers, step_id: int) -> dict:
     return started.json()
 
 
+def rewind_clock(step_id: int, minutes: int = 0, seconds: int = 0) -> None:
+    with psycopg.connect(_db_url(), autocommit=True) as connection:
+        connection.execute(
+            """
+            UPDATE order_steps
+            SET clock_started_at = clock_started_at
+                - make_interval(mins => %s)
+                - make_interval(secs => %s)
+            WHERE id = %s
+            """,
+            (minutes, seconds, step_id),
+        )
+
+
 async def make_part(client, admin, code: str, name: str, steps: list[tuple[str, str]]) -> dict:
     created = await client.post(
         "/api/parts",
@@ -223,7 +237,7 @@ async def test_zero_good_closes_order_and_skips_rest(client, admin) -> None:
     finished = await client.post(
         f"/api/order-steps/{order['steps'][0]['id']}/finish",
         headers=admin,
-        json={"qty_good": 0, "qty_scrap": 8},
+        json={"qty_good": 0, "qty_scrap": 8, "scrap_note": "Розмір"},
     )
     assert finished.status_code == 200
     body = finished.json()
@@ -265,6 +279,13 @@ async def test_finish_requires_matching_quantities(client, admin) -> None:
     )
     assert bad.status_code == 422
     assert bad.json()["detail"] == "Придатні й брак разом мають дорівнювати кількості кроку."
+    missing_reason = await client.post(
+        f"/api/order-steps/{order['steps'][0]['id']}/finish",
+        headers=admin,
+        json={"qty_good": 3, "qty_scrap": 1},
+    )
+    assert missing_reason.status_code == 422
+    assert missing_reason.json()["detail"] == "Вкажіть причину браку."
 
 
 @pytest.mark.asyncio
@@ -478,13 +499,13 @@ async def test_correct_scrap_updates_next_assigned_step(client, admin) -> None:
     finished = await client.post(
         f"/api/order-steps/{order['steps'][0]['id']}/finish",
         headers=admin,
-        json={"qty_good": 8, "qty_scrap": 2},
+        json={"qty_good": 8, "qty_scrap": 2, "scrap_note": "Розмір"},
     )
     assert float(finished.json()["steps"][1]["planned_minutes"]) == 32
     corrected = await client.patch(
         f"/api/order-steps/{order['steps'][0]['id']}/quantities",
         headers=admin,
-        json={"qty_good": 7, "qty_scrap": 3},
+        json={"qty_good": 7, "qty_scrap": 3, "scrap_note": "Поверхня"},
     )
     assert corrected.status_code == 200
     assert corrected.json()["steps"][1]["qty_in"] == 7
@@ -618,6 +639,9 @@ async def test_pause_drops_load_and_resume_keeps_assignee(client, admin) -> None
             json={"items": [{"part_id": part["id"], "quantity": 3}]},
         )
     ).json()[0]
+    step_id = order["steps"][0]["id"]
+    await take_step(client, admin, step_id)
+    rewind_clock(step_id, seconds=50)
     paused = await client.patch(
         f"/api/orders/{order['id']}",
         headers=admin,
@@ -625,6 +649,9 @@ async def test_pause_drops_load_and_resume_keeps_assignee(client, admin) -> None
     )
     assert paused.status_code == 200
     assert paused.json()["status"] == "paused"
+    paused_step = paused.json()["steps"][0]
+    assert paused_step["clock_started_at"] is None
+    assert paused_step["spent_minutes"] == 0
     load = await client.get("/api/orders/load", headers=admin)
     person = next(row for row in load.json() if row["id"] == worker["id"])
     assert float(person["open_minutes"]) == 0
@@ -634,6 +661,16 @@ async def test_pause_drops_load_and_resume_keeps_assignee(client, admin) -> None
         json={"status": "in_progress"},
     )
     assert resumed.json()["steps"][0]["assignee_id"] == worker["id"]
+    assert resumed.json()["steps"][0]["clock_started_at"] is not None
+    rewind_clock(step_id, seconds=50)
+    paused_again = await client.patch(
+        f"/api/orders/{order['id']}",
+        headers=admin,
+        json={"status": "paused"},
+    )
+    again_step = paused_again.json()["steps"][0]
+    assert again_step["clock_started_at"] is None
+    assert again_step["spent_minutes"] >= 1
     listed = await client.get("/api/orders?unassigned=true", headers=admin)
     assert listed.json()["total"] == 0
 
@@ -830,6 +867,9 @@ async def test_orders_require_auth(client) -> None:
             json={"qty_good": 1, "qty_scrap": 0},
         )
     ).status_code == 401
+    assert (await client.post("/api/orders/launch", json={"ids": [1]})).status_code == 401
+    assert (await client.post("/api/order-steps/1/break")).status_code == 401
+    assert (await client.post("/api/order-steps/1/repair")).status_code == 401
     assert (await client.get("/api/me/tasks")).status_code == 401
 
 
@@ -873,6 +913,47 @@ async def test_executor_cannot_start_or_finish_another_persons_step(client, admi
     assert finished.status_code == 403
     assert finished.json()["detail"] == "Немає доступу."
     assert second["id"] != first["id"]
+
+
+@pytest.mark.asyncio
+async def test_executor_cannot_launch_break_or_repair(client, admin) -> None:
+    part = await make_part(client, admin, "ORD-24B", "Болт", [("Балансування", "10")])
+    await make_executor(
+        client,
+        admin,
+        surname="Бахмач",
+        code="EXEC74",
+        phone="+380501110074",
+        operations=["Балансування"],
+    )
+    headers = await login(client, "EXEC74")
+    draft = (
+        await client.post(
+            "/api/orders",
+            headers=admin,
+            json={"items": [{"part_id": part["id"], "quantity": 2}], "launch": False},
+        )
+    ).json()[0]
+    launched = await client.post("/api/orders/launch", headers=headers, json={"ids": [draft["id"]]})
+    assert launched.status_code == 403
+    assert launched.json()["detail"] == "Немає доступу."
+    order = (
+        await client.post(
+            "/api/orders",
+            headers=admin,
+            json={"items": [{"part_id": part["id"], "quantity": 2}]},
+        )
+    ).json()[0]
+    step_id = order["steps"][0]["id"]
+    await take_step(client, admin, step_id)
+    broken = await client.post(f"/api/order-steps/{step_id}/break", headers=headers)
+    assert broken.status_code == 403
+    assert broken.json()["detail"] == "Немає доступу."
+    marked = await client.post(f"/api/order-steps/{step_id}/break", headers=admin)
+    assert marked.status_code == 200
+    repaired = await client.post(f"/api/order-steps/{step_id}/repair", headers=headers)
+    assert repaired.status_code == 403
+    assert repaired.json()["detail"] == "Немає доступу."
 
 
 @pytest.mark.asyncio
@@ -942,7 +1023,7 @@ async def test_correct_quantities_only_while_order_open(client, admin) -> None:
     finished = await client.post(
         f"/api/order-steps/{order['steps'][0]['id']}/finish",
         headers=admin,
-        json={"qty_good": 8, "qty_scrap": 2},
+        json={"qty_good": 8, "qty_scrap": 2, "scrap_note": "Розмір"},
     )
     assert finished.status_code == 200
     cancelled = await client.patch(
@@ -954,14 +1035,99 @@ async def test_correct_quantities_only_while_order_open(client, admin) -> None:
     denied = await client.patch(
         f"/api/order-steps/{order['steps'][0]['id']}/quantities",
         headers=admin,
-        json={"qty_good": 7, "qty_scrap": 3},
+        json={"qty_good": 7, "qty_scrap": 3, "scrap_note": "Поверхня"},
     )
     assert denied.status_code == 422
-    assert denied.json()["detail"] == "Виправити можна лише завдання в роботі або на паузі."
+    assert denied.json()["detail"] == "Виправити можна лише завдання в роботі, на паузі або вже закрите."
     listed = await client.get(f"/api/orders/{order['id']}", headers=admin)
     assert listed.json()["steps"][0]["qty_good"] == 8
     assert listed.json()["steps"][1]["status"] == "queued"
     assert listed.json()["steps"][1]["qty_in"] == 8
+
+
+@pytest.mark.asyncio
+async def test_correct_last_step_after_order_done(client, admin) -> None:
+    part = await make_part(client, admin, "ORD-20B", "Болт", [("Балансування", "10")])
+    await make_executor(
+        client,
+        admin,
+        surname="Бахмач",
+        code="EXEC46B",
+        phone="+380501110146",
+        operations=["Балансування"],
+    )
+    order = (
+        await client.post(
+            "/api/orders",
+            headers=admin,
+            json={"items": [{"part_id": part["id"], "quantity": 4}]},
+        )
+    ).json()[0]
+    await take_step(client, admin, order["steps"][0]["id"])
+    finished = await client.post(
+        f"/api/order-steps/{order['steps'][0]['id']}/finish",
+        headers=admin,
+        json={"qty_good": 4, "qty_scrap": 0},
+    )
+    assert finished.status_code == 200
+    assert finished.json()["status"] == "done"
+    corrected = await client.patch(
+        f"/api/order-steps/{order['steps'][0]['id']}/quantities",
+        headers=admin,
+        json={"qty_good": 3, "qty_scrap": 1, "scrap_note": "Розмір"},
+    )
+    assert corrected.status_code == 200
+    body = corrected.json()
+    assert body["status"] == "done"
+    assert body["qty_finished"] == 3
+    assert body["qty_scrap"] == 1
+    assert body["steps"][0]["scrap_note"] == "Розмір"
+
+
+@pytest.mark.asyncio
+async def test_correct_all_scrap_reopens_later_steps(client, admin) -> None:
+    part = await make_part(
+        client,
+        admin,
+        "ORD-20C",
+        "Болт",
+        [("Балансування", "10"), ("Вирубування", "4")],
+    )
+    await make_executor(
+        client,
+        admin,
+        surname="Бахмач",
+        code="EXEC46C",
+        phone="+380501110147",
+        operations=["Балансування", "Вирубування"],
+    )
+    order = (
+        await client.post(
+            "/api/orders",
+            headers=admin,
+            json={"items": [{"part_id": part["id"], "quantity": 4}]},
+        )
+    ).json()[0]
+    await take_step(client, admin, order["steps"][0]["id"])
+    finished = await client.post(
+        f"/api/order-steps/{order['steps'][0]['id']}/finish",
+        headers=admin,
+        json={"qty_good": 0, "qty_scrap": 4, "scrap_note": "Розмір"},
+    )
+    assert finished.status_code == 200
+    assert finished.json()["status"] == "done"
+    assert finished.json()["steps"][1]["status"] == "skipped"
+    corrected = await client.patch(
+        f"/api/order-steps/{order['steps'][0]['id']}/quantities",
+        headers=admin,
+        json={"qty_good": 3, "qty_scrap": 1, "scrap_note": "Поверхня"},
+    )
+    assert corrected.status_code == 200
+    body = corrected.json()
+    assert body["status"] == "in_progress"
+    assert body["qty_current"] == 3
+    assert body["steps"][1]["status"] == "assigned"
+    assert body["steps"][1]["qty_in"] == 3
 
 
 @pytest.mark.asyncio
@@ -1356,4 +1522,196 @@ async def test_cannot_assign_in_progress_step_to_busy_person(client, admin) -> N
     still = await client.get(f"/api/orders/{first['id']}", headers=admin)
     assert still.json()["steps"][0]["assignee_id"] == first_assignee
     assert still.json()["steps"][0]["status"] == "in_progress"
+
+
+@pytest.mark.asyncio
+async def test_create_without_launch_stays_draft_until_launch(client, admin) -> None:
+    part = await make_part(client, admin, "ORD-30", "Болт", [("Балансування", "10")])
+    worker = await make_executor(
+        client,
+        admin,
+        surname="Бахмач",
+        code="EXEC70",
+        phone="+380501110070",
+        operations=["Балансування"],
+    )
+    created = await client.post(
+        "/api/orders",
+        headers=admin,
+        json={
+            "launch": False,
+            "items": [
+                {
+                    "part_id": part["id"],
+                    "quantity": 6,
+                    "project": "2026 442R",
+                    "material": "ст 45",
+                    "hot": True,
+                }
+            ],
+        },
+    )
+    assert created.status_code == 201
+    draft = created.json()[0]
+    assert draft["status"] == "draft"
+    assert draft["hot"] is True
+    assert draft["project"] == "2026 442R"
+    assert draft["material"] == "ст 45"
+    assert draft["steps"][0]["status"] == "waiting"
+    assert draft["steps"][0]["assignee_id"] is None
+    hidden = await client.get("/api/orders", headers=admin)
+    assert hidden.json()["total"] == 0
+    listed = await client.get("/api/orders?drafts=true", headers=admin)
+    assert listed.json()["total"] == 1
+    blocked = await client.post(
+        f"/api/order-steps/{draft['steps'][0]['id']}/start",
+        headers=admin,
+    )
+    assert blocked.status_code == 422
+    launched = await client.post(
+        "/api/orders/launch",
+        headers=admin,
+        json={"ids": [draft["id"]]},
+    )
+    assert launched.status_code == 200
+    order = launched.json()[0]
+    assert order["status"] == "in_progress"
+    assert order["steps"][0]["status"] == "assigned"
+    assert order["steps"][0]["assignee_id"] == worker["id"]
+    again = await client.post("/api/orders/launch", headers=admin, json={"ids": [draft["id"]]})
+    assert again.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_hot_toggle_and_search_by_project(client, admin) -> None:
+    part = await make_part(client, admin, "ORD-31", "Вал", [("Балансування", "10")])
+    created = await client.post(
+        "/api/orders",
+        headers=admin,
+        json={
+            "items": [
+                {
+                    "part_id": part["id"],
+                    "quantity": 2,
+                    "project": "2026 451R",
+                    "material": "ст 40Х",
+                }
+            ]
+        },
+    )
+    order = created.json()[0]
+    patched = await client.patch(
+        f"/api/orders/{order['id']}",
+        headers=admin,
+        json={"hot": True},
+    )
+    assert patched.status_code == 200
+    assert patched.json()["hot"] is True
+    found = await client.get("/api/orders?q=451R", headers=admin)
+    assert found.json()["total"] == 1
+    assert found.json()["items"][0]["id"] == order["id"]
+
+
+@pytest.mark.asyncio
+async def test_breakdown_stops_finish_until_repair(client, admin) -> None:
+    part = await make_part(client, admin, "ORD-32", "Болт", [("Балансування", "10")])
+    await make_executor(
+        client,
+        admin,
+        surname="Бахмач",
+        code="EXEC71",
+        phone="+380501110071",
+        operations=["Балансування"],
+    )
+    order = (
+        await client.post(
+            "/api/orders",
+            headers=admin,
+            json={"items": [{"part_id": part["id"], "quantity": 3}]},
+        )
+    ).json()[0]
+    step_id = order["steps"][0]["id"]
+    await take_step(client, admin, step_id)
+    broken = await client.post(f"/api/order-steps/{step_id}/break", headers=admin)
+    assert broken.status_code == 200
+    assert broken.json()["steps"][0]["broken"] is True
+    assert broken.json()["steps"][0]["clock_started_at"] is None
+    blocked = await client.post(
+        f"/api/order-steps/{step_id}/finish",
+        headers=admin,
+        json={"qty_good": 3, "qty_scrap": 0},
+    )
+    assert blocked.status_code == 422
+    assert blocked.json()["detail"] == "Спочатку полагодьте крок."
+    repaired = await client.post(f"/api/order-steps/{step_id}/repair", headers=admin)
+    assert repaired.status_code == 200
+    assert repaired.json()["steps"][0]["broken"] is False
+    assert repaired.json()["steps"][0]["clock_started_at"] is not None
+    finished = await client.post(
+        f"/api/order-steps/{step_id}/finish",
+        headers=admin,
+        json={"qty_good": 3, "qty_scrap": 0, "scrap_note": "Розмір"},
+    )
+    assert finished.status_code == 200
+    assert finished.json()["status"] == "done"
+
+
+@pytest.mark.asyncio
+async def test_transfer_in_progress_keeps_minutes_and_requires_take(client, admin) -> None:
+    part = await make_part(client, admin, "ORD-33", "Болт", [("Балансування", "10")])
+    first = await make_executor(
+        client,
+        admin,
+        surname="Бахмач",
+        code="EXEC72",
+        phone="+380501110072",
+        operations=["Балансування"],
+    )
+    second = await make_executor(
+        client,
+        admin,
+        surname="Коляда",
+        code="EXEC73",
+        phone="+380501110073",
+        operations=["Балансування"],
+    )
+    order = (
+        await client.post(
+            "/api/orders",
+            headers=admin,
+            json={"items": [{"part_id": part["id"], "quantity": 2}]},
+        )
+    ).json()[0]
+    step_id = order["steps"][0]["id"]
+    assigned_id = order["steps"][0]["assignee_id"]
+    other_id = second["id"] if assigned_id == first["id"] else first["id"]
+    await take_step(client, admin, step_id)
+    rewind_clock(step_id, 5)
+    before = (await client.get(f"/api/orders/{order['id']}", headers=admin)).json()["steps"][0]
+    moved = await client.post(
+        f"/api/order-steps/{step_id}/assign",
+        headers=admin,
+        json={"user_id": other_id},
+    )
+    assert moved.status_code == 200
+    body = moved.json()
+    step = body["steps"][0]
+    assert step["assignee_id"] == other_id
+    assert step["status"] == "assigned"
+    assert step["started_at"] is None
+    assert step["clock_started_at"] is None
+    assert step["spent_minutes"] >= 5
+    assert step["spent_minutes"] >= (before["spent_minutes"] or 0)
+    assert body["last_handoff_step_no"] == 1
+    assert body["last_handoff_from"]
+    assert body["last_handoff_to"]
+    early = await client.post(
+        f"/api/order-steps/{step_id}/finish",
+        headers=admin,
+        json={"qty_good": 2, "qty_scrap": 0},
+    )
+    assert early.status_code == 422
+    taken = await take_step(client, admin, step_id)
+    assert taken["status"] == "in_progress"
+    assert taken["spent_minutes"] >= step["spent_minutes"]
 

@@ -1,4 +1,4 @@
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
@@ -14,6 +14,7 @@ from app.pages import allows
 from app.schemas import (
     ExecutorLoadOut,
     OrderCreate,
+    OrderLaunchIn,
     OrderListOut,
     OrderOut,
     OrderStatusPatch,
@@ -50,6 +51,30 @@ def _person_name(user: User | None) -> str | None:
     if user is None:
         return None
     return " ".join(part for part in (user.surname, user.name) if part)
+
+
+def _elapsed_seconds(started: datetime | None, now: datetime) -> int:
+    if started is None:
+        return 0
+    return max(0, int((now - started).total_seconds()))
+
+
+def freeze_clock(step: OrderStep, now: datetime | None = None) -> None:
+    moment = now or _now()
+    if step.clock_started_at is None:
+        return
+    total = (step.spent_minutes or 0) * 60 + _elapsed_seconds(step.clock_started_at, moment)
+    step.spent_minutes = total // 60
+    step.spent_seconds = total % 60
+    step.clock_started_at = None
+
+
+def start_clock(step: OrderStep, now: datetime | None = None) -> None:
+    if step.clock_started_at is not None:
+        return
+    moment = now or _now()
+    remainder = step.spent_seconds or 0
+    step.clock_started_at = moment - timedelta(seconds=remainder)
 
 
 async def lock_dispatch(session: AsyncSession) -> None:
@@ -133,7 +158,10 @@ def to_step(step: OrderStep) -> OrderStepOut:
         status=step.status,  # type: ignore[arg-type]
         assigned_at=step.assigned_at,
         started_at=step.started_at,
+        clock_started_at=step.clock_started_at,
         finished_at=step.finished_at,
+        broken=bool(step.broken),
+        spent_minutes=int(step.spent_minutes or 0),
     )
 
 
@@ -151,12 +179,18 @@ def to_order(order: Order, *, with_steps: bool = False) -> OrderOut:
         quantity=order.quantity,
         planned_on=order.planned_on,
         status=order.status,  # type: ignore[arg-type]
+        hot=bool(order.hot),
+        project=order.project or "",
+        material=order.material or "",
         qty_current=_qty_current(order),
         qty_scrap=_qty_scrap(order),
         qty_finished=_qty_finished(order),
         current_step_no=None if current is None else current.step_no,
         current_operation=current_operation,
         current_assignee=None if current is None else _person_name(current.assignee),
+        last_handoff_step_no=order.last_handoff_step_no,
+        last_handoff_from=order.last_handoff_from,
+        last_handoff_to=order.last_handoff_to,
         created_at=order.created_at,
         steps=[to_step(step) for step in sorted(order.steps, key=lambda row: row.step_no)]
         if with_steps
@@ -261,9 +295,12 @@ async def pick_assignee(session: AsyncSession, operation_id: int) -> User | None
 
 
 def _clear_assignment(step: OrderStep) -> None:
+    freeze_clock(step)
     step.assignee_id = None
+    step.assignee = None
     step.assigned_at = None
     step.started_at = None
+    step.broken = False
     if step.status in OPEN_STEP:
         step.status = "queued"
 
@@ -303,10 +340,14 @@ async def assign_step(session: AsyncSession, step: OrderStep) -> None:
         _clear_assignment(step)
         step.status = "queued"
         return
+    freeze_clock(step)
     step.assignee_id = picked.id
+    step.assignee = picked
     step.status = "assigned"
     step.assigned_at = _now()
     step.started_at = None
+    step.clock_started_at = None
+    step.broken = False
 
 
 async def plan_waiting_step(session: AsyncSession, step: OrderStep, qty_in: int) -> None:
@@ -320,6 +361,7 @@ async def plan_waiting_step(session: AsyncSession, step: OrderStep, qty_in: int)
     if picked is None:
         return
     step.assignee_id = picked.id
+    step.assignee = picked
     step.assigned_at = _now()
     step.started_at = None
     await session.flush()
@@ -332,6 +374,8 @@ async def open_step(session: AsyncSession, step: OrderStep, qty_in: int) -> None
         if step.assigned_at is None:
             step.assigned_at = _now()
         step.started_at = None
+        step.clock_started_at = None
+        step.broken = False
         return
     step.status = "queued"
     await assign_step(session, step)
@@ -435,12 +479,13 @@ async def list_orders(
     status: str = "all",
     unassigned: bool = False,
     assignee_id: int | None = None,
+    drafts: bool = False,
     limit: int = 50,
     offset: int = 0,
     session: AsyncSession = Depends(get_session),
     _: User = Depends(require_route("orders.list")),
 ) -> OrderListOut:
-    if status not in {"all", "in_progress", "paused", "done", "cancelled"}:
+    if status not in {"all", "draft", "in_progress", "paused", "done", "cancelled"}:
         raise HTTPException(status_code=422, detail="Оберіть фільтр стану.")
     if limit < 1 or limit > 200:
         raise HTTPException(status_code=422, detail="Ліміт має бути від 1 до 200.")
@@ -452,6 +497,8 @@ async def list_orders(
     )
     if status != "all":
         statement = statement.where(Order.status == status)
+    elif not drafts:
+        statement = statement.where(Order.status != "draft")
     if unassigned:
         statement = statement.where(
             Order.status == "in_progress",
@@ -468,6 +515,8 @@ async def list_orders(
             Order.number.ilike(pattern, escape="\\")
             | Part.code.ilike(pattern, escape="\\")
             | Part.name.ilike(pattern, escape="\\")
+            | Order.project.ilike(pattern, escape="\\")
+            | Order.material.ilike(pattern, escape="\\")
         )
     total = await session.scalar(select(func.count()).select_from(statement.subquery()))
     rows = list(
@@ -513,6 +562,42 @@ async def list_load(
     return result
 
 
+async def _copy_route(session: AsyncSession, order: Order, route: list[PartRouteStep]) -> None:
+    for route_step in route:
+        session.add(
+            OrderStep(
+                order_id=order.id,
+                step_no=route_step.step_no,
+                operation_id=route_step.operation_id,
+                operation_code=route_step.operation.code,
+                operation_name=route_step.operation.name,
+                norm_minutes=route_step.norm_minutes,
+                status="waiting",
+            )
+        )
+    await session.flush()
+
+
+async def _launch_order(session: AsyncSession, order: Order) -> None:
+    if order.status != "draft":
+        raise HTTPException(status_code=422, detail="Запустити можна лише незапущене завдання.")
+    part = order.part if order.part is not None else await session.get(Part, order.part_id)
+    if part is None:
+        raise HTTPException(status_code=404, detail="Такої деталі немає.")
+    await _route_for_launch(session, part)
+    order.status = "in_progress"
+    steps = sorted(order.steps, key=lambda row: row.step_no)
+    if not steps:
+        raise HTTPException(status_code=422, detail="У деталі немає маршруту.")
+    first = steps[0]
+    first.status = "queued"
+    await open_step(session, first, order.quantity)
+    await session.flush()
+    for step in steps[1:]:
+        await plan_waiting_step(session, step, order.quantity)
+    await session.flush()
+
+
 @router.post("/api/orders", response_model=list[OrderOut], status_code=201)
 async def create_orders(
     payload: OrderCreate,
@@ -532,42 +617,16 @@ async def create_orders(
             part_id=part.id,
             quantity=item.quantity,
             planned_on=planned_on,
-            status="in_progress",
+            status="draft",
+            hot=item.hot,
+            project=item.project.strip(),
+            material=item.material.strip(),
             created_by=current.id,
         )
         session.add(order)
         await session.flush()
-        for index, route_step in enumerate(route):
-            session.add(
-                OrderStep(
-                    order_id=order.id,
-                    step_no=route_step.step_no,
-                    operation_id=route_step.operation_id,
-                    operation_code=route_step.operation.code,
-                    operation_name=route_step.operation.name,
-                    norm_minutes=route_step.norm_minutes,
-                    status="waiting" if index else "queued",
-                )
-            )
-        await session.flush()
-        first = await session.scalar(
-            select(OrderStep)
-            .where(OrderStep.order_id == order.id)
-            .order_by(OrderStep.step_no)
-        )
-        assert first is not None
-        await open_step(session, first, item.quantity)
-        await session.flush()
-        later = list(
-            await session.scalars(
-                select(OrderStep)
-                .where(OrderStep.order_id == order.id, OrderStep.status == "waiting")
-                .order_by(OrderStep.step_no)
-            )
-        )
-        for step in later:
-            await plan_waiting_step(session, step, item.quantity)
-        await session.flush()
+        order.part = part
+        await _copy_route(session, order, route)
         record_audit(
             session,
             actor_id=current.id,
@@ -577,11 +636,41 @@ async def create_orders(
             new_value=order.number,
         )
         created.append(order)
+    if payload.launch:
+        for order in created:
+            loaded = await _order_or_404(session, order.id)
+            await _launch_order(session, loaded)
     await session.commit()
-    loaded = []
+    result = []
     for order in created:
-        loaded.append(to_order(await _order_or_404(session, order.id), with_steps=True))
-    return loaded
+        result.append(to_order(await _order_or_404(session, order.id), with_steps=True))
+    return result
+
+
+@router.post("/api/orders/launch", response_model=list[OrderOut])
+async def launch_orders(
+    payload: OrderLaunchIn,
+    session: AsyncSession = Depends(get_session),
+    current: User = Depends(require_route("orders.update")),
+) -> list[OrderOut]:
+    await lock_dispatch(session)
+    launched: list[Order] = []
+    for order_id in payload.ids:
+        order = await _order_or_404(session, order_id)
+        await _launch_order(session, order)
+        record_audit(
+            session,
+            actor_id=current.id,
+            entity_type="order",
+            entity_id=order.id,
+            action="updated",
+            field="status",
+            old_value="draft",
+            new_value="in_progress",
+        )
+        launched.append(order)
+    await session.commit()
+    return [to_order(await _order_or_404(session, order.id), with_steps=True) for order in launched]
 
 
 @router.get("/api/orders/{order_id}", response_model=OrderOut)
@@ -603,6 +692,26 @@ async def patch_order(
 ) -> OrderOut:
     await lock_dispatch(session)
     order = await _order_or_404(session, order_id)
+    if payload.status is None and payload.hot is None:
+        raise HTTPException(status_code=422, detail="Немає що змінити.")
+    if payload.hot is not None and payload.hot != order.hot:
+        old_hot = order.hot
+        order.hot = payload.hot
+        record_audit(
+            session,
+            actor_id=current.id,
+            entity_type="order",
+            entity_id=order.id,
+            action="updated",
+            field="hot",
+            old_value="так" if old_hot else "ні",
+            new_value="так" if payload.hot else "ні",
+        )
+    if payload.status is None:
+        await session.commit()
+        return to_order(await _order_or_404(session, order_id), with_steps=True)
+    if order.status == "draft":
+        raise HTTPException(status_code=422, detail="Спочатку запустіть завдання.")
     if order.status in {"done", "cancelled"}:
         raise HTTPException(status_code=422, detail="Це завдання уже закрито.")
     if payload.status == order.status:
@@ -626,6 +735,15 @@ async def patch_order(
                     )
     old = order.status
     order.status = payload.status
+    now = _now()
+    if payload.status == "paused":
+        for step in order.steps:
+            if step.status == "in_progress" and not step.broken:
+                freeze_clock(step, now)
+    if payload.status == "in_progress":
+        for step in order.steps:
+            if step.status == "in_progress" and not step.broken:
+                start_clock(step, now)
     if payload.status == "cancelled":
         for step in order.steps:
             if step.status in {"waiting", "queued", "assigned", "in_progress"}:
@@ -731,10 +849,24 @@ async def assign_manually(
         if busy is not None:
             raise HTTPException(status_code=422, detail="У людини вже є крок у роботі.")
     old = _person_name(step.assignee)
+    now = _now()
+    if step.status == "in_progress" and person.id != step.assignee_id:
+        freeze_clock(step, now)
+        step.status = "assigned"
+        step.started_at = None
+        step.broken = False
+        step.order.last_handoff_step_no = step.step_no
+        step.order.last_handoff_from = old
+        step.order.last_handoff_to = _person_name(person)
+    elif person.id != step.assignee_id and old:
+        step.order.last_handoff_step_no = step.step_no
+        step.order.last_handoff_from = old
+        step.order.last_handoff_to = _person_name(person)
     step.assignee_id = person.id
+    step.assignee = person
     if step.status == "queued":
         step.status = "assigned"
-    step.assigned_at = _now()
+    step.assigned_at = now
     record_audit(
         session,
         actor_id=current.id,
@@ -757,6 +889,8 @@ def _require_finish_quantities(step: OrderStep, payload: StepFinishIn) -> None:
             status_code=422,
             detail="Придатні й брак разом мають дорівнювати кількості кроку.",
         )
+    if payload.qty_scrap > 0 and not payload.scrap_note.strip():
+        raise HTTPException(status_code=422, detail="Вкажіть причину браку.")
 
 
 async def _apply_finish(
@@ -766,11 +900,14 @@ async def _apply_finish(
     actor: User,
 ) -> None:
     _require_finish_quantities(step, payload)
+    now = _now()
+    freeze_clock(step, now)
     step.qty_good = payload.qty_good
     step.qty_scrap = payload.qty_scrap
     step.scrap_note = payload.scrap_note.strip()
     step.status = "done"
-    step.finished_at = _now()
+    step.broken = False
+    step.finished_at = now
     if step.started_at is None:
         step.started_at = step.finished_at
     step.finished_by = actor.id
@@ -817,8 +954,11 @@ async def start_step(
                 status_code=422,
                 detail="Спочатку завершіть крок, який уже в роботі.",
             )
+    now = _now()
     step.status = "in_progress"
-    step.started_at = _now()
+    step.started_at = now
+    step.broken = False
+    start_clock(step, now)
     await session.commit()
     return to_step(await _step_or_404(session, step_id))
 
@@ -844,6 +984,8 @@ async def finish_step(
         raise HTTPException(status_code=403, detail="Немає доступу.")
     if step.status != "in_progress":
         raise HTTPException(status_code=422, detail="Спочатку візьміть крок у роботу.")
+    if step.broken:
+        raise HTTPException(status_code=422, detail="Спочатку полагодьте крок.")
     await _apply_finish(session, step, payload, current)
     record_audit(
         session,
@@ -868,10 +1010,10 @@ async def correct_quantities(
 ) -> OrderOut:
     await lock_dispatch(session)
     step = await _step_or_404(session, step_id)
-    if step.order.status not in {"in_progress", "paused"}:
+    if step.order.status not in {"in_progress", "paused", "done"}:
         raise HTTPException(
             status_code=422,
-            detail="Виправити можна лише завдання в роботі або на паузі.",
+            detail="Виправити можна лише завдання в роботі, на паузі або вже закрите.",
         )
     if step.status != "done":
         raise HTTPException(status_code=422, detail="Виправити можна лише закритий крок.")
@@ -949,3 +1091,60 @@ async def my_tasks(
         )
     )
     return [to_step(row) for row in rows]
+
+
+@router.post("/api/order-steps/{step_id}/break", response_model=OrderOut)
+async def break_step(
+    step_id: int,
+    session: AsyncSession = Depends(get_session),
+    current: User = Depends(require_route("order_steps.finish")),
+) -> OrderOut:
+    await lock_dispatch(session)
+    step = await _step_or_404(session, step_id)
+    if step.order.status != "in_progress":
+        raise HTTPException(status_code=422, detail="Завдання не в роботі.")
+    if step.status != "in_progress":
+        raise HTTPException(status_code=422, detail="Поломку можна відмітити лише на кроці в роботі.")
+    if step.broken:
+        raise HTTPException(status_code=422, detail="Крок уже позначено як поломку.")
+    freeze_clock(step)
+    step.broken = True
+    record_audit(
+        session,
+        actor_id=current.id,
+        entity_type="order",
+        entity_id=step.order_id,
+        action="updated",
+        field="broken",
+        new_value=str(step.step_no),
+    )
+    await session.commit()
+    return to_order(await _order_or_404(session, step.order_id), with_steps=True)
+
+
+@router.post("/api/order-steps/{step_id}/repair", response_model=OrderOut)
+async def repair_step(
+    step_id: int,
+    session: AsyncSession = Depends(get_session),
+    current: User = Depends(require_route("order_steps.finish")),
+) -> OrderOut:
+    await lock_dispatch(session)
+    step = await _step_or_404(session, step_id)
+    if step.order.status != "in_progress":
+        raise HTTPException(status_code=422, detail="Завдання не в роботі.")
+    if step.status != "in_progress" or not step.broken:
+        raise HTTPException(status_code=422, detail="Цей крок не на поломці.")
+    step.broken = False
+    start_clock(step)
+    record_audit(
+        session,
+        actor_id=current.id,
+        entity_type="order",
+        entity_id=step.order_id,
+        action="updated",
+        field="broken",
+        old_value=str(step.step_no),
+        new_value="",
+    )
+    await session.commit()
+    return to_order(await _order_or_404(session, step.order_id), with_steps=True)

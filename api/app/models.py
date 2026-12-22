@@ -136,7 +136,7 @@ class Order(Base):
     __table_args__ = (
         CheckConstraint("quantity > 0", name="ck_orders_quantity"),
         CheckConstraint(
-            "status IN ('in_progress', 'paused', 'done', 'cancelled')",
+            "status IN ('draft', 'in_progress', 'paused', 'done', 'cancelled')",
             name="ck_orders_status",
         ),
     )
@@ -147,6 +147,12 @@ class Order(Base):
     quantity: Mapped[int] = mapped_column(Integer)
     planned_on: Mapped[date] = mapped_column(Date)
     status: Mapped[str] = mapped_column(String(16))
+    hot: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    project: Mapped[str] = mapped_column(String(200), default="", server_default="")
+    material: Mapped[str] = mapped_column(String(200), default="", server_default="")
+    last_handoff_step_no: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    last_handoff_from: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    last_handoff_to: Mapped[str | None] = mapped_column(String(200), nullable=True)
     created_by: Mapped[int | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
@@ -172,6 +178,11 @@ class OrderStep(Base):
             "status IN ('waiting', 'queued', 'assigned', 'in_progress', 'done', 'skipped')",
             name="ck_order_steps_status",
         ),
+        CheckConstraint("spent_minutes >= 0", name="ck_order_steps_spent"),
+        CheckConstraint(
+            "spent_seconds >= 0 AND spent_seconds < 60",
+            name="ck_order_steps_spent_seconds",
+        ),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -192,7 +203,11 @@ class OrderStep(Base):
     status: Mapped[str] = mapped_column(String(16))
     assigned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    clock_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    broken: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    spent_minutes: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    spent_seconds: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     finished_by: Mapped[int | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )

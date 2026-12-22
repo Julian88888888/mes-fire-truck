@@ -37,6 +37,7 @@ type LoadRow = components["schemas"]["ExecutorLoadOut"]
 const PAGE_SIZE = 50
 
 const orderStatusLabel = {
+  draft: "Не запущено",
   in_progress: "У роботі",
   paused: "Призупинено",
   done: "Закрито",

@@ -1,0 +1,609 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { render, screen, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { MemoryRouter } from "react-router-dom"
+import { beforeEach, expect, test, vi } from "vitest"
+
+import { Toaster } from "@/components/ui/sonner"
+import type { PageProps } from "@/types"
+
+import { OrdersPage } from "./orders"
+
+const page = { id: "orders", path: "/orders", title: "Завдання", routes: [] }
+
+const props: PageProps = {
+  token: "token",
+  me: {
+    id: 1,
+    surname: "Тест",
+    name: "Адмін",
+    phone: "+380501110000",
+    employee_code: "ADMIN1",
+    role_id: 1,
+    role_name: "Адмін",
+    status: "active",
+    absence: "none",
+    qualification_level: null,
+  },
+  page,
+  sessionRoutes: [],
+  onLogout: () => {},
+}
+
+function step(partial: Record<string, unknown>) {
+  return {
+    id: 1,
+    order_id: 1,
+    order_number: "Н-0001",
+    part_code: "Д-002",
+    part_name: "Шайба",
+    step_no: 1,
+    operation_id: 1,
+    operation_code: "001",
+    operation_name: "Балансування",
+    norm_minutes: "8",
+    qty_in: 4,
+    qty_good: null,
+    qty_scrap: null,
+    scrap_note: "",
+    planned_minutes: "32",
+    assignee_id: 8,
+    assignee_name: "Бахмач",
+    status: "assigned",
+    assigned_at: "2026-12-22T10:00:00Z",
+    started_at: null,
+    clock_started_at: null,
+    finished_at: null,
+    broken: false,
+    spent_minutes: 0,
+    ...partial,
+  }
+}
+
+function order(partial: Record<string, unknown>) {
+  const quantity = typeof partial.quantity === "number" ? partial.quantity : 4
+  return {
+    id: 1,
+    number: "Н-0001",
+    part_id: 2,
+    part_code: "Д-002",
+    part_name: "Шайба",
+    quantity,
+    planned_on: "2026-12-22",
+    status: "in_progress",
+    hot: false,
+    project: "2026 442R",
+    material: "ст 45",
+    qty_current: quantity,
+    qty_scrap: 0,
+    qty_finished: null as number | null,
+    current_step_no: 1,
+    current_operation: "001 Балансування",
+    current_assignee: "Бахмач",
+    last_handoff_step_no: null,
+    last_handoff_from: null,
+    last_handoff_to: null,
+    created_at: "2026-12-22T10:00:00Z",
+    steps: [step({})],
+    ...partial,
+  }
+}
+
+const catalog = {
+  items: [
+    {
+      id: 11,
+      code: "В-10",
+      name: "Втулка В-10",
+      description: "",
+      is_active: true,
+      route_step_count: 2,
+      max_complexity: null,
+      created_at: "2026-12-22T10:00:00Z",
+      updated_at: "2026-12-22T10:00:00Z",
+    },
+    {
+      id: 12,
+      code: "К-22",
+      name: "Кільце К-22",
+      description: "",
+      is_active: true,
+      route_step_count: 2,
+      max_complexity: null,
+      created_at: "2026-12-22T10:00:00Z",
+      updated_at: "2026-12-22T10:00:00Z",
+    },
+    {
+      id: 13,
+      code: "FST1-10-04",
+      name: "Труба",
+      description: "",
+      is_active: true,
+      route_step_count: 1,
+      max_complexity: null,
+      created_at: "2026-12-22T10:00:00Z",
+      updated_at: "2026-12-22T10:00:00Z",
+    },
+  ],
+  total: 3,
+  limit: 200,
+  offset: 0,
+}
+
+let orders: ReturnType<typeof order>[] = [
+  order({
+    id: 1,
+    part_code: "FPN30-146-06",
+    part_name: "Патрубок",
+    quantity: 6,
+    hot: true,
+    steps: [step({ id: 11, order_id: 1, part_code: "FPN30-146-06", part_name: "Патрубок", qty_in: 6 })],
+  }),
+  order({ id: 2 }),
+  order({
+    id: 3,
+    part_code: "Д-003",
+    part_name: "Фланець",
+    quantity: 2,
+    status: "draft",
+    current_assignee: null,
+    steps: [
+      step({
+        id: 31,
+        order_id: 3,
+        part_code: "Д-003",
+        part_name: "Фланець",
+        status: "waiting",
+        assignee_id: null,
+        assignee_name: null,
+        qty_in: null,
+      }),
+    ],
+  }),
+]
+
+beforeEach(() => {
+  vi.restoreAllMocks()
+  orders = [
+    order({
+      id: 1,
+      part_code: "FPN30-146-06",
+      part_name: "Патрубок",
+      quantity: 6,
+      hot: true,
+      steps: [step({ id: 11, order_id: 1, part_code: "FPN30-146-06", part_name: "Патрубок", qty_in: 6 })],
+    }),
+    order({ id: 2 }),
+    order({
+      id: 3,
+      part_code: "Д-003",
+      part_name: "Фланець",
+      quantity: 2,
+      status: "draft",
+      current_assignee: null,
+      steps: [
+        step({
+          id: 31,
+          order_id: 3,
+          part_code: "Д-003",
+          part_name: "Фланець",
+          status: "waiting",
+          assignee_id: null,
+          assignee_name: null,
+          qty_in: null,
+        }),
+      ],
+    }),
+  ]
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const url = String(input)
+    const method = (init?.method ?? "GET").toUpperCase()
+    if (url.includes("/api/parts")) return new Response(JSON.stringify(catalog))
+    if (url.includes("/api/orders/launch") && method === "POST") {
+      const body = JSON.parse(String(init?.body ?? "{}")) as { ids: number[] }
+      orders = orders.map((row) =>
+        body.ids.includes(row.id as number)
+          ? {
+              ...row,
+              status: "in_progress",
+              qty_current: row.quantity,
+              steps: row.steps.map((item, index) =>
+                index === 0 ? { ...item, status: "assigned", assignee_name: "Бахмач", qty_in: row.quantity } : item,
+              ),
+            }
+          : row,
+      )
+      return new Response(JSON.stringify(orders.filter((row) => body.ids.includes(row.id as number))))
+    }
+    if (url.endsWith("/api/orders") && method === "POST") {
+      const created = [
+        order({
+          id: 20,
+          part_code: "В-10",
+          part_name: "Втулка В-10",
+          quantity: 12,
+          status: "draft",
+          project: "2026 451R",
+          material: "ст 45",
+          steps: [step({ id: 201, order_id: 20, status: "waiting", assignee_name: null, qty_in: null })],
+        }),
+        order({
+          id: 21,
+          part_code: "К-22",
+          part_name: "Кільце К-22",
+          quantity: 4,
+          status: "draft",
+          hot: true,
+          project: "2026 451R",
+          material: "ст 40Х",
+          steps: [step({ id: 211, order_id: 21, status: "waiting", assignee_name: null, qty_in: null })],
+        }),
+      ]
+      orders = [...orders, ...created]
+      return new Response(JSON.stringify(created), { status: 201 })
+    }
+    if (url.includes("/start") && method === "POST") {
+      orders = orders.map((row) =>
+        row.id === 2
+          ? { ...row, steps: [step({ id: 1, status: "in_progress", started_at: "2026-12-22T10:00:00Z", clock_started_at: "2026-12-22T10:00:00Z" })] }
+          : row,
+      )
+      return new Response(JSON.stringify(step({ status: "in_progress" })))
+    }
+    if (url.includes("/finish") && method === "POST") {
+      const body = JSON.parse(String(init?.body ?? "{}")) as {
+        qty_good: number
+        qty_scrap: number
+        scrap_note: string
+      }
+      orders = orders.map((row) =>
+        row.id === 2
+          ? {
+              ...row,
+              status: "done",
+              qty_current: body.qty_good,
+              qty_scrap: body.qty_scrap,
+              qty_finished: body.qty_good,
+              steps: [
+                step({
+                  id: 1,
+                  status: "done",
+                  qty_good: body.qty_good,
+                  qty_scrap: body.qty_scrap,
+                  scrap_note: body.scrap_note,
+                  started_at: "2026-12-22T10:00:00Z",
+                  finished_at: "2026-12-22T10:05:00Z",
+                  spent_minutes: 5,
+                }),
+              ],
+            }
+          : row,
+      )
+      return new Response(JSON.stringify(orders.find((row) => row.id === 2)))
+    }
+    if (/\/api\/orders\/\d+$/.test(url) && method === "PATCH") {
+      const id = Number(url.split("/").pop())
+      const body = JSON.parse(String(init?.body ?? "{}")) as { status?: string; hot?: boolean }
+      orders = orders.map((row) =>
+        row.id === id
+          ? {
+              ...row,
+              status: body.status ?? row.status,
+              hot: body.hot ?? row.hot,
+            }
+          : row,
+      )
+      return new Response(JSON.stringify(orders.find((row) => row.id === id)))
+    }
+    if (url.includes("/quantities") && method === "PATCH") {
+      const body = JSON.parse(String(init?.body ?? "{}")) as {
+        qty_good: number
+        qty_scrap: number
+        scrap_note: string
+      }
+      orders = orders.map((row) =>
+        row.id === 2
+          ? {
+              ...row,
+              status: "done",
+              qty_current: body.qty_good,
+              qty_scrap: body.qty_scrap,
+              qty_finished: body.qty_good,
+              steps: [
+                step({
+                  id: 1,
+                  status: "done",
+                  qty_in: 4,
+                  qty_good: body.qty_good,
+                  qty_scrap: body.qty_scrap,
+                  scrap_note: body.scrap_note,
+                  started_at: "2026-12-22T10:00:00Z",
+                  finished_at: "2026-12-22T10:05:00Z",
+                  spent_minutes: 5,
+                }),
+              ],
+            }
+          : row,
+      )
+      return new Response(JSON.stringify(orders.find((row) => row.id === 2)))
+    }
+    if (method === "DELETE") {
+      const id = Number(url.split("/").pop())
+      orders = orders.filter((row) => row.id !== id)
+      return new Response(null, { status: 204 })
+    }
+    if (url.includes("/api/orders")) {
+      return new Response(JSON.stringify({ items: orders, total: orders.length, limit: 200, offset: 0 }))
+    }
+    return new Response("[]")
+  })
+})
+
+function renderPage(path = "/orders") {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  return render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={[path]}>
+        <OrdersPage {...props} />
+        <Toaster />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  )
+}
+
+test("tasks page shows cards, filters and urgent parts first", async () => {
+  renderPage()
+  expect(await screen.findByRole("heading", { name: "Завдання" })).toBeInTheDocument()
+  expect(await screen.findByRole("button", { name: "Усі 3" })).toBeInTheDocument()
+  expect(screen.getByRole("button", { name: "Не запущені 1" })).toBeInTheDocument()
+  expect(screen.getByRole("button", { name: "Терміново 1" })).toBeInTheDocument()
+  const cards = screen.getAllByRole("article")
+  expect(cards[0]).toHaveTextContent("FPN30-146-06 Патрубок")
+  expect(screen.getByText("Д-003 Фланець · 2 шт")).toBeInTheDocument()
+  expect(screen.getByRole("button", { name: "Додати деталі" }).querySelector("svg")).toBeTruthy()
+  expect(screen.getAllByRole("button", { name: "Запустити" })[0]?.querySelector("svg")).toBeTruthy()
+  expect(screen.getAllByRole("button", { name: "Видалити" })[0]?.querySelector("svg")).toBeTruthy()
+})
+
+test("checked card checkbox paints the card bright yellow", async () => {
+  const user = userEvent.setup()
+  renderPage()
+  const card = (await screen.findByText("Д-002 Шайба · 4 шт")).closest("article")
+  expect(card).toBeTruthy()
+  expect(card).not.toHaveClass("bg-[var(--task-sel)]")
+  await user.click(within(card!).getByRole("checkbox", { name: "Вибрати Д-002 Шайба" }))
+  expect(card).toHaveClass("bg-[var(--task-sel)]")
+})
+
+test("unlaunched part cannot be taken into work", async () => {
+  const user = userEvent.setup()
+  renderPage()
+  const card = (await screen.findByText("Д-003 Фланець · 2 шт")).closest("article")
+  expect(card).toBeTruthy()
+  await user.click(within(card!).getByRole("button", { name: /Крок 1/ }))
+  expect(await screen.findByText("Незапущену деталь не можна взяти в роботу.")).toBeInTheDocument()
+})
+
+test("launched current step is taken into work", async () => {
+  const user = userEvent.setup()
+  renderPage()
+  const card = (await screen.findByText("Д-002 Шайба · 4 шт")).closest("article")
+  expect(card).toBeTruthy()
+  expect(within(card!).getByText("взяти")).toBeInTheDocument()
+  await user.click(within(card!).getByRole("button", { name: /Крок 1/ }))
+  expect(await within(card!).findByText(/хв/)).toBeInTheDocument()
+})
+
+test("second click on the running step finishes it without a close form", async () => {
+  const user = userEvent.setup()
+  renderPage()
+  const card = (await screen.findByText("Д-002 Шайба · 4 шт")).closest("article")
+  expect(card).toBeTruthy()
+  await user.click(within(card!).getByRole("button", { name: /Крок 1/ }))
+  expect(await within(card!).findByText(/хв/)).toBeInTheDocument()
+  await user.click(within(card!).getByRole("button", { name: /Крок 1/ }))
+  expect(await within(card!).findByText("Готово")).toBeInTheDocument()
+  expect(within(card!).queryByText("Закрити крок")).not.toBeInTheDocument()
+  expect(within(card!).queryByLabelText("Придатні")).not.toBeInTheDocument()
+})
+
+test("scrap button opens quantity and reason without closing as a separate form", async () => {
+  const user = userEvent.setup()
+  renderPage()
+  const card = (await screen.findByText("Д-002 Шайба · 4 шт")).closest("article")
+  await user.click(within(card!).getByRole("button", { name: /Крок 1/ }))
+  expect(await within(card!).findByRole("button", { name: "Брак" })).toBeInTheDocument()
+  await user.click(within(card!).getByRole("button", { name: "Брак" }))
+  expect(within(card!).getByText("Брак від Бахмач")).toBeInTheDocument()
+  expect(within(card!).getByLabelText("Кількість браку")).toBeInTheDocument()
+  expect(within(card!).queryByText("Закрити крок")).not.toBeInTheDocument()
+  expect(within(card!).queryByLabelText("Придатні")).not.toBeInTheDocument()
+})
+
+test("scrap closes the step and the card shows remaining quantity", async () => {
+  const user = userEvent.setup()
+  renderPage()
+  const card = (await screen.findByText("Д-002 Шайба · 4 шт")).closest("article")
+  await user.click(within(card!).getByRole("button", { name: /Крок 1/ }))
+  expect(await within(card!).findByRole("button", { name: "Брак" })).toBeInTheDocument()
+  await user.click(within(card!).getByRole("button", { name: "Брак" }))
+  await user.clear(within(card!).getByLabelText("Кількість браку"))
+  await user.type(within(card!).getByLabelText("Кількість браку"), "1")
+  await user.click(within(card!).getByRole("button", { name: "Записати" }))
+  expect(await screen.findByText("Д-002 Шайба · 3 з 4 шт")).toBeInTheDocument()
+  expect(screen.getByText("Брак 1 шт: Бахмач (Розмір)")).toBeInTheDocument()
+})
+
+test("closed step can correct scrap while the next step is free", async () => {
+  const user = userEvent.setup()
+  renderPage()
+  const card = (await screen.findByText("Д-002 Шайба · 4 шт")).closest("article")
+  await user.click(within(card!).getByRole("button", { name: /Крок 1/ }))
+  expect(await within(card!).findByText(/хв/)).toBeInTheDocument()
+  await user.click(within(card!).getByRole("button", { name: /Крок 1/ }))
+  expect(await within(card!).findByText("Готово")).toBeInTheDocument()
+  await user.click(within(card!).getByRole("button", { name: /Крок 1/ }))
+  expect(await within(card!).findByRole("button", { name: "Виправити брак" })).toBeInTheDocument()
+  await user.click(within(card!).getByRole("button", { name: "Виправити брак" }))
+  await user.clear(within(card!).getByLabelText("Кількість браку"))
+  await user.type(within(card!).getByLabelText("Кількість браку"), "1")
+  await user.click(within(card!).getByLabelText("Причина браку"))
+  await user.click(await screen.findByRole("option", { name: "Поверхня" }))
+  await user.click(within(card!).getByRole("button", { name: "Зберегти" }))
+  expect(await screen.findByText("Д-002 Шайба · 3 з 4 шт")).toBeInTheDocument()
+  expect(screen.getByText("Брак 1 шт: Бахмач (Поверхня)")).toBeInTheDocument()
+})
+
+test("paste preview adds valid catalog rows and launch starts the selection", async () => {
+  const user = userEvent.setup()
+  renderPage()
+  await screen.findByRole("button", { name: "Усі 3" })
+  await user.click(screen.getByRole("button", { name: "Додати деталі" }))
+  await user.click(screen.getByRole("button", { name: "Приклад" }))
+  expect(await screen.findByDisplayValue("Втулка В-10")).toBeInTheDocument()
+  await user.click(screen.getByRole("button", { name: /Додати 2 дет/ }))
+  expect(await screen.findByText("В-10 Втулка В-10 · 12 шт")).toBeInTheDocument()
+  await user.click(screen.getByRole("button", { name: "Запустити (2)" }))
+  const card = screen.getByText("В-10 Втулка В-10 · 12 шт").closest("article")
+  expect(within(card!).queryByRole("button", { name: "Запустити" })).not.toBeInTheDocument()
+})
+
+test("paste box fills the editable table with shop rows and project", async () => {
+  const user = userEvent.setup()
+  renderPage()
+  await screen.findByRole("button", { name: "Усі 3" })
+  await user.click(screen.getByRole("button", { name: "Додати деталі" }))
+  await user.click(screen.getByLabelText("Рядки з Excel"))
+  await user.paste(
+    "FST1-10-04_Труба {X}\t1\t2026 FST1- НРК Терміт\nFST1-10-04_Труба\t3\t",
+  )
+  expect(await screen.findByDisplayValue("FST1-10-04_Труба {X}")).toBeInTheDocument()
+  expect(screen.getByDisplayValue("FST1-10-04_Труба")).toBeInTheDocument()
+  expect(screen.getByDisplayValue("1")).toBeInTheDocument()
+  expect(screen.getByDisplayValue("3")).toBeInTheDocument()
+  expect(screen.getByDisplayValue("2026 FST1- НРК Терміт")).toBeInTheDocument()
+  expect(screen.getAllByText("ок")).toHaveLength(2)
+  await user.clear(screen.getByLabelText("Кількість рядка 1"))
+  await user.type(screen.getByLabelText("Кількість рядка 1"), "4")
+  expect(screen.getByDisplayValue("4")).toBeInTheDocument()
+})
+
+test("draft table accepts typed rows and shop excel labels", async () => {
+  const user = userEvent.setup()
+  renderPage()
+  await screen.findByRole("button", { name: "Усі 3" })
+  await user.click(screen.getByRole("button", { name: "Додати деталі" }))
+  await user.click(screen.getByLabelText("Назва рядка 1"))
+  await user.paste("FST1-10-04_Труба {X}")
+  await user.type(screen.getByLabelText("Кількість рядка 1"), "3")
+  expect(await screen.findByText("ок")).toBeInTheDocument()
+  await user.click(screen.getByLabelText("Терміново рядок 1"))
+  expect(screen.getByLabelText("Терміново рядок 1").closest("tr")).toHaveClass("bg-[var(--task-sel)]")
+  await user.click(screen.getByRole("button", { name: "Додати рядок" }))
+  expect(screen.getByLabelText("Назва рядка 2")).toBeInTheDocument()
+  await user.click(screen.getByLabelText("Назва рядка 1"))
+  await user.paste("ГМ-80-01_Головка {X}\t1\nFST1-10-04_Труба\t2")
+  expect(await screen.findByDisplayValue("ГМ-80-01_Головка {X}")).toBeInTheDocument()
+  expect(screen.getByDisplayValue("FST1-10-04_Труба")).toBeInTheDocument()
+  expect(screen.getByText("немає в довіднику")).toBeInTheDocument()
+})
+
+test("orders page has no clear-all button", async () => {
+  renderPage()
+  expect(await screen.findByRole("button", { name: "Усі 3" })).toBeInTheDocument()
+  expect(screen.queryByRole("button", { name: "Очистити все" })).not.toBeInTheDocument()
+  expect(screen.getAllByRole("button", { name: "Видалити" }).length).toBeGreaterThan(0)
+})
+
+test("url filter keeps only in-progress orders", async () => {
+  renderPage("/orders?status=in_progress")
+  expect(await screen.findByRole("button", { name: "Усі 3" })).toBeInTheDocument()
+  expect(screen.getByText("FPN30-146-06 Патрубок · 6 шт")).toBeInTheDocument()
+  expect(screen.getByText("Д-002 Шайба · 4 шт")).toBeInTheDocument()
+  expect(screen.queryByText("Д-003 Фланець · 2 шт")).not.toBeInTheDocument()
+})
+
+test("url filter keeps orders waiting for a person", async () => {
+  orders[0] = {
+    ...orders[0]!,
+    steps: [
+      step({
+        id: 11,
+        order_id: 1,
+        part_code: "FPN30-146-06",
+        part_name: "Патрубок",
+        qty_in: 6,
+        status: "queued",
+        assignee_id: null,
+        assignee_name: null,
+      }),
+    ],
+  }
+  orders[1] = {
+    ...orders[1]!,
+    steps: [
+      step({ id: 1, status: "in_progress", started_at: "2026-12-22T10:00:00Z" }),
+      step({
+        id: 2,
+        step_no: 2,
+        status: "waiting",
+        assignee_id: null,
+        assignee_name: null,
+        operation_name: "Зачистка",
+      }),
+    ],
+  }
+  renderPage("/orders?unassigned=true")
+  expect(await screen.findByRole("button", { name: "Усі 3" })).toBeInTheDocument()
+  expect(screen.getByText("FPN30-146-06 Патрубок · 6 шт")).toBeInTheDocument()
+  expect(screen.getByText("Д-002 Шайба · 4 шт")).toBeInTheDocument()
+  expect(screen.queryByText("Д-003 Фланець · 2 шт")).not.toBeInTheDocument()
+})
+
+test("catalog error is shown in the add block", async () => {
+  const user = userEvent.setup()
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    const url = String(input)
+    if (url.includes("/api/parts")) {
+      return new Response(JSON.stringify({ detail: "Не вдалося завантажити довідник деталей." }), { status: 500 })
+    }
+    if (url.includes("/api/orders")) {
+      return new Response(JSON.stringify({ items: orders, total: orders.length, limit: 200, offset: 0 }))
+    }
+    return new Response("[]")
+  })
+  renderPage()
+  await screen.findByRole("button", { name: "Усі 3" })
+  await user.click(screen.getByRole("button", { name: "Додати деталі" }))
+  await user.click(screen.getByLabelText("Рядки з Excel"))
+  await user.paste("FST1-10-04_Труба {X}\t1\t2026 FST1- НРК Терміт")
+  expect(await screen.findByText("Не вдалося завантажити довідник деталей.")).toBeInTheDocument()
+  expect(screen.queryByText("немає в довіднику")).not.toBeInTheDocument()
+})
+
+test("in-progress card can pause resume and cancel", async () => {
+  const user = userEvent.setup()
+  renderPage()
+  const card = (await screen.findByText("Д-002 Шайба · 4 шт")).closest("article")
+  expect(card).toBeTruthy()
+  await user.click(within(card!).getByRole("button", { name: "Призупинити" }))
+  expect(await within(card!).findByText("Призупинено")).toBeInTheDocument()
+  expect(within(card!).getByRole("button", { name: "Відновити" })).toBeInTheDocument()
+  await user.click(within(card!).getByRole("button", { name: "Відновити" }))
+  expect(await within(card!).findByRole("button", { name: "Призупинити" })).toBeInTheDocument()
+  await user.click(within(card!).getByRole("button", { name: "Скасувати" }))
+  expect(within(card!).getByRole("button", { name: "Точно скасувати?" })).toBeInTheDocument()
+  await user.click(within(card!).getByRole("button", { name: "Точно скасувати?" }))
+  expect(await screen.findByText("Скасовано")).toBeInTheDocument()
+})
+
+test("delete asks for a second click", async () => {
+  const user = userEvent.setup()
+  renderPage()
+  const card = (await screen.findByText("Д-003 Фланець · 2 шт")).closest("article")
+  await user.click(within(card!).getByRole("button", { name: "Видалити" }))
+  expect(within(card!).getByRole("button", { name: "Точно видалити?" })).toBeInTheDocument()
+  await user.click(within(card!).getByRole("button", { name: "Точно видалити?" }))
+  expect(await screen.findByRole("button", { name: "Усі 2" })).toBeInTheDocument()
+  expect(screen.queryByText("Д-003 Фланець · 2 шт")).not.toBeInTheDocument()
+})

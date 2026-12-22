@@ -61,9 +61,12 @@ export function PartsImportPage({ token, page }: PageProps) {
       )
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["parts"] }),
+        queryClient.invalidateQueries({ queryKey: ["part-route"] }),
+        queryClient.invalidateQueries({ queryKey: ["part-history"] }),
         queryClient.invalidateQueries({ queryKey: ["overview"] }),
         queryClient.invalidateQueries({ queryKey: ["operations-active"] }),
         queryClient.invalidateQueries({ queryKey: ["operations", "assignment-filter"] }),
+        queryClient.invalidateQueries({ queryKey: ["executor-operations"] }),
       ])
     },
     onError: (error: Error) => toast.error(error.message),

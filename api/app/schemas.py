@@ -172,10 +172,18 @@ class PartsImportOut(BaseModel):
 class OrderCreateItem(BaseModel):
     part_id: int
     quantity: int = Field(gt=0)
+    project: str = Field(default="", max_length=200)
+    material: str = Field(default="", max_length=200)
+    hot: bool = False
 
 
 class OrderCreate(BaseModel):
     items: list[OrderCreateItem] = Field(min_length=1)
+    launch: bool = True
+
+
+class OrderLaunchIn(BaseModel):
+    ids: list[int] = Field(min_length=1)
 
 
 class OrderStepOut(BaseModel):
@@ -199,7 +207,10 @@ class OrderStepOut(BaseModel):
     status: Literal["waiting", "queued", "assigned", "in_progress", "done", "skipped"]
     assigned_at: datetime | None
     started_at: datetime | None
+    clock_started_at: datetime | None
     finished_at: datetime | None
+    broken: bool
+    spent_minutes: int
 
 
 class OrderOut(BaseModel):
@@ -210,13 +221,19 @@ class OrderOut(BaseModel):
     part_name: str
     quantity: int
     planned_on: date
-    status: Literal["in_progress", "paused", "done", "cancelled"]
+    status: Literal["draft", "in_progress", "paused", "done", "cancelled"]
+    hot: bool
+    project: str
+    material: str
     qty_current: int
     qty_scrap: int
     qty_finished: int | None
     current_step_no: int | None
     current_operation: str | None
     current_assignee: str | None
+    last_handoff_step_no: int | None
+    last_handoff_from: str | None
+    last_handoff_to: str | None
     created_at: datetime
     steps: list[OrderStepOut] = []
 
@@ -229,7 +246,8 @@ class OrderListOut(BaseModel):
 
 
 class OrderStatusPatch(BaseModel):
-    status: Literal["in_progress", "paused", "cancelled"]
+    status: Literal["in_progress", "paused", "cancelled"] | None = None
+    hot: bool | None = None
 
 
 class StepFinishIn(BaseModel):

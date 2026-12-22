@@ -28,6 +28,13 @@ import {
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
+import {
   Table,
   TableBody,
   TableCell,
@@ -35,7 +42,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
-import { Textarea } from "@/components/ui/textarea"
+import { SCRAP_REASONS } from "@/tasks/types"
 import type { PageProps } from "@/types"
 
 import { PageHeading } from "./heading"
@@ -44,11 +51,17 @@ type Assignment = components["schemas"]["AssignmentOut"]
 type Task = components["schemas"]["OrderStepOut"]
 type Order = components["schemas"]["OrderOut"]
 
-const finishSchema = z.object({
-  qty_good: z.string().trim().refine((value) => /^\d+$/.test(value), "Вкажіть кількість."),
-  qty_scrap: z.string().trim().refine((value) => /^\d+$/.test(value), "Вкажіть кількість."),
-  scrap_note: z.string(),
-})
+const finishSchema = z
+  .object({
+    qty_good: z.string().trim().refine((value) => /^\d+$/.test(value), "Вкажіть кількість."),
+    qty_scrap: z.string().trim().refine((value) => /^\d+$/.test(value), "Вкажіть кількість."),
+    scrap_note: z.string(),
+  })
+  .superRefine((values, ctx) => {
+    if (Number(values.qty_scrap) > 0 && !(SCRAP_REASONS as readonly string[]).includes(values.scrap_note)) {
+      ctx.addIssue({ code: "custom", path: ["scrap_note"], message: "Вкажіть причину браку." })
+    }
+  })
 
 type FinishValues = z.infer<typeof finishSchema>
 
@@ -200,9 +213,15 @@ export function ExecutorPage({ token, me, page }: PageProps) {
                         ? taskStatusLabel[task.status]
                         : task.status}
                     </Badge>
+                    {task.broken ? <Badge variant="destructive">Поломка</Badge> : null}
                     <Badge variant="outline">{task.qty_in ?? "—"} шт</Badge>
                     <Badge variant="outline">{formatMinutes(task.planned_minutes)} хв</Badge>
                   </div>
+                  {task.broken ? (
+                    <p className="text-muted-foreground">
+                      Крок на поломці. Закрити його можна після ремонту на «Завданнях».
+                    </p>
+                  ) : null}
                   <div className="flex flex-wrap gap-2">
                     {task.status === "assigned" && !busy ? (
                       <Button
@@ -213,7 +232,7 @@ export function ExecutorPage({ token, me, page }: PageProps) {
                         Взяв у роботу
                       </Button>
                     ) : null}
-                    {task.status === "in_progress" ? (
+                    {task.status === "in_progress" && !task.broken ? (
                       <Button
                         type="button"
                         onClick={() => {
@@ -261,7 +280,14 @@ export function ExecutorPage({ token, me, page }: PageProps) {
                   toast.error("Придатні й брак разом мають дорівнювати кількості кроку.")
                   return
                 }
-                finishMutation.mutate({ stepId: finishTask.id, values })
+                if (scrap > 0 && !values.scrap_note) {
+                  toast.error("Вкажіть причину браку.")
+                  return
+                }
+                finishMutation.mutate({
+                  stepId: finishTask.id,
+                  values: { ...values, scrap_note: scrap > 0 ? values.scrap_note : "" },
+                })
               })}
             >
               <p className="text-sm text-muted-foreground">Кількість кроку: {finishTask?.qty_in ?? "—"}</p>
@@ -296,10 +322,21 @@ export function ExecutorPage({ token, me, page }: PageProps) {
                 name="scrap_note"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Примітка до браку</FormLabel>
-                    <FormControl>
-                      <Textarea {...field} />
-                    </FormControl>
+                    <FormLabel>Причина браку</FormLabel>
+                    <Select value={field.value || undefined} onValueChange={field.onChange}>
+                      <FormControl>
+                        <SelectTrigger aria-label="Причина браку" className="w-full">
+                          <SelectValue placeholder="оберіть причину" />
+                        </SelectTrigger>
+                      </FormControl>
+                      <SelectContent>
+                        {SCRAP_REASONS.map((reason) => (
+                          <SelectItem key={reason} value={reason}>
+                            {reason}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                     <FormMessage />
                   </FormItem>
                 )}

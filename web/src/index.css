@@ -120,6 +120,87 @@
   --sidebar-ring: oklch(0.7 0.08 250);
 }
 
+.tasks-page {
+  --task-wait: #ecece8;
+  --task-wait-fg: #444441;
+  --task-work: #e6f1fb;
+  --task-work-fg: #0c447c;
+  --task-done: #eaf3de;
+  --task-done-fg: #27500a;
+  --task-break: #faeeda;
+  --task-break-fg: #633806;
+  --task-bad: #fcebeb;
+  --task-bad-fg: #791f1f;
+  --task-hot: #d85a30;
+  --task-go: #185fa5;
+  --task-go-fg: #ffffff;
+  --task-sel: #ffe14a;
+  --task-sel-fg: #1d1d1b;
+  --task-page: #f6f6f4;
+  --task-page-fg: #1d1d1b;
+  --task-line: #d9d9d3;
+  background: var(--task-page);
+  color: var(--task-page-fg);
+}
+
+.dark .tasks-page,
+.tasks-page:where([data-theme="dark"]) {
+  --task-wait: #383835;
+  --task-wait-fg: #d3d1c7;
+  --task-work: #0c447c;
+  --task-work-fg: #b5d4f4;
+  --task-done: #27500a;
+  --task-done-fg: #c0dd97;
+  --task-break: #633806;
+  --task-break-fg: #fac775;
+  --task-bad: #791f1f;
+  --task-bad-fg: #f7c1c1;
+  --task-hot: #f0997b;
+  --task-go: #85b7eb;
+  --task-go-fg: #042c53;
+  --task-sel: #ffe14a;
+  --task-sel-fg: #1d1d1b;
+  --task-page: #1c1c1a;
+  --task-page-fg: #ececea;
+  --task-line: #43433f;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not(.light) .tasks-page {
+    --task-wait: #383835;
+    --task-wait-fg: #d3d1c7;
+    --task-work: #0c447c;
+    --task-work-fg: #b5d4f4;
+    --task-done: #27500a;
+    --task-done-fg: #c0dd97;
+    --task-break: #633806;
+    --task-break-fg: #fac775;
+    --task-bad: #791f1f;
+    --task-bad-fg: #f7c1c1;
+    --task-hot: #f0997b;
+    --task-go: #85b7eb;
+    --task-go-fg: #042c53;
+    --task-sel: #ffe14a;
+    --task-sel-fg: #1d1d1b;
+    --task-page: #1c1c1a;
+    --task-page-fg: #ececea;
+    --task-line: #43433f;
+  }
+}
+
+.tasks-step {
+  clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 50%, calc(100% - 8px) 100%, 0 100%, 8px 50%);
+}
+
+.tasks-step-first {
+  clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 50%, calc(100% - 8px) 100%, 0 100%);
+}
+
+.tasks-step:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -5px;
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
