@@ -19,6 +19,7 @@ from app.orders import lock_dispatch, redispatch
 from app.orders import router as orders_router
 from app.pages import pages_for
 from app.parts import router as parts_router
+from app.parts_import import router as parts_import_router
 from app.phones import normalize_phone
 from app.schemas import (
     AuditEventOut,
@@ -44,6 +45,7 @@ limiter = Limiter(key_func=get_remote_address)
 app = FastAPI(title="MES", lifespan=lifespan)
 app.state.limiter = limiter
 app.include_router(operations_router)
+app.include_router(parts_import_router)
 app.include_router(parts_router)
 app.include_router(orders_router)
 

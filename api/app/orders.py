@@ -56,6 +56,26 @@ async def lock_dispatch(session: AsyncSession) -> None:
     await session.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": LOCK_KEY})
 
 
+async def _busy_in_progress_step(
+    session: AsyncSession,
+    assignee_id: int,
+    *,
+    except_step_id: int | None = None,
+) -> int | None:
+    statement = (
+        select(OrderStep.id)
+        .join(Order, Order.id == OrderStep.order_id)
+        .where(
+            OrderStep.assignee_id == assignee_id,
+            OrderStep.status == "in_progress",
+            Order.status == "in_progress",
+        )
+    )
+    if except_step_id is not None:
+        statement = statement.where(OrderStep.id != except_step_id)
+    return await session.scalar(statement)
+
+
 def _qty_current(order: Order) -> int:
     closed = [step for step in order.steps if step.status == "done"]
     if not closed:
@@ -591,6 +611,19 @@ async def patch_order(
         raise HTTPException(status_code=422, detail="Відновити можна лише призупинене завдання.")
     if payload.status == "paused" and order.status != "in_progress":
         raise HTTPException(status_code=422, detail="Призупинити можна лише завдання у роботі.")
+    if payload.status == "in_progress":
+        for row in order.steps:
+            if row.status == "in_progress" and row.assignee_id is not None:
+                busy = await _busy_in_progress_step(
+                    session,
+                    row.assignee_id,
+                    except_step_id=row.id,
+                )
+                if busy is not None:
+                    raise HTTPException(
+                        status_code=422,
+                        detail="У людини вже є інший крок у роботі.",
+                    )
     old = order.status
     order.status = payload.status
     if payload.status == "cancelled":
@@ -693,6 +726,10 @@ async def assign_manually(
     )
     if has_operation is None:
         raise HTTPException(status_code=422, detail="Людина не виконує цю операцію.")
+    if step.status == "in_progress" and person.id != step.assignee_id:
+        busy = await _busy_in_progress_step(session, person.id, except_step_id=step.id)
+        if busy is not None:
+            raise HTTPException(status_code=422, detail="У людини вже є крок у роботі.")
     old = _person_name(step.assignee)
     step.assignee_id = person.id
     if step.status == "queued":
@@ -769,6 +806,17 @@ async def start_step(
         raise HTTPException(status_code=422, detail="Завдання не в роботі.")
     if step.status != "assigned":
         raise HTTPException(status_code=422, detail="Крок уже не очікує початку.")
+    if step.assignee_id is not None:
+        busy = await _busy_in_progress_step(
+            session,
+            step.assignee_id,
+            except_step_id=step.id,
+        )
+        if busy is not None:
+            raise HTTPException(
+                status_code=422,
+                detail="Спочатку завершіть крок, який уже в роботі.",
+            )
     step.status = "in_progress"
     step.started_at = _now()
     await session.commit()

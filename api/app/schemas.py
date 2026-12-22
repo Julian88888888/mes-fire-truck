@@ -152,6 +152,23 @@ class PartRouteStepOut(BaseModel):
     complexity: int | None
 
 
+class PartsImportOut(BaseModel):
+    rows: int
+    parts: int
+    operations: int
+    steps: int
+    collapsed_routes: int
+    new_parts: int
+    updated_parts: int
+    unchanged_parts: int
+    renamed_parts: int
+    absent_parts: int
+    new_operations: int
+    errors: list[str]
+    inserted: int = 0
+    updated: int = 0
+
+
 class OrderCreateItem(BaseModel):
     part_id: int
     quantity: int = Field(gt=0)

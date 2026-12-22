@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { type ColumnDef } from "@tanstack/react-table"
+import { useSearchParams } from "react-router-dom"
 
 import { apiJson, authHeaders } from "@/api/client"
 import type { components } from "@/api/schema"
@@ -47,10 +48,25 @@ function personName(row: { surname: string; name: string }) {
 }
 
 export function AccountingPage({ token, page }: PageProps) {
-  const [statusFilter, setStatusFilter] = useState("all")
+  const [searchParams] = useSearchParams()
+  const statusFromUrl = searchParams.get("status")
+  const statusFromQuery =
+    statusFromUrl === "in_progress" ||
+    statusFromUrl === "paused" ||
+    statusFromUrl === "done" ||
+    statusFromUrl === "cancelled"
+      ? statusFromUrl
+      : "all"
+  const [statusFilter, setStatusFilter] = useState(statusFromQuery)
   const [assigneeFilter, setAssigneeFilter] = useState("all")
   const [query, setQuery] = useState("")
   const [pageIndex, setPageIndex] = useState(0)
+  const [statusQuerySeen, setStatusQuerySeen] = useState(statusFromQuery)
+  if (statusFromQuery !== statusQuerySeen) {
+    setStatusQuerySeen(statusFromQuery)
+    setStatusFilter(statusFromQuery)
+    setPageIndex(0)
+  }
 
   const ordersQuery = useQuery({
     queryKey: ["accounting", statusFilter, assigneeFilter, query, pageIndex],

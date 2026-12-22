@@ -88,7 +88,12 @@ export function ExecutorPage({ token, me, page }: PageProps) {
       }),
     onSuccess: async () => {
       toast.success("Крок узято в роботу")
-      await queryClient.invalidateQueries({ queryKey: ["me-tasks"] })
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["me-tasks"] }),
+        queryClient.invalidateQueries({ queryKey: ["overview"] }),
+        queryClient.invalidateQueries({ queryKey: ["orders"] }),
+        queryClient.invalidateQueries({ queryKey: ["orders-load"] }),
+      ])
     },
     onError: (error: Error) => toast.error(error.message),
   })
@@ -107,13 +112,19 @@ export function ExecutorPage({ token, me, page }: PageProps) {
     onSuccess: async () => {
       toast.success("Крок закрито")
       setFinishTask(null)
-      await queryClient.invalidateQueries({ queryKey: ["me-tasks"] })
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["me-tasks"] }),
+        queryClient.invalidateQueries({ queryKey: ["overview"] }),
+        queryClient.invalidateQueries({ queryKey: ["orders"] }),
+        queryClient.invalidateQueries({ queryKey: ["orders-load"] }),
+      ])
     },
     onError: (error: Error) => toast.error(error.message),
   })
 
   const operations = operationsQuery.data ?? []
   const tasks = tasksQuery.data ?? []
+  const busy = tasks.some((task) => task.status === "in_progress")
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-8 px-6 py-10">
@@ -193,7 +204,7 @@ export function ExecutorPage({ token, me, page }: PageProps) {
                     <Badge variant="outline">{formatMinutes(task.planned_minutes)} хв</Badge>
                   </div>
                   <div className="flex flex-wrap gap-2">
-                    {task.status === "assigned" ? (
+                    {task.status === "assigned" && !busy ? (
                       <Button
                         type="button"
                         onClick={() => startMutation.mutate(task.id)}

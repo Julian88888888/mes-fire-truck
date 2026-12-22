@@ -80,6 +80,25 @@ ADMIN_PAGES = [
             "orders.read",
         ],
     },
+    {
+        "id": "overview",
+        "path": "/overview",
+        "title": "Огляд",
+        "routes": [
+            "orders.list",
+            "orders.load",
+            "parts.list",
+        ],
+    },
+    {
+        "id": "parts-import",
+        "path": "/parts-import",
+        "title": "Імпорт",
+        "routes": [
+            "parts.import",
+            "parts.import.preview",
+        ],
+    },
 ]
 
 MANAGER_PAGES = [
@@ -95,6 +114,8 @@ MANAGER_PAGES = [
     PARTS_PAGE,
     ADMIN_PAGES[5],
     ADMIN_PAGES[6],
+    ADMIN_PAGES[7],
+    ADMIN_PAGES[8],
 ]
 
 TECHNOLOGIST_PAGE = {
@@ -104,7 +125,7 @@ TECHNOLOGIST_PAGE = {
     "routes": [],
 }
 
-TECHNOLOGIST_PAGES = [TECHNOLOGIST_PAGE, PARTS_PAGE]
+TECHNOLOGIST_PAGES = [TECHNOLOGIST_PAGE, PARTS_PAGE, ADMIN_PAGES[8]]
 
 EXECUTOR_PAGE = {
     "id": "executor",

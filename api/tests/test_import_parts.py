@@ -1,6 +1,8 @@
 import importlib.util
+from io import BytesIO
 from pathlib import Path
 
+import openpyxl
 import psycopg
 import pytest
 from tests.helpers import _db_url
@@ -64,8 +66,8 @@ def _route_norm(code: str) -> str | None:
 
 
 def test_parse_norm_and_complexity_reject_bad_rows() -> None:
-    with pytest.raises(imp.CatalogImportError, match="порожня норма"):
-        imp.parse_norm("", "Рядок 2")
+    assert imp.parse_norm("", "Рядок 2") == "0"
+    assert imp.parse_norm(None, "Рядок 2") == "0"
     with pytest.raises(imp.CatalogImportError, match="некоректна норма"):
         imp.parse_norm("abc", "Рядок 3")
     with pytest.raises(imp.CatalogImportError, match="цілим числом"):
@@ -141,6 +143,48 @@ def test_apply_payload_rejects_duplicate_operation_names() -> None:
     with pytest.raises(SystemExit, match="кілька рядків"):
         imp.apply_payload(_payload())
     assert _part_row("IMP-00-00-01") is None
+
+
+def test_read_xlsx_requires_catalog_database(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(imp, "_load_dotenv", lambda _path: None)
+    monkeypatch.delenv("IMPORT_DATABASE_URL", raising=False)
+    monkeypatch.delenv("ALEMBIC_DATABASE_URL", raising=False)
+    book = openpyxl.Workbook()
+    sheet = book.active
+    sheet.title = "Довідник деталей"
+    sheet.append(["деталь", "операція", "норма, хв.", "Складність"])
+    sheet.append(["IMP-00-00-01_Втулка", "Балансування", 1.5, 2])
+    buffer = BytesIO()
+    book.save(buffer)
+    path = tmp_path / "catalog.xlsx"
+    path.write_bytes(buffer.getvalue())
+    with pytest.raises(SystemExit, match="ALEMBIC_DATABASE_URL"):
+        imp.read_xlsx(path)
+
+
+def test_read_xlsx_keeps_existing_primary_variant(tmp_path: Path) -> None:
+    with psycopg.connect(_db_url(), autocommit=True) as connection:
+        connection.execute(
+            """
+            INSERT INTO parts (code, name, description, is_active)
+            VALUES ('FPN30-10-04', 'Шпилька (накатка нарізі)', '', true)
+            """
+        )
+    book = openpyxl.Workbook()
+    sheet = book.active
+    sheet.title = "Довідник деталей"
+    sheet.append(["деталь", "операція", "норма, хв.", "Складність"])
+    sheet.append(["FPN30-10-04_Шпилька", "Відрізна", 1, None])
+    sheet.append(["FPN30-10-04_Шпилька (накатка нарізі)", "Відрізна", 2, None])
+    buffer = BytesIO()
+    book.save(buffer)
+    path = tmp_path / "catalog.xlsx"
+    path.write_bytes(buffer.getvalue())
+
+    payload = imp.read_xlsx(path)
+    codes = {part["name"]: part["code"] for part in payload["parts"]}
+    assert codes["Шпилька (накатка нарізі)"] == "FPN30-10-04"
+    assert codes["Шпилька"] == "FPN30-10-04·Шпилька"
 
 
 def test_apply_payload_rejects_duplicate_step_numbers() -> None:

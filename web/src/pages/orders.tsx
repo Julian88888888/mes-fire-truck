@@ -3,6 +3,7 @@ import { zodResolver } from "@hookform/resolvers/zod"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { type ColumnDef } from "@tanstack/react-table"
 import { useFieldArray, useForm } from "react-hook-form"
+import { useSearchParams } from "react-router-dom"
 import { toast } from "sonner"
 import { z } from "zod"
 
@@ -79,6 +80,35 @@ type PartList = components["schemas"]["PartListOut"]
 type Assignment = components["schemas"]["AssignmentOut"]
 
 const PAGE_SIZE = 50
+const BUSY_LIMIT = 200
+
+function statusFromSearch(value: string | null) {
+  return value === "in_progress" || value === "paused" || value === "done" || value === "cancelled"
+    ? value
+    : "all"
+}
+
+async function fetchBusyAssignees(token: string) {
+  const ids = new Set<number>()
+  let offset = 0
+  while (true) {
+    const page = await apiJson<OrderList>(
+      `/api/orders?status=in_progress&limit=${BUSY_LIMIT}&offset=${offset}`,
+      { headers: authHeaders(token) },
+    )
+    for (const order of page.items) {
+      if (order.status !== "in_progress") continue
+      for (const step of order.steps) {
+        if (step.status === "in_progress" && step.assignee_id != null) {
+          ids.add(step.assignee_id)
+        }
+      }
+    }
+    offset += page.items.length
+    if (page.items.length === 0 || offset >= page.total) break
+  }
+  return [...ids]
+}
 
 const orderStatusLabel = {
   in_progress: "У роботі",
@@ -140,13 +170,17 @@ function invalidateOrders(queryClient: ReturnType<typeof useQueryClient>) {
     queryClient.invalidateQueries({ queryKey: ["order"] }),
     queryClient.invalidateQueries({ queryKey: ["orders-load"] }),
     queryClient.invalidateQueries({ queryKey: ["order-step-candidates"] }),
+    queryClient.invalidateQueries({ queryKey: ["overview"] }),
   ])
 }
 
 export function OrdersPage({ token, page }: PageProps) {
   const queryClient = useQueryClient()
-  const [tab, setTab] = useState("orders")
-  const [statusFilter, setStatusFilter] = useState("all")
+  const [searchParams] = useSearchParams()
+  const unassignedFromUrl = searchParams.get("unassigned") === "true"
+  const statusFromUrl = statusFromSearch(searchParams.get("status"))
+  const [tab, setTab] = useState(unassignedFromUrl ? "queue" : "orders")
+  const [statusFilter, setStatusFilter] = useState(statusFromUrl)
   const [query, setQuery] = useState("")
   const [pageIndex, setPageIndex] = useState(0)
   const [selectedId, setSelectedId] = useState<number | null>(null)
@@ -161,6 +195,14 @@ export function OrdersPage({ token, page }: PageProps) {
   const [assignStep, setAssignStep] = useState<OrderStep | null>(null)
   const [removing, setRemoving] = useState<Order | null>(null)
   const [person, setPerson] = useState<{ id: number; name: string } | null>(null)
+  const [urlFilterSeen, setUrlFilterSeen] = useState(`${unassignedFromUrl}:${statusFromUrl}`)
+  const urlFilterKey = `${unassignedFromUrl}:${statusFromUrl}`
+  if (urlFilterKey !== urlFilterSeen) {
+    setUrlFilterSeen(urlFilterKey)
+    setTab(unassignedFromUrl ? "queue" : "orders")
+    setStatusFilter(statusFromUrl)
+    setPageIndex(0)
+  }
 
   const ordersQuery = useQuery({
     queryKey: ["orders", statusFilter, query, pageIndex, tab],
@@ -189,6 +231,10 @@ export function OrdersPage({ token, page }: PageProps) {
   const loadQuery = useQuery({
     queryKey: ["orders-load"],
     queryFn: () => apiJson<LoadRow[]>("/api/orders/load", { headers: authHeaders(token) }),
+  })
+  const busyQuery = useQuery({
+    queryKey: ["orders", "busy"],
+    queryFn: () => fetchBusyAssignees(token),
   })
   const detailQuery = useQuery({
     queryKey: ["order", selectedId],
@@ -359,6 +405,8 @@ export function OrdersPage({ token, page }: PageProps) {
   })
 
   const rows = ordersQuery.data?.items ?? []
+  const busyAssignees = new Set(busyQuery.data ?? [])
+  const occupancyReady = busyQuery.isSuccess
   const total = ordersQuery.data?.total ?? 0
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE))
   const loadRows = loadQuery.data ?? []
@@ -578,6 +626,9 @@ export function OrdersPage({ token, page }: PageProps) {
         </TabsList>
         <TabsContent value="orders" className="grid gap-4">
           <ChainLegend />
+          {busyQuery.isError ? (
+            <p className="text-sm text-destructive">Не вдалося перевірити зайнятість.</p>
+          ) : null}
           <div className="flex flex-wrap items-center gap-3">
             <Input
               className="max-w-xs"
@@ -900,7 +951,10 @@ export function OrdersPage({ token, page }: PageProps) {
                         ) : null}
                         {step.scrap_note ? <p>Примітка: {step.scrap_note}</p> : null}
                         <div className="flex flex-wrap gap-2">
-                          {selected.status === "in_progress" && step.status === "assigned" ? (
+                          {selected.status === "in_progress" &&
+                          step.status === "assigned" &&
+                          occupancyReady &&
+                          (step.assignee_id == null || !busyAssignees.has(step.assignee_id)) ? (
                             <Button
                               type="button"
                               onClick={() => startMutation.mutate(step.id)}

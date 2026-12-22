@@ -1183,3 +1183,177 @@ async def test_order_search_escapes_like_wildcards(client, admin) -> None:
     assert percent.status_code == 200
     assert percent.json()["total"] == 0
 
+
+@pytest.mark.asyncio
+async def test_executor_cannot_start_a_second_step(client, admin) -> None:
+    part = await make_part(client, admin, "ORD-27", "Болт", [("Балансування", "10")])
+    worker = await make_executor(
+        client,
+        admin,
+        surname="Прийма",
+        code="EXEC58",
+        phone="+380501110058",
+        operations=["Балансування"],
+    )
+    first = (
+        await client.post(
+            "/api/orders",
+            headers=admin,
+            json={"items": [{"part_id": part["id"], "quantity": 2}]},
+        )
+    ).json()[0]
+    second = (
+        await client.post(
+            "/api/orders",
+            headers=admin,
+            json={"items": [{"part_id": part["id"], "quantity": 3}]},
+        )
+    ).json()[0]
+    assert first["steps"][0]["assignee_id"] == worker["id"]
+    assert second["steps"][0]["assignee_id"] == worker["id"]
+    headers = await login(client, "EXEC58")
+    taken = await client.post(
+        f"/api/order-steps/{first['steps'][0]['id']}/start",
+        headers=headers,
+    )
+    assert taken.status_code == 200
+    blocked = await client.post(
+        f"/api/order-steps/{second['steps'][0]['id']}/start",
+        headers=headers,
+    )
+    assert blocked.status_code == 422
+    assert blocked.json()["detail"] == "Спочатку завершіть крок, який уже в роботі."
+    admin_blocked = await client.post(
+        f"/api/order-steps/{second['steps'][0]['id']}/start",
+        headers=admin,
+    )
+    assert admin_blocked.status_code == 422
+    assert admin_blocked.json()["detail"] == "Спочатку завершіть крок, який уже в роботі."
+    finished = await client.post(
+        f"/api/order-steps/{first['steps'][0]['id']}/finish",
+        headers=headers,
+        json={"qty_good": 2, "qty_scrap": 0},
+    )
+    assert finished.status_code == 200
+    next_taken = await client.post(
+        f"/api/order-steps/{second['steps'][0]['id']}/start",
+        headers=headers,
+    )
+    assert next_taken.status_code == 200
+    assert next_taken.json()["status"] == "in_progress"
+
+
+@pytest.mark.asyncio
+async def test_pause_lets_executor_start_another_step(client, admin) -> None:
+    part = await make_part(client, admin, "ORD-28", "Болт", [("Балансування", "10")])
+    worker = await make_executor(
+        client,
+        admin,
+        surname="Прийма",
+        code="EXEC59",
+        phone="+380501110059",
+        operations=["Балансування"],
+    )
+    first = (
+        await client.post(
+            "/api/orders",
+            headers=admin,
+            json={"items": [{"part_id": part["id"], "quantity": 2}]},
+        )
+    ).json()[0]
+    second = (
+        await client.post(
+            "/api/orders",
+            headers=admin,
+            json={"items": [{"part_id": part["id"], "quantity": 3}]},
+        )
+    ).json()[0]
+    assert first["steps"][0]["assignee_id"] == worker["id"]
+    assert second["steps"][0]["assignee_id"] == worker["id"]
+    headers = await login(client, "EXEC59")
+    taken = await client.post(
+        f"/api/order-steps/{first['steps'][0]['id']}/start",
+        headers=headers,
+    )
+    assert taken.status_code == 200
+    paused = await client.patch(
+        f"/api/orders/{first['id']}",
+        headers=admin,
+        json={"status": "paused"},
+    )
+    assert paused.status_code == 200
+    assert paused.json()["steps"][0]["status"] == "in_progress"
+    mine = await client.get("/api/me/tasks", headers=headers)
+    assert mine.status_code == 200
+    assert [row["id"] for row in mine.json()] == [second["steps"][0]["id"]]
+    blocked_finish = await client.post(
+        f"/api/order-steps/{first['steps'][0]['id']}/finish",
+        headers=headers,
+        json={"qty_good": 2, "qty_scrap": 0},
+    )
+    assert blocked_finish.status_code == 422
+    started_second = await client.post(
+        f"/api/order-steps/{second['steps'][0]['id']}/start",
+        headers=headers,
+    )
+    assert started_second.status_code == 200
+    assert started_second.json()["status"] == "in_progress"
+    blocked_resume = await client.patch(
+        f"/api/orders/{first['id']}",
+        headers=admin,
+        json={"status": "in_progress"},
+    )
+    assert blocked_resume.status_code == 422
+    assert blocked_resume.json()["detail"] == "У людини вже є інший крок у роботі."
+
+
+@pytest.mark.asyncio
+async def test_cannot_assign_in_progress_step_to_busy_person(client, admin) -> None:
+    first_part = await make_part(client, admin, "ORD-29A", "Болт", [("Балансування", "10")])
+    second_part = await make_part(client, admin, "ORD-29B", "Гайка", [("Балансування", "10")])
+    holder = await make_executor(
+        client,
+        admin,
+        surname="Прийма",
+        code="EXEC60",
+        phone="+380501110060",
+        operations=["Балансування"],
+    )
+    other = await make_executor(
+        client,
+        admin,
+        surname="Коляда",
+        code="EXEC61",
+        phone="+380501110061",
+        operations=["Балансування"],
+    )
+    first = (
+        await client.post(
+            "/api/orders",
+            headers=admin,
+            json={"items": [{"part_id": first_part["id"], "quantity": 2}]},
+        )
+    ).json()[0]
+    second = (
+        await client.post(
+            "/api/orders",
+            headers=admin,
+            json={"items": [{"part_id": second_part["id"], "quantity": 3}]},
+        )
+    ).json()[0]
+    first_assignee = first["steps"][0]["assignee_id"]
+    second_assignee = second["steps"][0]["assignee_id"]
+    assert {first_assignee, second_assignee} == {holder["id"], other["id"]}
+    await take_step(client, admin, first["steps"][0]["id"])
+    await take_step(client, admin, second["steps"][0]["id"])
+    blocked = await client.post(
+        f"/api/order-steps/{first['steps'][0]['id']}/assign",
+        headers=admin,
+        json={"user_id": second_assignee},
+    )
+    assert blocked.status_code == 422
+    assert blocked.json()["detail"] == "У людини вже є крок у роботі."
+    still = await client.get(f"/api/orders/{first['id']}", headers=admin)
+    assert still.json()["steps"][0]["assignee_id"] == first_assignee
+    assert still.json()["steps"][0]["status"] == "in_progress"
+

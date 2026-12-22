@@ -9,6 +9,7 @@ import {
   LogOut,
   UserCog,
   Users,
+  Upload,
   Wrench,
   type LucideIcon,
 } from "lucide-react"
@@ -54,6 +55,8 @@ const pageIcons: Record<string, LucideIcon> = {
   parts: Box,
   orders: ClipboardList,
   accounting: BookOpen,
+  overview: LayoutDashboard,
+  "parts-import": Upload,
 }
 
 function personLabel(person: Person) {

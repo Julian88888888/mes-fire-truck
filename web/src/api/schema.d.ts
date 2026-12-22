@@ -92,6 +92,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/parts/import/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview Parts Import */
+        post: operations["preview_parts_import_api_parts_import_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/parts/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Apply Parts Import */
+        post: operations["apply_parts_import_api_parts_import_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/parts": {
         parameters: {
             query?: never;
@@ -486,6 +520,22 @@ export interface components {
             /** New Value */
             new_value: string | null;
         };
+        /** Body_apply_parts_import_api_parts_import_post */
+        Body_apply_parts_import_api_parts_import_post: {
+            /**
+             * File
+             * Format: binary
+             */
+            file: string;
+        };
+        /** Body_preview_parts_import_api_parts_import_preview_post */
+        Body_preview_parts_import_api_parts_import_preview_post: {
+            /**
+             * File
+             * Format: binary
+             */
+            file: string;
+        };
         /** ExecutorListOut */
         ExecutorListOut: {
             /** Items */
@@ -867,6 +917,43 @@ export interface components {
             description: string;
             /** Is Active */
             is_active: boolean;
+        };
+        /** PartsImportOut */
+        PartsImportOut: {
+            /** Rows */
+            rows: number;
+            /** Parts */
+            parts: number;
+            /** Operations */
+            operations: number;
+            /** Steps */
+            steps: number;
+            /** Collapsed Routes */
+            collapsed_routes: number;
+            /** New Parts */
+            new_parts: number;
+            /** Updated Parts */
+            updated_parts: number;
+            /** Unchanged Parts */
+            unchanged_parts: number;
+            /** Renamed Parts */
+            renamed_parts: number;
+            /** Absent Parts */
+            absent_parts: number;
+            /** New Operations */
+            new_operations: number;
+            /** Errors */
+            errors: string[];
+            /**
+             * Inserted
+             * @default 0
+             */
+            inserted: number;
+            /**
+             * Updated
+             * @default 0
+             */
+            updated: number;
         };
         /** RoleOut */
         RoleOut: {
@@ -1270,6 +1357,76 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AssignmentOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_parts_import_api_parts_import_preview_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_preview_parts_import_api_parts_import_preview_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartsImportOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    apply_parts_import_api_parts_import_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_apply_parts_import_api_parts_import_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartsImportOut"];
                 };
             };
             /** @description Validation Error */
