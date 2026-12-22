@@ -1,0 +1,758 @@
+import { useEffect, useMemo, useState } from "react"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useSearchParams } from "react-router-dom"
+import { Download, Play, Plus, Printer, Trash2 } from "lucide-react"
+import { toast } from "sonner"
+
+import { apiJson, authHeaders } from "@/api/client"
+import type { components } from "@/api/schema"
+import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { Skeleton } from "@/components/ui/skeleton"
+import { Textarea } from "@/components/ui/textarea"
+import { cn } from "@/lib/utils"
+import { matchCatalogPart } from "@/tasks/catalog"
+import { downloadCsv } from "@/tasks/csv"
+import { orderToPart } from "@/tasks/map"
+import { draftFilled, draftsFromPaste, emptyDraft, type DraftRow } from "@/tasks/parse"
+import { printRouteSheets } from "@/tasks/print"
+import { partBroken, partDone, partInWork, partOverNorm, scrapReasonOf } from "@/tasks/time"
+import type { TaskPart } from "@/tasks/types"
+import type { PageProps } from "@/types"
+
+import { PageHeading } from "./heading"
+import { OrderDraftTable } from "./order-draft-table"
+import { TaskCard, type CardForm, type TransferCandidate } from "./task-card"
+
+type Order = components["schemas"]["OrderOut"]
+type OrderList = components["schemas"]["OrderListOut"]
+type Part = components["schemas"]["PartOut"]
+type PartList = components["schemas"]["PartListOut"]
+type Candidate = components["schemas"]["StepCandidateOut"]
+
+const FILTERS = [
+  { label: "Усі", match: () => true },
+  { label: "Не запущені", match: (part: TaskPart) => !part.launched },
+  { label: "Терміново", match: (part: TaskPart) => part.hot },
+  { label: "У роботі", match: (part: TaskPart) => partInWork(part) },
+  { label: "Понад норму", match: (part: TaskPart, now: number) => partOverNorm(part, now) },
+  { label: "Брак", match: (part: TaskPart) => part.scrap.length > 0 },
+  { label: "Поломка", match: (part: TaskPart) => partBroken(part) },
+  { label: "Готові", match: (part: TaskPart) => part.status === "done" || partDone(part.steps) },
+] as const
+
+function partUnassigned(part: TaskPart) {
+  return (
+    part.status === "in_progress" &&
+    part.steps.some(
+      (step) =>
+        step.apiStatus === "queued" || (step.apiStatus === "waiting" && step.assigneeId == null),
+    )
+  )
+}
+
+function visibleParts(
+  parts: TaskPart[],
+  filter: number,
+  query: string,
+  now: number,
+  urlStatus: string | null,
+  urlUnassigned: boolean,
+) {
+  const needle = query.trim().toLowerCase()
+  const statusOk =
+    urlStatus === "draft" ||
+    urlStatus === "in_progress" ||
+    urlStatus === "paused" ||
+    urlStatus === "done" ||
+    urlStatus === "cancelled"
+  return parts
+    .filter((part) => FILTERS[filter]?.match(part, now))
+    .filter((part) => (statusOk ? part.status === urlStatus : true))
+    .filter((part) => (urlUnassigned ? partUnassigned(part) : true))
+    .filter((part) => {
+      if (!needle) return true
+      return [part.name, part.project, part.material, ...part.steps.map((step) => step.worker)]
+        .join(" ")
+        .toLowerCase()
+        .includes(needle)
+    })
+    .sort((left, right) => Number(right.hot) - Number(left.hot))
+}
+
+async function fetchAllOrders(token: string) {
+  const items: Order[] = []
+  let offset = 0
+  while (true) {
+    const page = await apiJson<OrderList>(`/api/orders?drafts=true&limit=200&offset=${offset}`, {
+      headers: authHeaders(token),
+    })
+    items.push(...page.items)
+    offset += page.items.length
+    if (!page.items.length || offset >= page.total) break
+  }
+  return items
+}
+
+async function fetchCatalog(token: string) {
+  const items: Part[] = []
+  let offset = 0
+  while (true) {
+    const page = await apiJson<PartList>(
+      `/api/parts?active=true&has_route=true&limit=200&offset=${offset}`,
+      { headers: authHeaders(token) },
+    )
+    items.push(...page.items)
+    offset += page.items.length
+    if (!page.items.length || offset >= page.total) break
+  }
+  return items
+}
+
+function personName(row: { surname: string; name: string }) {
+  return [row.surname, row.name].filter(Boolean).join(" ")
+}
+
+export function OrdersPage({ token, page }: PageProps) {
+  const queryClient = useQueryClient()
+  const [searchParams] = useSearchParams()
+  const urlStatus = searchParams.get("status")
+  const urlUnassigned = searchParams.get("unassigned") === "true"
+  const headers = authHeaders(token)
+  const jsonHeaders = authHeaders(token, true)
+  const [selected, setSelected] = useState<Set<string>>(new Set())
+  const [filter, setFilter] = useState(0)
+  const [query, setQuery] = useState("")
+  const [tick, setTick] = useState(() => Date.now())
+  const [adding, setAdding] = useState(false)
+  const [paste, setPaste] = useState("")
+  const [drafts, setDrafts] = useState<DraftRow[]>([emptyDraft()])
+  const [expanded, setExpanded] = useState<Set<string>>(new Set())
+  const [arming, setArming] = useState<string | null>(null)
+  const [open, setOpen] = useState<{ id: string; step: number } | null>(null)
+  const [forms, setForms] = useState<Record<string, CardForm>>({})
+  const [candidates, setCandidates] = useState<Record<string, TransferCandidate[]>>({})
+
+  const ordersQuery = useQuery({
+    queryKey: ["orders", "cards"],
+    queryFn: () => fetchAllOrders(token),
+  })
+  const partsQuery = useQuery({
+    queryKey: ["parts", "orders-catalog"],
+    queryFn: () => fetchCatalog(token),
+    enabled: adding,
+  })
+
+  const parts = useMemo(() => (ordersQuery.data ?? []).map(orderToPart), [ordersQuery.data])
+  const now = Math.max(tick, ordersQuery.dataUpdatedAt)
+  const catalog = partsQuery.data ?? []
+  const catalogReady = partsQuery.isSuccess
+  const rows = drafts.map((row) => {
+    if (!draftFilled(row)) return { ...row, error: "", partId: 0 }
+    const qty = Number(row.qty)
+    const error = !row.name
+      ? "немає назви"
+      : !Number.isInteger(qty) || qty < 1
+        ? "кількість не число"
+        : ""
+    if (error) return { ...row, error, partId: 0 }
+    if (!catalogReady) return { ...row, error: "", partId: 0 }
+    const matched = matchCatalogPart(catalog, row.name)
+    return { ...row, error: matched.error, partId: matched.part?.id ?? 0 }
+  })
+  const validRows = rows.filter((row) => draftFilled(row) && !row.error && row.partId)
+  const shown = useMemo(
+    () => visibleParts(parts, filter, query, now, urlStatus, urlUnassigned),
+    [parts, filter, query, now, urlStatus, urlUnassigned],
+  )
+  const launchCount = parts.filter((part) => selected.has(part.id) && !part.launched).length
+
+  function applyPaste(text: string) {
+    setPaste(text)
+    const next = draftsFromPaste(text)
+    setDrafts(next.length ? next : [emptyDraft()])
+  }
+
+  async function refresh() {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["orders"] }),
+      queryClient.invalidateQueries({ queryKey: ["orders-load"] }),
+      queryClient.invalidateQueries({ queryKey: ["overview"] }),
+    ])
+  }
+
+  const createMutation = useMutation({
+    mutationFn: (items: { part_id: number; quantity: number; project: string; material: string; hot: boolean }[]) =>
+      apiJson<Order[]>("/api/orders", {
+        method: "POST",
+        headers: jsonHeaders,
+        body: JSON.stringify({ items, launch: false }),
+      }),
+    onSuccess: refresh,
+    onError: (error: Error) => toast.error(error.message),
+  })
+  const launchMutation = useMutation({
+    mutationFn: (ids: number[]) =>
+      apiJson<Order[]>("/api/orders/launch", {
+        method: "POST",
+        headers: jsonHeaders,
+        body: JSON.stringify({ ids }),
+      }),
+    onSuccess: refresh,
+    onError: (error: Error) => toast.error(error.message),
+  })
+  const hotMutation = useMutation({
+    mutationFn: ({ id, hot }: { id: number; hot: boolean }) =>
+      apiJson<Order>(`/api/orders/${id}`, {
+        method: "PATCH",
+        headers: jsonHeaders,
+        body: JSON.stringify({ hot }),
+      }),
+    onSuccess: refresh,
+    onError: (error: Error) => toast.error(error.message),
+  })
+  const statusMutation = useMutation({
+    mutationFn: ({ id, status }: { id: number; status: "paused" | "in_progress" | "cancelled" }) =>
+      apiJson<Order>(`/api/orders/${id}`, {
+        method: "PATCH",
+        headers: jsonHeaders,
+        body: JSON.stringify({ status }),
+      }),
+    onSuccess: refresh,
+    onError: (error: Error) => toast.error(error.message),
+  })
+  const deleteMutation = useMutation({
+    mutationFn: async (ids: number[]) => {
+      for (const id of ids) {
+        await apiJson<void>(`/api/orders/${id}`, { method: "DELETE", headers })
+      }
+    },
+    onSuccess: refresh,
+    onError: (error: Error) => toast.error(error.message),
+  })
+  const startMutation = useMutation({
+    mutationFn: (stepId: number) =>
+      apiJson(`/api/order-steps/${stepId}/start`, { method: "POST", headers }),
+    onSuccess: refresh,
+    onError: (error: Error) => toast.error(error.message),
+  })
+  const finishMutation = useMutation({
+    mutationFn: ({
+      stepId,
+      qty_good,
+      qty_scrap,
+      scrap_note,
+    }: {
+      stepId: number
+      qty_good: number
+      qty_scrap: number
+      scrap_note: string
+    }) =>
+      apiJson<Order>(`/api/order-steps/${stepId}/finish`, {
+        method: "POST",
+        headers: jsonHeaders,
+        body: JSON.stringify({ qty_good, qty_scrap, scrap_note }),
+      }),
+    onSuccess: refresh,
+    onError: (error: Error) => toast.error(error.message),
+  })
+  const breakMutation = useMutation({
+    mutationFn: (stepId: number) =>
+      apiJson<Order>(`/api/order-steps/${stepId}/break`, { method: "POST", headers }),
+    onSuccess: refresh,
+    onError: (error: Error) => toast.error(error.message),
+  })
+  const repairMutation = useMutation({
+    mutationFn: (stepId: number) =>
+      apiJson<Order>(`/api/order-steps/${stepId}/repair`, { method: "POST", headers }),
+    onSuccess: refresh,
+    onError: (error: Error) => toast.error(error.message),
+  })
+  const correctMutation = useMutation({
+    mutationFn: ({
+      stepId,
+      qty_good,
+      qty_scrap,
+      scrap_note,
+    }: {
+      stepId: number
+      qty_good: number
+      qty_scrap: number
+      scrap_note: string
+    }) =>
+      apiJson<Order>(`/api/order-steps/${stepId}/quantities`, {
+        method: "PATCH",
+        headers: jsonHeaders,
+        body: JSON.stringify({ qty_good, qty_scrap, scrap_note }),
+      }),
+    onSuccess: refresh,
+    onError: (error: Error) => toast.error(error.message),
+  })
+  const assignMutation = useMutation({
+    mutationFn: ({ stepId, userId }: { stepId: number; userId: number }) =>
+      apiJson<Order>(`/api/order-steps/${stepId}/assign`, {
+        method: "POST",
+        headers: jsonHeaders,
+        body: JSON.stringify({ user_id: userId }),
+      }),
+    onSuccess: refresh,
+    onError: (error: Error) => toast.error(error.message),
+  })
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (parts.some((part) => part.steps.some((step) => step.status === 1 && !step.broken))) {
+        setTick(Date.now())
+      }
+    }, 15000)
+    return () => window.clearInterval(timer)
+  }, [parts])
+
+  useEffect(() => {
+    if (!arming) return
+    const timer = window.setTimeout(() => setArming(null), 4000)
+    return () => window.clearTimeout(timer)
+  }, [arming])
+
+  function chosen() {
+    return selected.size ? parts.filter((part) => selected.has(part.id)) : shown
+  }
+
+  function arm(key: string) {
+    setArming(key)
+  }
+
+  async function remove(ids: Set<string>) {
+    await deleteMutation.mutateAsync([...ids].map(Number))
+    setSelected((current) => {
+      const next = new Set(current)
+      ids.forEach((id) => next.delete(id))
+      return next
+    })
+    setArming(null)
+    setForms({})
+    setOpen(null)
+    toast.success("Видалено.")
+  }
+
+  async function openTransfer(part: TaskPart) {
+    const current = part.steps.find((step) => step.status < 2)
+    if (!current) return
+    const rows = await apiJson<Candidate[]>(`/api/order-steps/${current.id}/candidates`, { headers })
+    setCandidates((state) => ({
+      ...state,
+      [part.id]: rows.map((row) => ({
+        id: row.id,
+        name: personName(row),
+        canAssign: row.can_assign,
+      })),
+    }))
+    setForms((state) => ({ ...state, [part.id]: { kind: "transfer", to: "" } }))
+  }
+
+  return (
+    <div className="tasks-page mx-auto flex w-full min-w-0 max-w-6xl flex-col gap-3 px-4 py-6 sm:px-6">
+      <PageHeading title={page.title} />
+
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          type="button"
+          className="bg-[var(--task-go)] text-[var(--task-go-fg)] hover:bg-[var(--task-go)]/90"
+          onClick={() => {
+            setAdding(true)
+            setDrafts((current) => (current.length ? current : [emptyDraft()]))
+          }}
+        >
+          <Plus aria-hidden="true" />
+          Додати деталі
+        </Button>
+        <Button
+          type="button"
+          className="bg-[var(--task-go)] text-[var(--task-go-fg)] hover:bg-[var(--task-go)]/90"
+          disabled={!launchCount || launchMutation.isPending}
+          onClick={() => {
+            const ids = parts.filter((part) => selected.has(part.id) && !part.launched).map((part) => part.orderId)
+            void launchMutation.mutateAsync(ids).then(() => {
+              setSelected(new Set())
+              toast.success("Запущено")
+            })
+          }}
+        >
+          <Play aria-hidden="true" />
+          Запустити{launchCount ? ` (${launchCount})` : ""}
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => {
+            const list = chosen()
+            if (!list.length) {
+              toast.error("Немає що друкувати")
+              return
+            }
+            printRouteSheets(list)
+          }}
+        >
+          <Printer aria-hidden="true" />
+          Друк{selected.size ? ` (${selected.size})` : ""}
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => {
+            const list = chosen()
+            if (!list.length) {
+              toast.error("Немає що експортувати")
+              return
+            }
+            downloadCsv(list)
+            toast.success("CSV скачано")
+          }}
+        >
+          <Download aria-hidden="true" />
+          CSV
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          disabled={!selected.size}
+          onClick={() => {
+            if (arming === "bulk") void remove(new Set(selected))
+            else arm("bulk")
+          }}
+        >
+          <Trash2 aria-hidden="true" />
+          {arming === "bulk" && selected.size ? `Точно видалити ${selected.size}?` : `Видалити${selected.size ? ` (${selected.size})` : ""}`}
+        </Button>
+      </div>
+
+      {adding ? (
+        <div className="rounded-md border bg-card p-3">
+          <p>
+            <b>Вставте рядки з Excel</b> — назва, кількість, проєкт. Нижче з’явиться таблиця, у ній
+            можна правити будь-яку клітинку. Цеховий підпис на кшталт{" "}
+            <span className="font-mono">FST1-10-04_Труба {"{X}"}</span> зіставляється з кодом у
+            довіднику. Маршрут береться з довідника.
+          </p>
+          <Textarea
+            className="mt-2 min-h-28 font-mono"
+            aria-label="Рядки з Excel"
+            placeholder={"FST1-10-04_Труба {X}\t1\t2026 FST1- НРК Терміт"}
+            value={paste}
+            onChange={(event) => applyPaste(event.target.value)}
+          />
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() =>
+                applyPaste("Втулка В-10; 12; 2026 451R; ст 45\nКільце К-22; 4; 2026 451R; ст 40Х; так")
+              }
+            >
+              Приклад
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setDrafts((current) => [...current, emptyDraft()])}
+            >
+              Додати рядок
+            </Button>
+          </div>
+          {partsQuery.isError ? (
+            <p className="mt-2 text-muted-foreground">
+              {partsQuery.error.message || "Не вдалося завантажити довідник деталей."}
+            </p>
+          ) : (
+            <OrderDraftTable
+              rows={rows}
+              loading={partsQuery.isLoading}
+              onChange={setDrafts}
+              onPasteRows={(text, rowIndex) => {
+                const pasted = draftsFromPaste(text)
+                if (!pasted.length) return
+                setDrafts((current) => {
+                  const next = [...current]
+                  next.splice(rowIndex, 1, ...pasted)
+                  return next.length ? next : [emptyDraft()]
+                })
+              }}
+            />
+          )}
+          <div className="mt-2 flex flex-wrap gap-2">
+            <Button
+              type="button"
+              className="bg-[var(--task-go)] text-[var(--task-go-fg)] hover:bg-[var(--task-go)]/90"
+              disabled={!validRows.length || createMutation.isPending}
+              onClick={() => {
+                void createMutation
+                  .mutateAsync(
+                    validRows.map((row) => ({
+                      part_id: row.partId,
+                      quantity: Number(row.qty),
+                      project: row.project,
+                      material: row.material,
+                      hot: row.hot,
+                    })),
+                  )
+                  .then((created) => {
+                    setSelected(new Set(created.map((order) => String(order.id))))
+                    const leftover = drafts.filter((_, index) => rows[index]?.error)
+                    setDrafts(leftover.length ? leftover : [emptyDraft()])
+                    setPaste("")
+                    if (!leftover.length) setAdding(false)
+                    setFilter(0)
+                    setQuery("")
+                    toast.success(`Додано ${created.length}. Вони вибрані — натисніть «Запустити».`)
+                  })
+              }}
+            >
+              {validRows.length ? `Додати ${validRows.length} дет.` : "Додати"}
+            </Button>
+            <Button type="button" variant="outline" onClick={() => setAdding(false)}>
+              Закрити
+            </Button>
+          </div>
+        </div>
+      ) : null}
+
+      <div className="flex flex-wrap items-center gap-2">
+        {FILTERS.map((item, index) => (
+          <Button
+            key={item.label}
+            type="button"
+            size="sm"
+            variant="outline"
+            className={cn(
+              filter === index &&
+                "border-[var(--task-page-fg)] bg-[var(--task-wait)] font-semibold text-[var(--task-wait-fg)]",
+            )}
+            onClick={() => setFilter(index)}
+          >
+            {item.label} {parts.filter((part) => item.match(part, now)).length}
+          </Button>
+        ))}
+        <Input
+          type="search"
+          className="max-w-xs"
+          placeholder="Пошук: назва, проєкт, виконавець"
+          aria-label="Пошук"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+        />
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <Label className="font-normal">
+          <Checkbox
+            checked={shown.length > 0 && shown.every((part) => selected.has(part.id))}
+            onCheckedChange={(value) => {
+              setSelected((current) => {
+                const next = new Set(current)
+                shown.forEach((part) => {
+                  if (value === true) next.add(part.id)
+                  else next.delete(part.id)
+                })
+                return next
+              })
+            }}
+          />
+          вибрати всі видимі
+        </Label>
+      </div>
+
+      <div className="grid gap-1">
+        {ordersQuery.isLoading ? (
+          <Skeleton className="h-24 w-full" />
+        ) : ordersQuery.isError ? (
+          <p className="text-muted-foreground">{ordersQuery.error.message || "Не вдалося завантажити завдання."}</p>
+        ) : shown.length ? (
+          shown.map((part) => (
+            <TaskCard
+              key={part.id}
+              part={part}
+              now={now}
+              selected={selected.has(part.id)}
+              expanded={expanded.has(part.id)}
+              arming={arming === part.id}
+              armingCancel={arming === `cancel:${part.id}`}
+              openStep={open?.id === part.id ? open.step : null}
+              form={forms[part.id] ?? null}
+              candidates={candidates[part.id] ?? []}
+              onSelect={(checked) => {
+                setSelected((current) => {
+                  const next = new Set(current)
+                  if (checked) next.add(part.id)
+                  else next.delete(part.id)
+                  return next
+                })
+              }}
+              onToggleHot={() => hotMutation.mutate({ id: part.orderId, hot: !part.hot })}
+              onLaunch={() =>
+                void launchMutation.mutateAsync([part.orderId]).then(() => toast.success("Запущено"))
+              }
+              onScrap={() => {
+                setForms((state) => ({
+                  ...state,
+                  [part.id]: { kind: "scrap", qtyScrap: 1, why: "Розмір" },
+                }))
+              }}
+              onBreak={() => {
+                const current = part.steps.find((step) => step.status === 1)
+                if (current) breakMutation.mutate(current.id)
+              }}
+              onTransfer={() => {
+                void openTransfer(part).catch((error: Error) => toast.error(error.message))
+              }}
+              onPause={() =>
+                void statusMutation
+                  .mutateAsync({ id: part.orderId, status: "paused" })
+                  .then(() => toast.success("Призупинено"))
+              }
+              onResume={() =>
+                void statusMutation
+                  .mutateAsync({ id: part.orderId, status: "in_progress" })
+                  .then(() => toast.success("Відновлено"))
+              }
+              onCancel={() => {
+                if (arming === `cancel:${part.id}`) {
+                  void statusMutation
+                    .mutateAsync({ id: part.orderId, status: "cancelled" })
+                    .then(() => {
+                      setArming(null)
+                      toast.success("Скасовано")
+                    })
+                } else arm(`cancel:${part.id}`)
+              }}
+              onDelete={() => {
+                if (arming === part.id) void remove(new Set([part.id]))
+                else arm(part.id)
+              }}
+              onStep={(index) => {
+                const currentIndex = part.steps.findIndex((step) => step.status < 2)
+                if (!part.launched) {
+                  toast.error("Незапущену деталь не можна взяти в роботу.")
+                  setOpen({ id: part.id, step: index })
+                  return
+                }
+                if (part.status !== "in_progress") {
+                  setOpen((currentOpen) =>
+                    currentOpen?.id === part.id && currentOpen.step === index ? null : { id: part.id, step: index },
+                  )
+                  return
+                }
+                if (index === currentIndex) {
+                  const step = part.steps[index]
+                  if (!step) return
+                  if (step.broken) {
+                    repairMutation.mutate(step.id)
+                    return
+                  }
+                  if (step.apiStatus === "assigned") {
+                    startMutation.mutate(step.id)
+                    return
+                  }
+                  if (step.apiStatus === "in_progress") {
+                    const qtyIn = step.qtyIn ?? part.qtyCurrent
+                    void finishMutation.mutateAsync({
+                      stepId: step.id,
+                      qty_good: qtyIn,
+                      qty_scrap: 0,
+                      scrap_note: "",
+                    })
+                    return
+                  }
+                  if (step.apiStatus === "queued") {
+                    toast.error("Немає виконавця на цей крок.")
+                    return
+                  }
+                }
+                setOpen((currentOpen) =>
+                  currentOpen?.id === part.id && currentOpen.step === index
+                    ? null
+                    : { id: part.id, step: index },
+                )
+              }}
+              onToggleWide={() => {
+                setExpanded((current) => {
+                  const next = new Set(current)
+                  if (next.has(part.id)) next.delete(part.id)
+                  else next.add(part.id)
+                  return next
+                })
+              }}
+              onCorrect={(index) => {
+                const step = part.steps[index]
+                if (!step) return
+                setForms((state) => ({
+                  ...state,
+                  [part.id]: {
+                    kind: "correct",
+                    stepIndex: index,
+                    qtyScrap: step.qtyScrap ?? 0,
+                    why: step.qtyScrap ? scrapReasonOf(step.scrapNote) : "",
+                  },
+                }))
+              }}
+              onCorrectSave={(values) => {
+                const form = forms[part.id]
+                if (form?.kind !== "correct") return
+                const step = part.steps[form.stepIndex]
+                if (!step) return
+                const qtyScrap = Number(values.qty_scrap)
+                const qtyIn = step.qtyIn ?? part.qtyCurrent
+                if (qtyScrap < 0 || qtyScrap > qtyIn) {
+                  toast.error("Вкажіть кількість браку в межах кількості кроку.")
+                  return
+                }
+                if (qtyScrap > 0 && !values.why) {
+                  toast.error("Вкажіть причину браку.")
+                  return
+                }
+                void correctMutation
+                  .mutateAsync({
+                    stepId: step.id,
+                    qty_good: qtyIn - qtyScrap,
+                    qty_scrap: qtyScrap,
+                    scrap_note: qtyScrap > 0 ? values.why : "",
+                  })
+                  .then(() => setForms((state) => ({ ...state, [part.id]: null })))
+              }}
+              onScrapSave={(values) => {
+                const current = part.steps.find((step) => step.status < 2)
+                if (!current) return
+                const qtyScrap = Number(values.qty_scrap)
+                const qtyIn = current.qtyIn ?? part.qtyCurrent
+                if (qtyScrap < 1 || qtyScrap > qtyIn) {
+                  toast.error("Вкажіть кількість браку в межах кількості кроку.")
+                  return
+                }
+                void finishMutation
+                  .mutateAsync({
+                    stepId: current.id,
+                    qty_good: qtyIn - qtyScrap,
+                    qty_scrap: qtyScrap,
+                    scrap_note: values.why,
+                  })
+                  .then(() => setForms((state) => ({ ...state, [part.id]: null })))
+              }}
+              onTransferSave={(to) => {
+                const current = part.steps.find((step) => step.status < 2)
+                if (!current) return
+                void assignMutation.mutateAsync({ stepId: current.id, userId: Number(to) }).then(() => {
+                  setForms((state) => ({ ...state, [part.id]: null }))
+                  toast.success("Передано. Новий виконавець має натиснути «взяти».")
+                })
+              }}
+              onCloseForm={() => setForms((state) => ({ ...state, [part.id]: null }))}
+            />
+          ))
+        ) : (
+          <p className="text-muted-foreground">Тут порожньо. Натисніть «Додати деталі» або змініть фільтр.</p>
+        )}
+      </div>
+    </div>
+  )
+}

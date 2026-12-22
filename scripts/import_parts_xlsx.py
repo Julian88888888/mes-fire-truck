@@ -1,6 +1,6 @@
 """Import parts catalog and routes from the shop Excel workbook.
 
-Host (needs openpyxl):
+Host dump (needs openpyxl, psycopg and ALEMBIC_DATABASE_URL or IMPORT_DATABASE_URL):
   python scripts/import_parts_xlsx.py dump "C:\\path\\to\\file.xlsx" parts_import.json
 
 API container (psycopg already installed; mount scripts only for this run):
@@ -25,13 +25,11 @@ import importlib.util
 import json
 import os
 import sys
-from collections import defaultdict
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 
-DEFAULT_XLSX = Path.home() / "Downloads" / "Новая таблица (5).xlsx"
-SHEET_NAME = "Довідник деталей"
+DEFAULT_XLSX = Path.home() / "Downloads" / "Новая таблица (7).xlsx"
 EMPTY_COMPLEXITY = {"", "сфц"}
 
 
@@ -108,7 +106,7 @@ def parse_step_no(value: object, where: str) -> int:
 
 def parse_norm(value: object, where: str) -> str:
     if value is None or value == "":
-        raise CatalogImportError(f"{where}: порожня норма.")
+        return "0"
     if isinstance(value, bool):
         raise CatalogImportError(f"{where}: некоректна норма.")
     if isinstance(value, (int, float, Decimal)):
@@ -116,7 +114,7 @@ def parse_norm(value: object, where: str) -> str:
     else:
         text = str(value).strip().replace(",", ".")
         if not text:
-            raise CatalogImportError(f"{where}: порожня норма.")
+            return "0"
         try:
             number = Decimal(text)
         except (InvalidOperation, ValueError) as exc:
@@ -126,115 +124,44 @@ def parse_norm(value: object, where: str) -> str:
     return format(number, "f")
 
 
-def read_xlsx(path: Path) -> dict[str, object]:
+def _parts_xlsx():
+    candidates = [
+        Path("/app/app/parts_xlsx.py"),
+        Path(__file__).resolve().parents[1] / "api" / "app" / "parts_xlsx.py",
+    ]
+    for path in candidates:
+        if path.is_file():
+            spec = importlib.util.spec_from_file_location("parts_xlsx", path)
+            if spec is None or spec.loader is None:
+                continue
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            return module
+    raise SystemExit("Не знайдено api/app/parts_xlsx.py для розбору Excel.")
+
+
+def _existing_catalog() -> list[dict[str, str]]:
     try:
-        import openpyxl
+        import psycopg
     except ImportError as exc:  # pragma: no cover
-        raise SystemExit("Потрібен пакет openpyxl: pip install openpyxl") from exc
+        raise SystemExit("Потрібен пакет psycopg: pip install 'psycopg[binary]'") from exc
+    try:
+        with psycopg.connect(database_url()) as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT code, name FROM parts")
+                return [{"code": str(code), "name": str(name)} for code, name in cur.fetchall()]
+    except SystemExit:
+        raise
+    except Exception as exc:
+        raise SystemExit(f"Не вдалося прочитати довідник: {exc}") from exc
 
-    wb = openpyxl.load_workbook(path, data_only=True, read_only=True)
-    if SHEET_NAME not in wb.sheetnames:
-        raise SystemExit(f"Немає аркуша «{SHEET_NAME}». Є: {wb.sheetnames}")
-    ws = wb[SHEET_NAME]
 
-    operation_names: set[str] = set()
-    parts: dict[str, dict[str, object]] = {}
-    steps_by_part: dict[str, list[dict[str, object]]] = defaultdict(list)
-    errors: list[str] = []
-
-    null_complexity = 0
-    zero_norms = 0
-    rows = 0
-
-    for index, row in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2):
-        part_raw, op_raw, norm_raw, complexity_raw = row[0], row[1], row[2], row[3]
-        if part_raw is None and op_raw is None:
-            continue
-        where = f"Рядок {index}"
-        if part_raw is None or op_raw is None:
-            errors.append(f"{where}: порожня деталь або операція.")
-            continue
-        part_key = str(part_raw).strip()
-        op_name = str(op_raw).strip()
-        if not part_key or not op_name:
-            errors.append(f"{where}: порожня деталь або операція.")
-            continue
-
-        try:
-            complexity = parse_complexity(complexity_raw, where)
-            norm = parse_norm(norm_raw, where)
-        except CatalogImportError as exc:
-            errors.append(str(exc))
-            continue
-
-        base_code, name = split_part(part_key)
-        code = base_code
-        existing = parts.get(code)
-        if existing is not None and existing["source"] != part_key:
-            n = 2
-            while True:
-                suffix = f"#{n}"
-                candidate = f"{base_code[: 64 - len(suffix)]}{suffix}"
-                other = parts.get(candidate)
-                if other is None or other["source"] == part_key:
-                    code = candidate
-                    break
-                n += 1
-        if code not in parts:
-            parts[code] = {"code": code, "name": name, "source": part_key}
-        operation_names.add(op_name)
-
-        if complexity is None:
-            null_complexity += 1
-        if Decimal(norm) == 0:
-            zero_norms += 1
-
-        steps_by_part[code].append(
-            {
-                "operation_name": op_name,
-                "norm_minutes": norm,
-                "complexity": complexity,
-            }
-        )
-        rows += 1
-
-    wb.close()
-    if errors:
-        preview = "\n".join(errors[:20])
-        extra = f"\n… ще {len(errors) - 20}" if len(errors) > 20 else ""
-        raise SystemExit(f"Імпорт зупинено, помилок: {len(errors)}\n{preview}{extra}")
-
-    payload = {
-        "operations": [{"name": name} for name in sorted(operation_names)],
-        "parts": [],
-        "stats": {
-            "rows": rows,
-            "parts": len(parts),
-            "operations": len(operation_names),
-            "steps": sum(len(steps) for steps in steps_by_part.values()),
-            "complexity_null": null_complexity,
-            "norm_zero": zero_norms,
-        },
-    }
-    for code, part in sorted(parts.items()):
-        steps = []
-        for step_no, step in enumerate(steps_by_part[code], start=1):
-            steps.append(
-                {
-                    "step_no": step_no,
-                    "operation_name": step["operation_name"],
-                    "norm_minutes": step["norm_minutes"],
-                    "complexity": step["complexity"],
-                }
-            )
-        payload["parts"].append(
-            {
-                "code": part["code"],
-                "name": part["name"],
-                "steps": steps,
-            }
-        )
-    return payload
+def read_xlsx(path: Path) -> dict[str, object]:
+    module = _parts_xlsx()
+    try:
+        return module.read_xlsx_path(path, _existing_catalog())
+    except module.CatalogImportError as exc:
+        raise SystemExit(str(exc)) from exc
 
 
 def database_url() -> str:
@@ -392,6 +319,20 @@ def apply_payload(
                     raise SystemExit("У JSON є деталь без коду або назви.")
                 cur.execute("SELECT id FROM parts WHERE code = %s", (code,))
                 exists = cur.fetchone() is not None
+                if not exists:
+                    drawing = code.split("·", 1)[0]
+                    cur.execute(
+                        """
+                        SELECT id FROM parts
+                        WHERE name = %s AND (code = %s OR code LIKE %s)
+                        ORDER BY id
+                        """,
+                        (name, drawing, f"{drawing}#%"),
+                    )
+                    found = cur.fetchone()
+                    if found is not None:
+                        exists = True
+                        part = {**part, "_existing_id": found[0]}
                 if exists and not replace:
                     skipped_parts += 1
                     continue
@@ -496,13 +437,38 @@ def apply_payload(
                     inserted_parts += 1
                     continue
 
-                cur.execute(
-                    "SELECT id, name, is_active FROM parts WHERE code = %s",
-                    (code,),
-                )
+                existing_id = part.get("_existing_id")
+                if existing_id is not None:
+                    cur.execute(
+                        "SELECT id, name, is_active, code FROM parts WHERE id = %s",
+                        (existing_id,),
+                    )
+                else:
+                    cur.execute(
+                        "SELECT id, name, is_active, code FROM parts WHERE code = %s",
+                        (code,),
+                    )
                 existing = cur.fetchone()
                 assert existing is not None
-                part_id, old_name, is_active = existing
+                part_id, old_name, is_active, old_code = existing
+                if old_code != code:
+                    cur.execute(
+                        """
+                        UPDATE parts
+                        SET code = %s, updated_at = now()
+                        WHERE id = %s
+                        """,
+                        (code, part_id),
+                    )
+                    _audit(
+                        cur,
+                        entity_type="part",
+                        entity_id=part_id,
+                        action="updated",
+                        field="code",
+                        old_value=old_code,
+                        new_value=code,
+                    )
                 if not is_active and not reactivate:
                     raise SystemExit(
                         f"Деталь {code} вимкнена. Увімкніть її або додайте --reactivate."

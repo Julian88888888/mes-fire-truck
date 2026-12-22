@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { type ColumnDef } from "@tanstack/react-table"
 import { MoreHorizontal } from "lucide-react"
 import { useFieldArray, useForm, useWatch } from "react-hook-form"
+import { useSearchParams } from "react-router-dom"
 import { toast } from "sonner"
 import { z } from "zod"
 
@@ -231,8 +232,12 @@ function RouteStepsView({
 
 export function PartsPage({ token, page }: PageProps) {
   const queryClient = useQueryClient()
+  const [searchParams] = useSearchParams()
+  const routeFromUrl = searchParams.get("has_route")
+  const routeFromQuery: "all" | "true" | "false" =
+    routeFromUrl === "true" || routeFromUrl === "false" ? routeFromUrl : "all"
   const [statusFilter, setStatusFilter] = useState<"true" | "false" | "all">("true")
-  const [routeFilter, setRouteFilter] = useState<"all" | "true" | "false">("all")
+  const [routeFilter, setRouteFilter] = useState<"all" | "true" | "false">(routeFromQuery)
   const [operationFilter, setOperationFilter] = useState<string>("all")
   const [query, setQuery] = useState("")
   const [pageIndex, setPageIndex] = useState(0)
@@ -240,6 +245,12 @@ export function PartsPage({ token, page }: PageProps) {
   const [routeEditing, setRouteEditing] = useState(false)
   const [editing, setEditing] = useState<Part | null | "new">(null)
   const [historyPart, setHistoryPart] = useState<Part | null>(null)
+  const [routeQuerySeen, setRouteQuerySeen] = useState(routeFromQuery)
+  if (routeFromQuery !== routeQuerySeen) {
+    setRouteQuerySeen(routeFromQuery)
+    setRouteFilter(routeFromQuery)
+    setPageIndex(0)
+  }
 
   const partsQuery = useQuery({
     queryKey: ["parts", statusFilter, routeFilter, operationFilter, query, pageIndex],
@@ -365,6 +376,7 @@ export function PartsPage({ token, page }: PageProps) {
       pageIndex,
     ] as const
     await queryClient.invalidateQueries({ queryKey: ["parts"] })
+    await queryClient.invalidateQueries({ queryKey: ["overview"] })
     await queryClient.refetchQueries({ queryKey: listKey, exact: true })
     const data = queryClient.getQueryData<PartList>(listKey)
     if (!data) return

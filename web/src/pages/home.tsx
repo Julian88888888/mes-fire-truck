@@ -13,6 +13,10 @@ const blocks: Record<string, Block[]> = {
     { title: "Операції", to: "/operations" },
     { title: "Виконавці", to: "/assignments" },
     { title: "Деталі", to: "/parts" },
+    { title: "Завдання", to: "/orders" },
+    { title: "Облік", to: "/accounting" },
+    { title: "Огляд", to: "/overview" },
+    { title: "Імпорт", to: "/parts-import" },
     { title: "Верстати" },
   ],
   manager: [
@@ -20,10 +24,17 @@ const blocks: Record<string, Block[]> = {
     { title: "Операції", to: "/operations" },
     { title: "Виконавці", to: "/assignments" },
     { title: "Деталі", to: "/parts" },
+    { title: "Завдання", to: "/orders" },
+    { title: "Облік", to: "/accounting" },
+    { title: "Огляд", to: "/overview" },
+    { title: "Імпорт", to: "/parts-import" },
     { title: "Звіти" },
-    { title: "Контроль виконання" },
   ],
-  technologist: [{ title: "Деталі", to: "/parts" }, { title: "Техпроцеси" }],
+  technologist: [
+    { title: "Деталі", to: "/parts" },
+    { title: "Імпорт", to: "/parts-import" },
+    { title: "Техпроцеси" },
+  ],
 }
 
 export function HomePage({ page }: PageProps) {

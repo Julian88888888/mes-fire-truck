@@ -1,11 +1,12 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 
 from sqlalchemy import (
     Boolean,
     CheckConstraint,
+    Date,
     DateTime,
     ForeignKey,
     Integer,
@@ -128,3 +129,88 @@ class AuditEvent(Base):
     old_value: Mapped[str | None] = mapped_column(String(2000), nullable=True)
     new_value: Mapped[str | None] = mapped_column(String(2000), nullable=True)
     actor: Mapped[User | None] = relationship(foreign_keys=[actor_id])
+
+
+class Order(Base):
+    __tablename__ = "orders"
+    __table_args__ = (
+        CheckConstraint("quantity > 0", name="ck_orders_quantity"),
+        CheckConstraint(
+            "status IN ('draft', 'in_progress', 'paused', 'done', 'cancelled')",
+            name="ck_orders_status",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    number: Mapped[str] = mapped_column(String(16), unique=True)
+    part_id: Mapped[int] = mapped_column(ForeignKey("parts.id"))
+    quantity: Mapped[int] = mapped_column(Integer)
+    planned_on: Mapped[date] = mapped_column(Date)
+    status: Mapped[str] = mapped_column(String(16))
+    hot: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    project: Mapped[str] = mapped_column(String(200), default="", server_default="")
+    material: Mapped[str] = mapped_column(String(200), default="", server_default="")
+    last_handoff_step_no: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    last_handoff_from: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    last_handoff_to: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    created_by: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    part: Mapped[Part] = relationship()
+    steps: Mapped[list[OrderStep]] = relationship(
+        back_populates="order", cascade="all, delete-orphan"
+    )
+
+
+class OrderStep(Base):
+    __tablename__ = "order_steps"
+    __table_args__ = (
+        UniqueConstraint("order_id", "step_no", name="uq_order_steps_order_step"),
+        CheckConstraint("step_no > 0", name="ck_order_steps_step_no"),
+        CheckConstraint("norm_minutes >= 0", name="ck_order_steps_norm"),
+        CheckConstraint("qty_in IS NULL OR qty_in >= 0", name="ck_order_steps_qty_in"),
+        CheckConstraint("qty_good IS NULL OR qty_good >= 0", name="ck_order_steps_qty_good"),
+        CheckConstraint("qty_scrap IS NULL OR qty_scrap >= 0", name="ck_order_steps_qty_scrap"),
+        CheckConstraint(
+            "status IN ('waiting', 'queued', 'assigned', 'in_progress', 'done', 'skipped')",
+            name="ck_order_steps_status",
+        ),
+        CheckConstraint("spent_minutes >= 0", name="ck_order_steps_spent"),
+        CheckConstraint(
+            "spent_seconds >= 0 AND spent_seconds < 60",
+            name="ck_order_steps_spent_seconds",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id", ondelete="CASCADE"))
+    step_no: Mapped[int] = mapped_column(Integer)
+    operation_id: Mapped[int] = mapped_column(ForeignKey("operations.id"))
+    operation_code: Mapped[str] = mapped_column(String(32))
+    operation_name: Mapped[str] = mapped_column(String(200))
+    norm_minutes: Mapped[Decimal] = mapped_column(Numeric(12, 4))
+    qty_in: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    qty_good: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    qty_scrap: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    scrap_note: Mapped[str] = mapped_column(String(500), default="", server_default="")
+    planned_minutes: Mapped[Decimal | None] = mapped_column(Numeric(12, 4), nullable=True)
+    assignee_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    status: Mapped[str] = mapped_column(String(16))
+    assigned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    clock_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    broken: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    spent_minutes: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    spent_seconds: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    finished_by: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    order: Mapped[Order] = relationship(back_populates="steps")
+    assignee: Mapped[User | None] = relationship(foreign_keys=[assignee_id])
+

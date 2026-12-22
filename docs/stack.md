@@ -24,9 +24,9 @@
 | TypeScript | 5.9 | так |
 | Vite | 8 | так — `dev`, `build`, `preview` |
 | React Router | 7 (`react-router-dom`) | так — `BrowserRouter`, `Link`, `useLocation` |
-| TanStack Query | 5 | так — `QueryClientProvider`, сторінка «Виконавці» |
+| TanStack Query | 5 | так — `QueryClientProvider`, сторінки «Виконавці», «Завдання», «Облік», «Огляд», завдання виконавця |
 | TanStack Table | 8 | так — `DataTable` |
-| React Hook Form + Zod + `@hookform/resolvers` | RHF 7, Zod 4 | так — форма призначень операцій |
+| React Hook Form + Zod + `@hookform/resolvers` | RHF 7, Zod 4 | так — форми призначень, браку й передачі на «Завдання», закриття кроку виконавця |
 | openapi-typescript | 7 | так — `web/src/api/schema.d.ts` з `web/openapi.json` |
 | Tailwind CSS | 4 (`@tailwindcss/vite`) | так — стилі в `src/index.css` |
 | shadcn/ui | CLI `shadcn` 4, стиль `radix-nova` | так — примітиви в `web/src/components/ui/` |
@@ -237,9 +237,11 @@ Skill агента: `.agents/skills/add-shadcn-component/SKILL.md`. Правил
 | Що є | Версія | Використовується |
 |---|---|---|
 | FastAPI | 0.166 | так — люди, вхід, операції, виконавці, історія змін |
+| openpyxl | ≥3.1 | так — розбір цехового Excel на сторінці «Імпорт» і в `scripts/import_parts_xlsx.py` |
+| python-multipart | ≥0.0.20 | так — завантаження `.xlsx` на `POST /api/parts/import` |
 | SQLAlchemy (asyncio) | 2.1 | так — моделі й сесія |
 | asyncpg | ≥0.30 | так — `DATABASE_URL` |
-| Alembic | 1.20 | так — міграції при старті (`parts` / `part_route_steps`; складність кроку з 0015) |
+| Alembic | 1.20 | так — міграції при старті (`parts` / `part_route_steps`; складність кроку з 0015; наряди `orders` / `order_steps` з 0016; чернетка, терміновість, поломка з 0017; підтягування `spent_minutes` із закритих кроків і робочих відрізків між паузами з 0018–0021) |
 | psycopg | ≥3.2 | так — `ALEMBIC_DATABASE_URL` |
 | Pydantic | з FastAPI | так — `app/schemas.py` |
 | pydantic-settings | ≥2.6 | **так, використовується** — `app/settings.py` (`Settings`, `get_settings` на старті app) |
@@ -253,10 +255,13 @@ Skill агента: `.agents/skills/add-shadcn-component/SKILL.md`. Правил
 | Що є | Використовується |
 |---|---|
 | PostgreSQL 18 | так |
-| Таблиці через Alembic (`api/alembic/`) | так — зокрема `roles`, `users`, `operations`, `user_operations`, `parts`, `part_route_steps` (з `complexity` на кроці), `audit_events` |
-| Імпорт деталей з Excel | так — `scripts/import_parts_xlsx.py` (xlsx → JSON / БД; за замовчуванням лише нові коди; `--replace` / `--reactivate`; файл Excel у git не класти) |
+| Таблиці через Alembic (`api/alembic/`) | так — зокрема `roles`, `users`, `operations`, `user_operations`, `parts`, `part_route_steps` (з `complexity` на кроці), `orders`, `order_steps`, `audit_events` |
+| Імпорт деталей з Excel | так — сторінка `/parts-import` в адміна, менеджера і технолога: перегляд і оновлення маршрутів та нових деталей; варіанти одного креслення мають коди без `#2`; зайнятий цільовий код перегляд показує в помилках; скрипт dump/import читає наявні коди з бази, щоб основний варіант лишався на поточній назві; без доступу до довідника розбір зупиняється. Скрипт `scripts/import_parts_xlsx.py` лишається (xlsx → JSON / БД; за замовчуванням лише нові коди; `--replace` / `--reactivate`; файл Excel у git не класти) |
 | Пагінація списку деталей | так — `GET /api/parts` → `{items,total,limit,offset}` (за замовчуванням 50) |
 | Пагінація списку виконавців | так — `GET /api/executors` → `{items,total,limit,offset}` (за замовчуванням 50); на сторінці «Виконавці» по 20; у рядку є `operations`; у панелі можна відмітити кілька операцій і додати їх разом або вставити список назв (довгі назви з комами зіставляються цілком); уже призначену вимкнену операцію видно під рядком із позначкою «вимкнена», її можна лишити або прибрати; список шукають і фільтрують за станом, рівнем кваліфікації, операцією та наявністю операцій |
+| Завдання | так — сторінка `/orders` в адміна і менеджера: картки нарядів з ланцюжком кроків, вставка рядків з Excel над таблицею додавання (назва, кількість, проєкт; правка клітинок; цехові підписи `код_назва {X}`), чернетка і запуск, терміновість, клік по кроку бере і закриває його, брак окремою кнопкою з обов’язковою причиною, після браку картка показує залишок, закритий крок виправляють поки наступний не взято, поломка, передача, пауза, відновлення і скасування, друк маршрутних листів з браком і CSV; дані з `GET /api/orders?drafts=true`. У виконавця «Мої завдання»: спочатку «Взяв у роботу», після взяття «Зробив» з тими самими причинами браку; на поломці «Зробив» сховано; поки є крок у роботі, другий взяти не можна |
+| Облік | так — сторінка `/accounting` в адміна і менеджера: усі запущені деталі/завдання, пошук, фільтр стану й виконавця (`assignee_id`), пагінація по 50, ланцюжок з кольорами і часами з `spent_minutes` і `clock_started_at`; поки завдання не закрите, «Придатні / брак» показує `qty_current` |
+| Огляд | так — сторінка `/overview` в адміна і менеджера: картки лічильників маршрутів довідника і завдань, середнє навантаження цеху і смуги завантаженості до 960 хв без окремої бібліотеки графіків; дані з наявних `GET /api/parts`, `GET /api/orders`, `GET /api/orders/load`; клік по лічильнику відкриває «Деталі», «Завдання» або «Облік» з фільтром |
 | Audit log людей | так — `GET /api/users/{id}/history` для наявної людини; запис при створенні / зміні / видаленні / операціях (видалення в журналі є, з UI після delete не відкрити) |
 | JWT у заголовку `Authorization: Bearer …` | так |
 | Налаштування з env через Settings | обов’язкові без дефолтів: `DATABASE_URL`, `ALEMBIC_DATABASE_URL`, `JWT_SECRET` (без них старт падає з `RuntimeError`); опційно: `JWT_TTL_MINUTES` (дефолт 720, має бути > 0), `LOGIN_RATE_LIMIT` |
