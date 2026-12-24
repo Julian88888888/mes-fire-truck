@@ -8,6 +8,7 @@ export type TaskStep = {
   id: number
   worker: string
   operation: string
+  operationId: number
   norm: number
   status: 0 | 1 | 2
   accrued: number
@@ -15,6 +16,8 @@ export type TaskStep = {
   broken: boolean
   apiStatus: "waiting" | "queued" | "assigned" | "in_progress" | "done" | "skipped"
   assigneeId: number | null
+  team: { id: number; name: string }[]
+  teamCount: number
   qtyIn: number | null
   qtyGood: number | null
   qtyScrap: number | null

@@ -82,7 +82,8 @@ export function OrderChain({
     >
       {steps.map((step, index) => {
         const isCurrent = current?.id === step.id
-        const worker = step.assignee_name ?? (step.status === "queued" ? "без виконавця" : "—")
+        const team = (step.assignees ?? []).map((person) => person.surname).filter(Boolean).join(", ")
+        const worker = step.assignee_name || team || (step.status === "queued" ? "без виконавця" : "—")
         const hint = `${step.step_no}. ${worker}, ${formatStepWork(step, now)}, ${step.part_name}`
         return (
           <li key={step.id} className={cn("min-w-0", compact ? "flex-1" : "min-w-28 flex-1")}>

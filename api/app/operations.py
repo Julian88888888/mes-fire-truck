@@ -333,6 +333,7 @@ async def list_executors(
                 name=user.name,
                 employee_code=user.employee_code,
                 status=user.status,
+                absence=user.absence,  # type: ignore[arg-type]
                 qualification_level=user.qualification_level,
                 operations=operations_by_user[user.id],
             )

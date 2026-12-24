@@ -34,11 +34,31 @@ _ORDER_ROUTES = frozenset(
         "orders.update",
         "orders.delete",
         "orders.load",
+        "executors.list",
         "order_steps.assign",
         "order_steps.finish",
+        "order_steps.handoff",
+        "order_steps.release",
         "order_steps.start",
         "order_steps.correct",
         "user_operations.read",
+    }
+)
+_OPERATOR_ROUTES = frozenset(
+    {
+        "operator.executors",
+        "operator.queue",
+        "operator.queue.order",
+        "operator.undo",
+        "orders.list",
+        "orders.update",
+        "orders.read",
+        "order_steps.start",
+        "order_steps.finish",
+        "order_steps.release",
+        "order_steps.handoff",
+        "order_steps.assign",
+        "executors.list",
     }
 )
 _ACCOUNTING_ROUTES = frozenset(
@@ -104,6 +124,7 @@ PAGES: tuple[Page, ...] = (
     Page("admin", "assignments", "/assignments", "Виконавці", _ASSIGNMENT_ROUTES),
     Page("admin", "parts", "/parts", "Деталі", _PART_ROUTES),
     Page("admin", "orders", "/orders", "Завдання", _ORDER_ROUTES),
+    Page("admin", "operator", "/operator", "Оператор", _OPERATOR_ROUTES),
     Page("admin", "accounting", "/accounting", "Облік", _ACCOUNTING_ROUTES),
     Page("admin", "overview", "/overview", "Огляд", _OVERVIEW_ROUTES),
     Page("admin", "parts-import", "/parts-import", "Імпорт", _PART_IMPORT_ROUTES),
@@ -113,6 +134,7 @@ PAGES: tuple[Page, ...] = (
     Page("manager", "assignments", "/assignments", "Виконавці", _ASSIGNMENT_ROUTES),
     Page("manager", "parts", "/parts", "Деталі", _PART_ROUTES),
     Page("manager", "orders", "/orders", "Завдання", _ORDER_ROUTES),
+    Page("manager", "operator", "/operator", "Оператор", _OPERATOR_ROUTES),
     Page("manager", "accounting", "/accounting", "Облік", _ACCOUNTING_ROUTES),
     Page("manager", "overview", "/overview", "Огляд", _OVERVIEW_ROUTES),
     Page("manager", "parts-import", "/parts-import", "Імпорт", _PART_IMPORT_ROUTES),

@@ -37,7 +37,7 @@ type Order = components["schemas"]["OrderOut"]
 type OrderList = components["schemas"]["OrderListOut"]
 type Part = components["schemas"]["PartOut"]
 type PartList = components["schemas"]["PartListOut"]
-type Candidate = components["schemas"]["StepCandidateOut"]
+type ExecutorList = components["schemas"]["ExecutorListOut"]
 
 const FILTERS = [
   { label: "Усі", match: () => true },
@@ -56,7 +56,8 @@ function partUnassigned(part: TaskPart) {
     part.status === "in_progress" &&
     part.steps.some(
       (step) =>
-        step.apiStatus === "queued" || (step.apiStatus === "waiting" && step.assigneeId == null),
+        step.apiStatus === "queued" ||
+        ((step.apiStatus === "waiting" || step.apiStatus === "assigned") && step.teamCount === 0),
     )
   )
 }
@@ -97,6 +98,21 @@ async function fetchAllOrders(token: string) {
     const page = await apiJson<OrderList>(`/api/orders?drafts=true&limit=200&offset=${offset}`, {
       headers: authHeaders(token),
     })
+    items.push(...page.items)
+    offset += page.items.length
+    if (!page.items.length || offset >= page.total) break
+  }
+  return items
+}
+
+async function fetchExecutorsForOperation(token: string, operationId: number) {
+  const items: ExecutorList["items"] = []
+  let offset = 0
+  while (true) {
+    const page = await apiJson<ExecutorList>(
+      `/api/executors?status=active&operation_id=${operationId}&limit=200&offset=${offset}`,
+      { headers: authHeaders(token) },
+    )
     items.push(...page.items)
     offset += page.items.length
     if (!page.items.length || offset >= page.total) break
@@ -191,6 +207,8 @@ export function OrdersPage({ token, page }: PageProps) {
       queryClient.invalidateQueries({ queryKey: ["accounting-all"] }),
       queryClient.invalidateQueries({ queryKey: ["accounting"] }),
       queryClient.invalidateQueries({ queryKey: ["accounting-history"] }),
+      queryClient.invalidateQueries({ queryKey: ["operator-queue"] }),
+      queryClient.invalidateQueries({ queryKey: ["operator-executors"] }),
     ])
   }
 
@@ -252,8 +270,12 @@ export function OrdersPage({ token, page }: PageProps) {
     onError: (error: Error) => toast.error(error.message),
   })
   const startMutation = useMutation({
-    mutationFn: (stepId: number) =>
-      apiJson(`/api/order-steps/${stepId}/start`, { method: "POST", headers }),
+    mutationFn: ({ stepId, userId }: { stepId: number; userId: number }) =>
+      apiJson(`/api/order-steps/${stepId}/start`, {
+        method: "POST",
+        headers: jsonHeaders,
+        body: JSON.stringify({ user_id: userId }),
+      }),
     onSuccess: refresh,
     onError: (error: Error) => toast.error(error.message),
   })
@@ -309,12 +331,29 @@ export function OrdersPage({ token, page }: PageProps) {
     onSuccess: refresh,
     onError: (error: Error) => toast.error(error.message),
   })
-  const assignMutation = useMutation({
-    mutationFn: ({ stepId, userId }: { stepId: number; userId: number }) =>
-      apiJson<Order>(`/api/order-steps/${stepId}/assign`, {
+  const releaseMutation = useMutation({
+    mutationFn: (stepId: number) =>
+      apiJson<Order>(`/api/order-steps/${stepId}/release`, {
+        method: "POST",
+        headers,
+      }),
+    onSuccess: refresh,
+    onError: (error: Error) => toast.error(error.message),
+  })
+  const handoffMutation = useMutation({
+    mutationFn: ({
+      stepId,
+      fromUserId,
+      toUserId,
+    }: {
+      stepId: number
+      fromUserId: number
+      toUserId: number
+    }) =>
+      apiJson<Order>(`/api/order-steps/${stepId}/handoff`, {
         method: "POST",
         headers: jsonHeaders,
-        body: JSON.stringify({ user_id: userId }),
+        body: JSON.stringify({ from_user_id: fromUserId, to_user_id: toUserId }),
       }),
     onSuccess: refresh,
     onError: (error: Error) => toast.error(error.message),
@@ -359,18 +398,30 @@ export function OrdersPage({ token, page }: PageProps) {
   async function openTransfer(part: TaskPart) {
     const current = part.steps.find((step) => step.status < 2)
     if (!current) return
-    const rows = await apiJson<Candidate[]>(`/api/order-steps/${current.id}/candidates`, {
-      headers,
-    })
+    if (current.apiStatus === "in_progress") {
+      toast.error("Спочатку зніміть операцію з роботи.")
+      return
+    }
+    if (!current.team.length) {
+      toast.error("На операції немає виконавця.")
+      return
+    }
+    const people = await fetchExecutorsForOperation(token, current.operationId)
     setCandidates((state) => ({
       ...state,
-      [part.id]: rows.map((row) => ({
-        id: row.id,
-        name: personName(row),
-        canAssign: row.can_assign,
-      })),
+      [part.id]: people
+        .filter((row) => row.absence === "none")
+        .map((row) => ({
+          id: row.id,
+          name: personName(row),
+          canAssign: true,
+        })),
     }))
-    setForms((state) => ({ ...state, [part.id]: { kind: "transfer", to: "" } }))
+    const fromId = current.assigneeId ?? current.team[0]?.id
+    setForms((state) => ({
+      ...state,
+      [part.id]: { kind: "transfer", from: fromId != null ? String(fromId) : "", to: "" },
+    }))
   }
 
   return (
@@ -641,6 +692,14 @@ export function OrdersPage({ token, page }: PageProps) {
                 const current = part.steps.find((step) => step.status === 1)
                 if (current) breakMutation.mutate(current.id)
               }}
+              onRelease={() => {
+                const current = part.steps.find((step) => step.apiStatus === "in_progress")
+                if (current) {
+                  void releaseMutation
+                    .mutateAsync(current.id)
+                    .then(() => toast.success("Знято з роботи"))
+                }
+              }}
               onTransfer={() => {
                 void openTransfer(part).catch((error: Error) => toast.error(error.message))
               }}
@@ -691,7 +750,14 @@ export function OrdersPage({ token, page }: PageProps) {
                     return
                   }
                   if (step.apiStatus === "assigned") {
-                    startMutation.mutate(step.id)
+                    if (!step.team.length) {
+                      toast.error("Немає виконавця на цю операцію.")
+                      return
+                    }
+                    setForms((state) => ({
+                      ...state,
+                      [part.id]: { kind: "take", userId: "" },
+                    }))
                     return
                   }
                   if (step.apiStatus === "in_progress") {
@@ -778,11 +844,22 @@ export function OrdersPage({ token, page }: PageProps) {
                   })
                   .then(() => setForms((state) => ({ ...state, [part.id]: null })))
               }}
-              onTransferSave={(to) => {
+              onTakeSave={(userId) => {
                 const current = part.steps.find((step) => step.status < 2)
                 if (!current) return
-                void assignMutation
-                  .mutateAsync({ stepId: current.id, userId: Number(to) })
+                void startMutation
+                  .mutateAsync({ stepId: current.id, userId: Number(userId) })
+                  .then(() => setForms((state) => ({ ...state, [part.id]: null })))
+              }}
+              onTransferSave={(from, to) => {
+                const current = part.steps.find((step) => step.status < 2)
+                if (!current) return
+                void handoffMutation
+                  .mutateAsync({
+                    stepId: current.id,
+                    fromUserId: Number(from),
+                    toUserId: Number(to),
+                  })
                   .then(() => {
                     setForms((state) => ({ ...state, [part.id]: null }))
                     toast.success("Передано. Новий виконавець має натиснути «взяти».")

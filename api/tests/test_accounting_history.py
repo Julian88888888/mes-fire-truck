@@ -448,3 +448,48 @@ async def test_history_legacy_start_keeps_assignee_while_still_running(client, a
     )
     assert start["user_id"] == worker["id"]
     assert "Бахмач" in start["detail"]
+
+
+@pytest.mark.asyncio
+async def test_history_names_released_step(client, admin) -> None:
+    part = await make_part(
+        client,
+        admin,
+        "ACC-07",
+        "Кришка",
+        [("Балансування", "10")],
+    )
+    worker = await make_executor(
+        client,
+        admin,
+        surname="Бахмач",
+        code="EXEC99",
+        phone="+380501110101",
+        operations=["Балансування"],
+    )
+    launched = await client.post(
+        "/api/orders",
+        headers=admin,
+        json={"items": [{"part_id": part["id"], "quantity": 4, "project": "Цех"}]},
+    )
+    assert launched.status_code == 201
+    order = launched.json()[0]
+    taken = await client.post(
+        f"/api/order-steps/{order['steps'][0]['id']}/start",
+        headers=admin,
+        json={"user_id": worker["id"]},
+    )
+    assert taken.status_code == 200
+    released = await client.post(
+        f"/api/order-steps/{order['steps'][0]['id']}/release",
+        headers=admin,
+    )
+    assert released.status_code == 200
+    history = await client.get("/api/accounting/history", headers=admin)
+    assert history.status_code == 200
+    row = next(
+        item
+        for item in history.json()
+        if item["action"] == "order_released" and item["order_number"] == order["number"]
+    )
+    assert row["title"] == "Операцію знято з роботи"

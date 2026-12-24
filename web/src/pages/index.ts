@@ -7,6 +7,7 @@ import { AssignmentsPage } from "./assignments"
 import { ExecutorPage } from "./executor"
 import { HomePage } from "./home"
 import { OperationsPage } from "./operations"
+import { OperatorPage } from "./operator"
 import { OrdersPage } from "./orders"
 import { OverviewPage } from "./overview"
 import { PartsImportPage } from "./parts-import"
@@ -24,6 +25,7 @@ export const pageComponents: Record<string, ComponentType<PageProps>> = {
   parts: PartsPage,
   "parts-import": PartsImportPage,
   orders: OrdersPage,
+  operator: OperatorPage,
   accounting: AccountingPage,
   overview: OverviewPage,
 }

@@ -110,6 +110,8 @@ export function ExecutorPage({ token, me, page }: PageProps) {
         queryClient.invalidateQueries({ queryKey: ["accounting-all"] }),
         queryClient.invalidateQueries({ queryKey: ["accounting"] }),
         queryClient.invalidateQueries({ queryKey: ["accounting-history"] }),
+        queryClient.invalidateQueries({ queryKey: ["operator-queue"] }),
+        queryClient.invalidateQueries({ queryKey: ["operator-executors"] }),
       ])
     },
     onError: (error: Error) => toast.error(error.message),
@@ -137,6 +139,8 @@ export function ExecutorPage({ token, me, page }: PageProps) {
         queryClient.invalidateQueries({ queryKey: ["accounting-all"] }),
         queryClient.invalidateQueries({ queryKey: ["accounting"] }),
         queryClient.invalidateQueries({ queryKey: ["accounting-history"] }),
+        queryClient.invalidateQueries({ queryKey: ["operator-queue"] }),
+        queryClient.invalidateQueries({ queryKey: ["operator-executors"] }),
       ])
     },
     onError: (error: Error) => toast.error(error.message),
@@ -214,6 +218,14 @@ export function ExecutorPage({ token, me, page }: PageProps) {
                   <p>
                     Операція {task.step_no} · {task.operation_code} {task.operation_name}
                   </p>
+                  {(task.assignees ?? []).length > 0 ? (
+                    <p className="text-muted-foreground">
+                      Команда:{" "}
+                      {task.assignees
+                        .map((person) => [person.surname, person.name].filter(Boolean).join(" "))
+                        .join(", ")}
+                    </p>
+                  ) : null}
                   {task.status === "in_progress" ? (
                     <p className="text-[40px] leading-none font-bold">{formatStepWork(task)}</p>
                   ) : null}

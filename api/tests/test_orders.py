@@ -90,6 +90,10 @@ async def make_executor(
     return person
 
 
+def team_ids(step: dict) -> set[int]:
+    return {row["id"] for row in step.get("assignees") or []}
+
+
 @pytest.mark.asyncio
 async def test_launch_copies_route_sets_today_and_assigns(client, admin) -> None:
     part = await make_part(
@@ -124,17 +128,19 @@ async def test_launch_copies_route_sets_today_and_assigns(client, admin) -> None
     first, second = order["steps"]
     assert first["qty_in"] == 40
     assert float(first["planned_minutes"]) == 400
-    assert first["assignee_id"] == worker["id"]
+    assert first["assignee_id"] is None
+    assert worker["id"] in team_ids(first)
     assert first["status"] == "assigned"
     assert second["status"] == "waiting"
     assert second["qty_in"] == 40
     assert float(second["planned_minutes"]) == 200
-    assert second["assignee_id"] == worker["id"]
+    assert second["assignee_id"] is None
+    assert worker["id"] in team_ids(second)
     assert second["assignee_name"] == "Бахмач"
 
 
 @pytest.mark.asyncio
-async def test_bulk_launch_spreads_work_by_open_minutes(client, admin) -> None:
+async def test_bulk_launch_puts_capable_people_on_the_step_team(client, admin) -> None:
     part = await make_part(client, admin, "ORD-02", "Вал", [("Балансування", "10")])
     first = await make_executor(
         client,
@@ -163,8 +169,10 @@ async def test_bulk_launch_spreads_work_by_open_minutes(client, admin) -> None:
         },
     )
     assert launched.status_code == 201
-    assignees = {row["steps"][0]["assignee_id"] for row in launched.json()}
-    assert assignees == {first["id"], second["id"]}
+    for row in launched.json():
+        step = row["steps"][0]
+        assert step["assignee_id"] is None
+        assert team_ids(step) == {first["id"], second["id"]}
 
 
 @pytest.mark.asyncio
@@ -325,20 +333,73 @@ async def test_transfer_lists_only_people_with_the_step_operation(client, admin)
     step_id = order["steps"][0]["id"]
     listed = await client.get(f"/api/order-steps/{step_id}/candidates", headers=admin)
     assert listed.status_code == 200
-    assert [row["id"] for row in listed.json()] == [other["id"]]
-    moved = await client.post(
-        f"/api/order-steps/{step_id}/assign",
+    assert listed.json() == []
+    extra = await make_executor(
+        client,
+        admin,
+        surname="Гнатюк",
+        code="EXEC28A",
+        phone="+380501110128",
+        operations=["Вирубування"],
+    )
+    added = await client.put(
+        f"/api/users/{extra['id']}/operations",
         headers=admin,
-        json={"user_id": other["id"]},
+        json=[
+            {
+                "operation_id": next(
+                    row["id"]
+                    for row in (
+                        await client.get(
+                            "/api/operations?active=all&sort=code&order=asc",
+                            headers=admin,
+                        )
+                    ).json()
+                    if row["name"] == "Балансування"
+                )
+            },
+            {
+                "operation_id": next(
+                    row["id"]
+                    for row in (
+                        await client.get(
+                            "/api/operations?active=all&sort=code&order=asc",
+                            headers=admin,
+                        )
+                    ).json()
+                    if row["name"] == "Вирубування"
+                )
+            },
+        ],
+    )
+    assert added.status_code == 200
+    joined = await client.get(f"/api/orders/{order['id']}", headers=admin)
+    assert extra["id"] in team_ids(joined.json()["steps"][0])
+    listed = await client.get(f"/api/order-steps/{step_id}/candidates", headers=admin)
+    assert listed.json() == []
+    moved = await client.post(
+        f"/api/order-steps/{step_id}/handoff",
+        headers=admin,
+        json={"from_user_id": extra["id"], "to_user_id": holder["id"]},
     )
     assert moved.status_code == 200
-    assert moved.json()["steps"][0]["assignee_id"] == other["id"]
-    denied = await client.post(
+    listed = await client.get(f"/api/order-steps/{step_id}/candidates", headers=admin)
+    assert [row["id"] for row in listed.json()] == [extra["id"]]
+    assigned = await client.post(
+        f"/api/order-steps/{step_id}/assign",
+        headers=admin,
+        json={"user_id": extra["id"]},
+    )
+    assert assigned.status_code == 200
+    assert extra["id"] in team_ids(assigned.json()["steps"][0])
+    assert holder["id"] in team_ids(assigned.json()["steps"][0])
+    assert other["id"] in team_ids(assigned.json()["steps"][0])
+    again = await client.post(
         f"/api/order-steps/{step_id}/assign",
         headers=admin,
         json={"user_id": holder["id"]},
     )
-    assert denied.status_code == 200
+    assert again.status_code == 200
 
 
 @pytest.mark.asyncio
@@ -428,7 +489,7 @@ async def test_executor_starts_and_finishes_own_step(client, admin) -> None:
     assert closed["started_at"] is not None
     assert closed["finished_at"] is not None
     assert closed["finished_at"] >= closed["started_at"]
-    assert worker["id"] == order["steps"][0]["assignee_id"]
+    assert worker["id"] in team_ids(order["steps"][0])
     denied = await client.get("/api/orders", headers=headers)
     assert denied.status_code == 403
 
@@ -538,7 +599,7 @@ async def test_absence_releases_unstarted_step(client, admin) -> None:
             json={"items": [{"part_id": part["id"], "quantity": 2}]},
         )
     ).json()[0]
-    assert order["steps"][0]["assignee_id"] == first["id"]
+    assert team_ids(order["steps"][0]) == {first["id"], second["id"]}
     patched = await client.patch(
         f"/api/users/{first['id']}",
         headers=admin,
@@ -546,7 +607,16 @@ async def test_absence_releases_unstarted_step(client, admin) -> None:
     )
     assert patched.status_code == 200
     again = await client.get(f"/api/orders/{order['id']}", headers=admin)
-    assert again.json()["steps"][0]["assignee_id"] == second["id"]
+    assert team_ids(again.json()["steps"][0]) == {second["id"]}
+    assert again.json()["steps"][0]["assignee_id"] is None
+    back = await client.patch(
+        f"/api/users/{first['id']}",
+        headers=admin,
+        json={"absence": "none"},
+    )
+    assert back.status_code == 200
+    restored = await client.get(f"/api/orders/{order['id']}", headers=admin)
+    assert team_ids(restored.json()["steps"][0]) == {first["id"], second["id"]}
 
 
 @pytest.mark.asyncio
@@ -610,7 +680,7 @@ async def test_removing_operation_releases_unstarted_step(client, admin) -> None
             json={"items": [{"part_id": part["id"], "quantity": 2}]},
         )
     ).json()[0]
-    assert order["steps"][0]["assignee_id"] == first["id"]
+    assert team_ids(order["steps"][0]) == {first["id"], second["id"]}
     cleared = await client.put(
         f"/api/users/{first['id']}/operations",
         headers=admin,
@@ -618,7 +688,8 @@ async def test_removing_operation_releases_unstarted_step(client, admin) -> None
     )
     assert cleared.status_code == 200
     again = await client.get(f"/api/orders/{order['id']}", headers=admin)
-    assert again.json()["steps"][0]["assignee_id"] == second["id"]
+    assert team_ids(again.json()["steps"][0]) == {second["id"]}
+    assert again.json()["steps"][0]["assignee_id"] is None
 
 
 @pytest.mark.asyncio
@@ -796,7 +867,10 @@ async def test_launch_assigns_every_step_and_keeps_later_steps_closed(client, ad
     )
     assert launched.status_code == 201
     steps = launched.json()[0]["steps"]
-    assert [step["assignee_id"] for step in steps] == [cutter["id"], turner["id"], turner["id"]]
+    assert [step["assignee_id"] for step in steps] == [None, None, None]
+    assert team_ids(steps[0]) == {cutter["id"]}
+    assert team_ids(steps[1]) == {turner["id"]}
+    assert team_ids(steps[2]) == {turner["id"]}
     assert [step["assignee_name"] for step in steps] == ["Прийма", "Коваль", "Коваль"]
     assert steps[0]["status"] == "assigned"
     assert steps[1]["status"] == "waiting"
@@ -806,6 +880,23 @@ async def test_launch_assigns_every_step_and_keeps_later_steps_closed(client, ad
     turner_load = next(row for row in load.json() if row["id"] == turner["id"])
     assert float(cutter_load["open_minutes"]) == 6
     assert float(turner_load["open_minutes"]) == 30
+    unassigned = await client.get("/api/orders?unassigned=true", headers=admin)
+    assert unassigned.json()["total"] == 0
+    helper = await make_executor(
+        client,
+        admin,
+        surname="Лисенко",
+        code="EXEC43B",
+        phone="+380501110143",
+        operations=["Відрізна"],
+    )
+    listed = await client.get(f"/api/orders/{launched.json()[0]['id']}", headers=admin)
+    assert team_ids(listed.json()["steps"][0]) == {cutter["id"], helper["id"]}
+    shared = await client.get("/api/orders/load", headers=admin)
+    cutter_shared = next(row for row in shared.json() if row["id"] == cutter["id"])
+    helper_shared = next(row for row in shared.json() if row["id"] == helper["id"])
+    assert float(cutter_shared["open_minutes"]) == 3
+    assert float(helper_shared["open_minutes"]) == 3
     headers = await login(client, "EXEC44")
     tasks = await client.get("/api/me/tasks", headers=headers)
     assert tasks.status_code == 200
@@ -821,7 +912,8 @@ async def test_launch_assigns_every_step_and_keeps_later_steps_closed(client, ad
     assert finished.status_code == 200
     opened = finished.json()["steps"][1]
     assert opened["status"] == "assigned"
-    assert opened["assignee_id"] == turner["id"]
+    assert opened["assignee_id"] is None
+    assert team_ids(opened) == {turner["id"]}
     tasks = await client.get("/api/me/tasks", headers=headers)
     assert [row["id"] for row in tasks.json()] == [opened["id"]]
     assert tasks.json()[0]["status"] == "assigned"
@@ -870,6 +962,13 @@ async def test_orders_require_auth(client) -> None:
     assert (await client.post("/api/orders/launch", json={"ids": [1]})).status_code == 401
     assert (await client.post("/api/order-steps/1/break")).status_code == 401
     assert (await client.post("/api/order-steps/1/repair")).status_code == 401
+    assert (await client.post("/api/order-steps/1/release")).status_code == 401
+    assert (
+        await client.post(
+            "/api/order-steps/1/handoff",
+            json={"from_user_id": 1, "to_user_id": 2},
+        )
+    ).status_code == 401
     assert (await client.get("/api/me/tasks")).status_code == 401
 
 
@@ -892,6 +991,14 @@ async def test_executor_cannot_start_or_finish_another_persons_step(client, admi
         phone="+380501110052",
         operations=["Балансування"],
     )
+    outsider = await make_executor(
+        client,
+        admin,
+        surname="Сторонній",
+        code="EXEC52B",
+        phone="+380501110152",
+        operations=["Вирубування"],
+    )
     order = (
         await client.post(
             "/api/orders",
@@ -900,19 +1007,21 @@ async def test_executor_cannot_start_or_finish_another_persons_step(client, admi
         )
     ).json()[0]
     step_id = order["steps"][0]["id"]
-    other_code = "EXEC52" if order["steps"][0]["assignee_id"] == first["id"] else "EXEC51"
-    headers = await login(client, other_code)
+    assert team_ids(order["steps"][0]) == {first["id"], second["id"]}
+    headers = await login(client, "EXEC52B")
     started = await client.post(f"/api/order-steps/{step_id}/start", headers=headers)
     assert started.status_code == 403
     assert started.json()["detail"] == "Немає доступу."
+    taken = await client.post(f"/api/order-steps/{step_id}/start", headers=await login(client, "EXEC51"))
+    assert taken.status_code == 200
     finished = await client.post(
         f"/api/order-steps/{step_id}/finish",
-        headers=headers,
+        headers=await login(client, "EXEC52"),
         json={"qty_good": 3, "qty_scrap": 0},
     )
     assert finished.status_code == 403
     assert finished.json()["detail"] == "Немає доступу."
-    assert second["id"] != first["id"]
+    assert outsider["id"] not in team_ids(order["steps"][0])
 
 
 @pytest.mark.asyncio
@@ -1156,14 +1265,14 @@ async def test_deleting_assignee_redispatches_open_step(client, admin) -> None:
             json={"items": [{"part_id": part["id"], "quantity": 3}]},
         )
     ).json()[0]
-    assigned_id = order["steps"][0]["assignee_id"]
-    other_id = second["id"] if assigned_id == first["id"] else first["id"]
-    deleted = await client.delete(f"/api/users/{assigned_id}", headers=admin)
+    assert team_ids(order["steps"][0]) == {first["id"], second["id"]}
+    deleted = await client.delete(f"/api/users/{first['id']}", headers=admin)
     assert deleted.status_code == 204
     listed = await client.get(f"/api/orders/{order['id']}", headers=admin)
     step = listed.json()["steps"][0]
     assert step["status"] == "assigned"
-    assert step["assignee_id"] == other_id
+    assert step["assignee_id"] is None
+    assert team_ids(step) == {second["id"]}
 
 
 @pytest.mark.asyncio
@@ -1192,15 +1301,16 @@ async def test_deleting_assignee_releases_in_progress_step(client, admin) -> Non
             json={"items": [{"part_id": part["id"], "quantity": 3}]},
         )
     ).json()[0]
-    assigned_id = order["steps"][0]["assignee_id"]
+    taken = await take_step(client, admin, order["steps"][0]["id"])
+    assigned_id = taken["assignee_id"]
     other_id = second["id"] if assigned_id == first["id"] else first["id"]
-    await take_step(client, admin, order["steps"][0]["id"])
     deleted = await client.delete(f"/api/users/{assigned_id}", headers=admin)
     assert deleted.status_code == 204
     listed = await client.get(f"/api/orders/{order['id']}", headers=admin)
     step = listed.json()["steps"][0]
     assert step["status"] == "assigned"
-    assert step["assignee_id"] == other_id
+    assert step["assignee_id"] is None
+    assert team_ids(step) == {other_id}
     assert step["started_at"] is None
     queue = await client.get("/api/orders?unassigned=true", headers=admin)
     assert queue.json()["total"] == 0
@@ -1240,21 +1350,21 @@ async def test_deleting_assignee_redispatches_paused_order(client, admin) -> Non
             json={"items": [{"part_id": part["id"], "quantity": 3}]},
         )
     ).json()[0]
-    assigned_id = assigned_order["steps"][0]["assignee_id"]
-    other_id = second["id"] if assigned_id == first["id"] else first["id"]
+    assert team_ids(assigned_order["steps"][0]) == {first["id"], second["id"], third["id"]}
     paused = await client.patch(
         f"/api/orders/{assigned_order['id']}",
         headers=admin,
         json={"status": "paused"},
     )
     assert paused.status_code == 200
-    deleted = await client.delete(f"/api/users/{assigned_id}", headers=admin)
+    deleted = await client.delete(f"/api/users/{first['id']}", headers=admin)
     assert deleted.status_code == 204
     listed = await client.get(f"/api/orders/{assigned_order['id']}", headers=admin)
     step = listed.json()["steps"][0]
     assert listed.json()["status"] == "paused"
     assert step["status"] == "assigned"
-    assert step["assignee_id"] == other_id
+    assert step["assignee_id"] is None
+    assert team_ids(step) == {second["id"], third["id"]}
 
     started_order = (
         await client.post(
@@ -1263,9 +1373,9 @@ async def test_deleting_assignee_redispatches_paused_order(client, admin) -> Non
             json={"items": [{"part_id": part["id"], "quantity": 2}]},
         )
     ).json()[0]
-    started_id = started_order["steps"][0]["assignee_id"]
-    leftover = {first["id"], second["id"], third["id"]} - {assigned_id, started_id}
-    await take_step(client, admin, started_order["steps"][0]["id"])
+    taken = await take_step(client, admin, started_order["steps"][0]["id"])
+    started_id = taken["assignee_id"]
+    leftover = {second["id"], third["id"]} - {started_id}
     paused_started = await client.patch(
         f"/api/orders/{started_order['id']}",
         headers=admin,
@@ -1278,8 +1388,9 @@ async def test_deleting_assignee_redispatches_paused_order(client, admin) -> Non
     started_step = after.json()["steps"][0]
     assert after.json()["status"] == "paused"
     assert started_step["status"] == "assigned"
-    assert started_step["assignee_id"] in leftover
-    assert started_step["assignee_id"] != started_id
+    assert started_step["assignee_id"] is None
+    assert team_ids(started_step) == leftover
+    assert started_id not in team_ids(started_step)
     assert started_step["started_at"] is None
 
 
@@ -1375,8 +1486,8 @@ async def test_executor_cannot_start_a_second_step(client, admin) -> None:
             json={"items": [{"part_id": part["id"], "quantity": 3}]},
         )
     ).json()[0]
-    assert first["steps"][0]["assignee_id"] == worker["id"]
-    assert second["steps"][0]["assignee_id"] == worker["id"]
+    assert worker["id"] in team_ids(first["steps"][0])
+    assert worker["id"] in team_ids(second["steps"][0])
     headers = await login(client, "EXEC58")
     taken = await client.post(
         f"/api/order-steps/{first['steps'][0]['id']}/start",
@@ -1434,8 +1545,8 @@ async def test_pause_lets_executor_start_another_step(client, admin) -> None:
             json={"items": [{"part_id": part["id"], "quantity": 3}]},
         )
     ).json()[0]
-    assert first["steps"][0]["assignee_id"] == worker["id"]
-    assert second["steps"][0]["assignee_id"] == worker["id"]
+    assert worker["id"] in team_ids(first["steps"][0])
+    assert worker["id"] in team_ids(second["steps"][0])
     headers = await login(client, "EXEC59")
     taken = await client.post(
         f"/api/order-steps/{first['steps'][0]['id']}/start",
@@ -1507,20 +1618,27 @@ async def test_cannot_assign_in_progress_step_to_busy_person(client, admin) -> N
             json={"items": [{"part_id": second_part["id"], "quantity": 3}]},
         )
     ).json()[0]
-    first_assignee = first["steps"][0]["assignee_id"]
-    second_assignee = second["steps"][0]["assignee_id"]
-    assert {first_assignee, second_assignee} == {holder["id"], other["id"]}
-    await take_step(client, admin, first["steps"][0]["id"])
-    await take_step(client, admin, second["steps"][0]["id"])
+    started_first = await client.post(
+        f"/api/order-steps/{first['steps'][0]['id']}/start",
+        headers={**admin, "Content-Type": "application/json"},
+        json={"user_id": holder["id"]},
+    )
+    started_second = await client.post(
+        f"/api/order-steps/{second['steps'][0]['id']}/start",
+        headers={**admin, "Content-Type": "application/json"},
+        json={"user_id": other["id"]},
+    )
+    assert started_first.status_code == 200
+    assert started_second.status_code == 200
     blocked = await client.post(
         f"/api/order-steps/{first['steps'][0]['id']}/assign",
         headers=admin,
-        json={"user_id": second_assignee},
+        json={"user_id": other["id"]},
     )
     assert blocked.status_code == 422
     assert blocked.json()["detail"] == "У людини вже є операція у роботі."
     still = await client.get(f"/api/orders/{first['id']}", headers=admin)
-    assert still.json()["steps"][0]["assignee_id"] == first_assignee
+    assert still.json()["steps"][0]["assignee_id"] == holder["id"]
     assert still.json()["steps"][0]["status"] == "in_progress"
 
 
@@ -1577,7 +1695,8 @@ async def test_create_without_launch_stays_draft_until_launch(client, admin) -> 
     order = launched.json()[0]
     assert order["status"] == "in_progress"
     assert order["steps"][0]["status"] == "assigned"
-    assert order["steps"][0]["assignee_id"] == worker["id"]
+    assert order["steps"][0]["assignee_id"] is None
+    assert worker["id"] in team_ids(order["steps"][0])
     again = await client.post("/api/orders/launch", headers=admin, json={"ids": [draft["id"]]})
     assert again.status_code == 422
 
@@ -1683,9 +1802,9 @@ async def test_transfer_in_progress_keeps_minutes_and_requires_take(client, admi
         )
     ).json()[0]
     step_id = order["steps"][0]["id"]
-    assigned_id = order["steps"][0]["assignee_id"]
+    taken = await take_step(client, admin, step_id)
+    assigned_id = taken["assignee_id"]
     other_id = second["id"] if assigned_id == first["id"] else first["id"]
-    await take_step(client, admin, step_id)
     rewind_clock(step_id, 5)
     before = (await client.get(f"/api/orders/{order['id']}", headers=admin)).json()["steps"][0]
     moved = await client.post(
@@ -1696,7 +1815,8 @@ async def test_transfer_in_progress_keeps_minutes_and_requires_take(client, admi
     assert moved.status_code == 200
     body = moved.json()
     step = body["steps"][0]
-    assert step["assignee_id"] == other_id
+    assert step["assignee_id"] is None
+    assert other_id in team_ids(step)
     assert step["status"] == "assigned"
     assert step["started_at"] is None
     assert step["clock_started_at"] is None
@@ -1714,4 +1834,277 @@ async def test_transfer_in_progress_keeps_minutes_and_requires_take(client, admi
     taken = await take_step(client, admin, step_id)
     assert taken["status"] == "in_progress"
     assert taken["spent_minutes"] >= step["spent_minutes"]
+
+
+@pytest.mark.asyncio
+async def test_draft_handoff_launch_fills_other_capable(client, admin) -> None:
+    part = await make_part(client, admin, "ORD-34", "Вал", [("Балансування", "10")])
+    first = await make_executor(
+        client,
+        admin,
+        surname="Бахмач",
+        code="EXEC74",
+        phone="+380501110074",
+        operations=["Балансування"],
+    )
+    second = await make_executor(
+        client,
+        admin,
+        surname="Коляда",
+        code="EXEC75",
+        phone="+380501110075",
+        operations=["Балансування"],
+    )
+    third = await make_executor(
+        client,
+        admin,
+        surname="Прийма",
+        code="EXEC76",
+        phone="+380501110076",
+        operations=["Балансування"],
+    )
+    draft = (
+        await client.post(
+            "/api/orders",
+            headers=admin,
+            json={"launch": False, "items": [{"part_id": part["id"], "quantity": 2}]},
+        )
+    ).json()[0]
+    moved = await client.post(
+        f"/api/order-steps/{draft['steps'][0]['id']}/handoff",
+        headers=admin,
+        json={"from_user_id": first["id"], "to_user_id": second["id"]},
+    )
+    assert moved.status_code == 200
+    launched = await client.post(
+        "/api/orders/launch",
+        headers=admin,
+        json={"ids": [draft["id"]]},
+    )
+    assert launched.status_code == 200
+    team = team_ids(launched.json()[0]["steps"][0])
+    assert first["id"] not in team
+    assert second["id"] in team
+    assert third["id"] in team
+    tasks = await client.get("/api/me/tasks", headers=await login(client, "EXEC76"))
+    assert [row["id"] for row in tasks.json()] == [launched.json()[0]["steps"][0]["id"]]
+
+
+@pytest.mark.asyncio
+async def test_correct_quantities_keeps_handoff_exclusions(client, admin) -> None:
+    part = await make_part(
+        client,
+        admin,
+        "ORD-35",
+        "Вал",
+        [("Балансування", "10"), ("Вирубування", "5")],
+    )
+    first = await make_executor(
+        client,
+        admin,
+        surname="Бахмач",
+        code="EXEC77",
+        phone="+380501110077",
+        operations=["Балансування", "Вирубування"],
+    )
+    second = await make_executor(
+        client,
+        admin,
+        surname="Коляда",
+        code="EXEC78",
+        phone="+380501110078",
+        operations=["Балансування", "Вирубування"],
+    )
+    order = (
+        await client.post(
+            "/api/orders",
+            headers=admin,
+            json={"items": [{"part_id": part["id"], "quantity": 4}]},
+        )
+    ).json()[0]
+    await take_step(client, admin, order["steps"][0]["id"])
+    finished = await client.post(
+        f"/api/order-steps/{order['steps'][0]['id']}/finish",
+        headers=admin,
+        json={"qty_good": 4, "qty_scrap": 0},
+    )
+    assert finished.status_code == 200
+    moved = await client.post(
+        f"/api/order-steps/{order['steps'][1]['id']}/handoff",
+        headers=admin,
+        json={"from_user_id": first["id"], "to_user_id": second["id"]},
+    )
+    assert moved.status_code == 200
+    assert first["id"] not in team_ids(moved.json()["steps"][1])
+    corrected = await client.patch(
+        f"/api/order-steps/{order['steps'][0]['id']}/quantities",
+        headers=admin,
+        json={"qty_good": 3, "qty_scrap": 1, "scrap_note": "Розмір"},
+    )
+    assert corrected.status_code == 200
+    opened = corrected.json()["steps"][1]
+    assert opened["status"] == "assigned"
+    assert opened["qty_in"] == 3
+    assert first["id"] not in team_ids(opened)
+    assert second["id"] in team_ids(opened)
+
+
+@pytest.mark.asyncio
+async def test_correct_quantities_can_be_undone(client, admin) -> None:
+    part = await make_part(
+        client,
+        admin,
+        "ORD-36",
+        "Вал",
+        [("Балансування", "10"), ("Вирубування", "5")],
+    )
+    worker = await make_executor(
+        client,
+        admin,
+        surname="Бахмач",
+        code="EXEC79",
+        phone="+380501110079",
+        operations=["Балансування", "Вирубування"],
+    )
+    order = (
+        await client.post(
+            "/api/orders",
+            headers=admin,
+            json={"items": [{"part_id": part["id"], "quantity": 4}]},
+        )
+    ).json()[0]
+    await take_step(client, admin, order["steps"][0]["id"])
+    finished = await client.post(
+        f"/api/order-steps/{order['steps'][0]['id']}/finish",
+        headers=admin,
+        json={"qty_good": 4, "qty_scrap": 0},
+    )
+    assert finished.status_code == 200
+    corrected = await client.patch(
+        f"/api/order-steps/{order['steps'][0]['id']}/quantities",
+        headers=admin,
+        json={"qty_good": 3, "qty_scrap": 1, "scrap_note": "Розмір"},
+    )
+    assert corrected.status_code == 200
+    assert corrected.json()["steps"][0]["qty_good"] == 3
+    queue = await client.get(f"/api/operator/queue?executor_id={worker['id']}", headers=admin)
+    assert queue.json()["can_undo"] is True
+    undone = await client.post("/api/operator/undo", headers=admin)
+    assert undone.status_code == 200
+    restored = await client.get(f"/api/orders/{order['id']}", headers=admin)
+    assert restored.json()["steps"][0]["qty_good"] == 4
+    assert restored.json()["steps"][0]["qty_scrap"] == 0
+    assert restored.json()["steps"][1]["qty_in"] == 4
+
+
+@pytest.mark.asyncio
+async def test_absent_executor_cannot_start_step(client, admin) -> None:
+    part = await make_part(client, admin, "ORD-37", "Болт", [("Балансування", "10")])
+    worker = await make_executor(
+        client,
+        admin,
+        surname="Бахмач",
+        code="EXEC80",
+        phone="+380501110080",
+        operations=["Балансування"],
+    )
+    order = (
+        await client.post(
+            "/api/orders",
+            headers=admin,
+            json={"items": [{"part_id": part["id"], "quantity": 2}]},
+        )
+    ).json()[0]
+    patched = await client.patch(
+        f"/api/users/{worker['id']}",
+        headers=admin,
+        json={"absence": "sick"},
+    )
+    assert patched.status_code == 200
+    started = await client.post(
+        f"/api/order-steps/{order['steps'][0]['id']}/start",
+        headers=admin,
+        json={"user_id": worker["id"]},
+    )
+    assert started.status_code == 422
+    assert started.json()["detail"] == "Людина зараз відсутня."
+
+
+@pytest.mark.asyncio
+async def test_disabled_executor_cannot_start_step(client, admin) -> None:
+    part = await make_part(client, admin, "ORD-38", "Болт", [("Балансування", "10")])
+    worker = await make_executor(
+        client,
+        admin,
+        surname="Бахмач",
+        code="EXEC81",
+        phone="+380501110081",
+        operations=["Балансування"],
+    )
+    other = await make_executor(
+        client,
+        admin,
+        surname="Коляда",
+        code="EXEC82",
+        phone="+380501110082",
+        operations=["Балансування"],
+    )
+    order = (
+        await client.post(
+            "/api/orders",
+            headers=admin,
+            json={"items": [{"part_id": part["id"], "quantity": 2}]},
+        )
+    ).json()[0]
+    patched = await client.patch(
+        f"/api/users/{worker['id']}",
+        headers=admin,
+        json={"status": "disabled"},
+    )
+    assert patched.status_code == 200
+    started = await client.post(
+        f"/api/order-steps/{order['steps'][0]['id']}/start",
+        headers=admin,
+        json={"user_id": worker["id"]},
+    )
+    assert started.status_code == 403
+    assert started.json()["detail"] == "Немає доступу."
+    taken = await client.post(
+        f"/api/order-steps/{order['steps'][0]['id']}/start",
+        headers=admin,
+        json={"user_id": other["id"]},
+    )
+    assert taken.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_start_rejects_disabled_member_still_on_team(client, admin) -> None:
+    part = await make_part(client, admin, "ORD-39", "Болт", [("Балансування", "10")])
+    worker = await make_executor(
+        client,
+        admin,
+        surname="Бахмач",
+        code="EXEC83",
+        phone="+380501110083",
+        operations=["Балансування"],
+    )
+    order = (
+        await client.post(
+            "/api/orders",
+            headers=admin,
+            json={"items": [{"part_id": part["id"], "quantity": 2}]},
+        )
+    ).json()[0]
+    with psycopg.connect(_db_url(), autocommit=True) as connection:
+        connection.execute(
+            "UPDATE users SET status = 'disabled' WHERE id = %s",
+            (worker["id"],),
+        )
+    started = await client.post(
+        f"/api/order-steps/{order['steps'][0]['id']}/start",
+        headers=admin,
+        json={"user_id": worker["id"]},
+    )
+    assert started.status_code == 422
+    assert started.json()["detail"] == "Призначати можна лише виконавцю."
 

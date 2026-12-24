@@ -21,8 +21,12 @@ function stepNorm(step: OrderStep) {
 export function orderToPart(order: Order): TaskPart {
   const steps: TaskStep[] = order.steps.map((step) => ({
     id: step.id,
-    worker: step.assignee_name || step.operation_name,
+    worker:
+      step.assignee_name ||
+      (step.assignees ?? []).map((person) => person.surname).filter(Boolean).join(", ") ||
+      step.operation_name,
     operation: `${step.operation_code} ${step.operation_name}`,
+    operationId: step.operation_id,
     norm: stepNorm(step),
     status: stepStatus(step.status),
     accrued: step.spent_minutes,
@@ -30,6 +34,11 @@ export function orderToPart(order: Order): TaskPart {
     broken: step.broken,
     apiStatus: step.status,
     assigneeId: step.assignee_id,
+    team: (step.assignees ?? []).map((person) => ({
+      id: person.id,
+      name: [person.surname, person.name].filter(Boolean).join(" "),
+    })),
+    teamCount: (step.assignees ?? []).length,
     qtyIn: step.qty_in,
     qtyGood: step.qty_good,
     qtyScrap: step.qty_scrap,
@@ -39,7 +48,10 @@ export function orderToPart(order: Order): TaskPart {
     .filter((step) => (step.qty_scrap ?? 0) > 0)
     .map((step) => ({
       stepId: step.id,
-      worker: step.assignee_name || step.operation_name,
+      worker:
+      step.assignee_name ||
+      (step.assignees ?? []).map((person) => person.surname).filter(Boolean).join(", ") ||
+      step.operation_name,
       qty: step.qty_scrap ?? 0,
       why: step.scrap_note || "Інше",
     }))

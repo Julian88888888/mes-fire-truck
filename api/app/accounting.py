@@ -348,6 +348,8 @@ def _order_audit_text(event: AuditEvent, order: Order | None) -> tuple[str, str,
         return "Виконавця призначено", f"{number} · {event.new_value}{part}", "order_assignee"
     if event.field == "quantities":
         return "Кількості виправлено", f"{number} · {event.new_value}{part}", "order_quantities"
+    if event.field == "released":
+        return "Операцію знято з роботи", f"{number} · операція {event.new_value}{part}", "order_released"
     if event.field == "broken":
         if event.new_value:
             return "Поломка операції", f"{number} · операція {event.new_value}{part}", "order_broken"
