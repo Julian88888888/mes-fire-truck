@@ -12,6 +12,7 @@ from sqlalchemy import (
     Integer,
     Numeric,
     String,
+    Text,
     UniqueConstraint,
     func,
 )
@@ -232,4 +233,61 @@ class OrderStep(Base):
     )
     order: Mapped[Order] = relationship(back_populates="steps")
     assignee: Mapped[User | None] = relationship(foreign_keys=[assignee_id])
+    team: Mapped[list[OrderStepAssignee]] = relationship(
+        back_populates="step", cascade="all, delete-orphan"
+    )
+    exclusions: Mapped[list[OrderStepExclusion]] = relationship(
+        back_populates="step", cascade="all, delete-orphan"
+    )
+
+
+class OrderStepAssignee(Base):
+    __tablename__ = "order_step_assignees"
+
+    step_id: Mapped[int] = mapped_column(
+        ForeignKey("order_steps.id", ondelete="CASCADE"), primary_key=True
+    )
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    step: Mapped[OrderStep] = relationship(back_populates="team")
+    user: Mapped[User] = relationship()
+
+
+class OrderStepExclusion(Base):
+    __tablename__ = "order_step_exclusions"
+
+    step_id: Mapped[int] = mapped_column(
+        ForeignKey("order_steps.id", ondelete="CASCADE"), primary_key=True
+    )
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    step: Mapped[OrderStep] = relationship(back_populates="exclusions")
+    user: Mapped[User] = relationship()
+
+
+class ExecutorQueueItem(Base):
+    __tablename__ = "executor_queue_items"
+    __table_args__ = (CheckConstraint("position >= 0", name="ck_executor_queue_items_position"),)
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    step_id: Mapped[int] = mapped_column(
+        ForeignKey("order_steps.id", ondelete="CASCADE"), primary_key=True
+    )
+    position: Mapped[int] = mapped_column(Integer)
+
+
+class OperatorUndo(Base):
+    __tablename__ = "operator_undo"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    actor_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    kind: Mapped[str] = mapped_column(String(32))
+    snapshot: Mapped[str] = mapped_column(Text)
 

@@ -88,6 +88,7 @@ class ExecutorOut(BaseModel):
     name: str
     employee_code: str
     status: Literal["active", "disabled"]
+    absence: Literal["none", "vacation", "sick"]
     qualification_level: int | None
     operations: list[AssignmentOut] = []
 
@@ -239,6 +240,12 @@ class OrderLaunchIn(BaseModel):
     ids: list[int] = Field(min_length=1)
 
 
+class StepAssigneeOut(BaseModel):
+    id: int
+    surname: str
+    name: str
+
+
 class OrderStepOut(BaseModel):
     id: int
     order_id: int
@@ -257,6 +264,7 @@ class OrderStepOut(BaseModel):
     planned_minutes: Decimal | None
     assignee_id: int | None
     assignee_name: str | None
+    assignees: list[StepAssigneeOut] = []
     status: Literal["waiting", "queued", "assigned", "in_progress", "done", "skipped"]
     assigned_at: datetime | None
     started_at: datetime | None
@@ -311,6 +319,66 @@ class StepFinishIn(BaseModel):
 
 class StepAssignIn(BaseModel):
     user_id: int
+
+
+class StepStartIn(BaseModel):
+    user_id: int | None = None
+
+
+class StepHandoffIn(BaseModel):
+    from_user_id: int
+    to_user_id: int
+
+
+class OperatorExecutorOut(BaseModel):
+    id: int
+    surname: str
+    name: str
+    employee_code: str
+    absence: Literal["none", "vacation", "sick"]
+    busy: bool
+    operation_ids: list[int]
+
+
+class OperatorQueueRowOut(BaseModel):
+    step_id: int
+    order_id: int
+    order_number: str
+    part_name: str
+    project: str
+    quantity: int
+    step_no: int
+    step_count: int
+    hot: bool
+    launched: bool
+    order_status: Literal["draft", "in_progress", "paused", "done", "cancelled"]
+    step_status: Literal["waiting", "queued", "assigned", "in_progress", "done", "skipped"]
+    broken: bool
+    taken_by_id: int | None
+    taken_by_name: str | None
+    team: list[StepAssigneeOut]
+    operation_id: int
+    norm_minutes: Decimal
+    planned_minutes: Decimal | None
+    spent_minutes: int
+    clock_started_at: datetime | None
+    current_step_no: int | None
+    current_who: str | None
+    qty_in: int | None
+    position: int | None = None
+
+
+class OperatorQueueOut(BaseModel):
+    executor: OperatorExecutorOut
+    rows: list[OperatorQueueRowOut]
+    queue_count: int
+    queue_minutes: Decimal
+    can_undo: bool
+
+
+class OperatorQueueOrderIn(BaseModel):
+    executor_id: int
+    step_ids: list[int]
 
 
 class StepCandidateOut(BaseModel):

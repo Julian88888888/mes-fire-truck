@@ -51,9 +51,12 @@ const partsRoutes = [
 const partsPage = { id: "parts", path: "/parts", title: "Деталі", routes: partsRoutes }
 
 const ordersRoutes = [
+  "executors.list",
   "order_steps.assign",
   "order_steps.correct",
   "order_steps.finish",
+  "order_steps.handoff",
+  "order_steps.release",
   "order_steps.start",
   "orders.create",
   "orders.delete",
@@ -66,6 +69,24 @@ const ordersRoutes = [
 ]
 
 const ordersPage = { id: "orders", path: "/orders", title: "Завдання", routes: ordersRoutes }
+
+const operatorRoutes = [
+  "executors.list",
+  "operator.executors",
+  "operator.queue",
+  "operator.queue.order",
+  "operator.undo",
+  "order_steps.assign",
+  "order_steps.finish",
+  "order_steps.handoff",
+  "order_steps.release",
+  "order_steps.start",
+  "orders.list",
+  "orders.read",
+  "orders.update",
+]
+
+const operatorPage = { id: "operator", path: "/operator", title: "Оператор", routes: operatorRoutes }
 
 const accountingPage = {
   id: "accounting",
@@ -101,6 +122,7 @@ const adminPages = [
   { id: "assignments", path: "/assignments", title: "Виконавці", routes: assignmentRoutes },
   partsPage,
   ordersPage,
+  operatorPage,
   accountingPage,
   overviewPage,
   importPage,
@@ -120,6 +142,7 @@ const managerPages = [
   { id: "assignments", path: "/assignments", title: "Виконавці", routes: assignmentRoutes },
   partsPage,
   ordersPage,
+  operatorPage,
   accountingPage,
   overviewPage,
   importPage,
@@ -3888,4 +3911,53 @@ test("import history shows Kyiv time", async () => {
   await enterAsAdmin(user)
   await user.click(screen.getAllByRole("link", { name: "Імпорт" })[0])
   expect(await screen.findByText(formatWhen(createdAt))).toBeInTheDocument()
+})
+
+test("admin opens the operator page", async () => {
+  const user = userEvent.setup()
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    const url = String(input)
+    if (url.endsWith("/api/auth/login")) {
+      return new Response(JSON.stringify({ token: "token", user: admin, pages: adminPages }))
+    }
+    if (url.includes("/api/operator/executors")) {
+      return new Response(
+        JSON.stringify([
+          {
+            id: 8,
+            surname: "Бахмач",
+            name: "",
+            employee_code: "EXEC01",
+            absence: "none",
+            busy: false,
+          },
+        ]),
+      )
+    }
+    if (url.includes("/api/operator/queue")) {
+      return new Response(
+        JSON.stringify({
+          executor: {
+            id: 8,
+            surname: "Бахмач",
+            name: "",
+            employee_code: "EXEC01",
+            absence: "none",
+            busy: false,
+          },
+          rows: [],
+          queue_count: 0,
+          queue_minutes: 0,
+          can_undo: false,
+        }),
+      )
+    }
+    return new Response("[]")
+  })
+
+  render(<App />)
+  await enterAsAdmin(user)
+  await user.click(screen.getAllByRole("link", { name: "Оператор" })[0])
+  expect(await screen.findByRole("heading", { name: "Оператор" })).toBeInTheDocument()
+  expect(await screen.findByText("Для цього виконавця завдань немає")).toBeInTheDocument()
 })

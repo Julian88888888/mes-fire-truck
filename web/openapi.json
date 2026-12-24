@@ -1907,6 +1907,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/StepStartIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -2204,6 +2221,337 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/OrderOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/order-steps/{step_id}/release": {
+      "post": {
+        "summary": "Release Step",
+        "operationId": "release_step_api_order_steps__step_id__release_post",
+        "parameters": [
+          {
+            "name": "step_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Step Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/order-steps/{step_id}/handoff": {
+      "post": {
+        "summary": "Handoff Step",
+        "operationId": "handoff_step_api_order_steps__step_id__handoff_post",
+        "parameters": [
+          {
+            "name": "step_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Step Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StepHandoffIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/operator/executors": {
+      "get": {
+        "summary": "List Operator Executors",
+        "operationId": "list_operator_executors_api_operator_executors_get",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/OperatorExecutorOut"
+                  },
+                  "title": "Response List Operator Executors Api Operator Executors Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/operator/queue": {
+      "get": {
+        "summary": "Read Operator Queue",
+        "operationId": "read_operator_queue_api_operator_queue_get",
+        "parameters": [
+          {
+            "name": "executor_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Executor Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorQueueOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/operator/queue/order": {
+      "put": {
+        "summary": "Save Operator Queue Order",
+        "operationId": "save_operator_queue_order_api_operator_queue_order_put",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OperatorQueueOrderIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorQueueOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/operator/undo": {
+      "post": {
+        "summary": "Undo Operator Action",
+        "operationId": "undo_operator_action_api_operator_undo_post",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "boolean"
+                  },
+                  "title": "Response Undo Operator Action Api Operator Undo Post"
                 }
               }
             }
@@ -3154,6 +3502,15 @@
             ],
             "title": "Status"
           },
+          "absence": {
+            "type": "string",
+            "enum": [
+              "none",
+              "vacation",
+              "sick"
+            ],
+            "title": "Absence"
+          },
           "qualification_level": {
             "anyOf": [
               {
@@ -3181,6 +3538,7 @@
           "name",
           "employee_code",
           "status",
+          "absence",
           "qualification_level"
         ],
         "title": "ExecutorOut"
@@ -3411,6 +3769,320 @@
           "is_active"
         ],
         "title": "OperationUpdate"
+      },
+      "OperatorExecutorOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "surname": {
+            "type": "string",
+            "title": "Surname"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "employee_code": {
+            "type": "string",
+            "title": "Employee Code"
+          },
+          "absence": {
+            "type": "string",
+            "enum": [
+              "none",
+              "vacation",
+              "sick"
+            ],
+            "title": "Absence"
+          },
+          "busy": {
+            "type": "boolean",
+            "title": "Busy"
+          },
+          "operation_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Operation Ids"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "surname",
+          "name",
+          "employee_code",
+          "absence",
+          "busy",
+          "operation_ids"
+        ],
+        "title": "OperatorExecutorOut"
+      },
+      "OperatorQueueOrderIn": {
+        "properties": {
+          "executor_id": {
+            "type": "integer",
+            "title": "Executor Id"
+          },
+          "step_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Step Ids"
+          }
+        },
+        "type": "object",
+        "required": [
+          "executor_id",
+          "step_ids"
+        ],
+        "title": "OperatorQueueOrderIn"
+      },
+      "OperatorQueueOut": {
+        "properties": {
+          "executor": {
+            "$ref": "#/components/schemas/OperatorExecutorOut"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/OperatorQueueRowOut"
+            },
+            "type": "array",
+            "title": "Rows"
+          },
+          "queue_count": {
+            "type": "integer",
+            "title": "Queue Count"
+          },
+          "queue_minutes": {
+            "type": "string",
+            "title": "Queue Minutes"
+          },
+          "can_undo": {
+            "type": "boolean",
+            "title": "Can Undo"
+          }
+        },
+        "type": "object",
+        "required": [
+          "executor",
+          "rows",
+          "queue_count",
+          "queue_minutes",
+          "can_undo"
+        ],
+        "title": "OperatorQueueOut"
+      },
+      "OperatorQueueRowOut": {
+        "properties": {
+          "step_id": {
+            "type": "integer",
+            "title": "Step Id"
+          },
+          "order_id": {
+            "type": "integer",
+            "title": "Order Id"
+          },
+          "order_number": {
+            "type": "string",
+            "title": "Order Number"
+          },
+          "part_name": {
+            "type": "string",
+            "title": "Part Name"
+          },
+          "project": {
+            "type": "string",
+            "title": "Project"
+          },
+          "quantity": {
+            "type": "integer",
+            "title": "Quantity"
+          },
+          "step_no": {
+            "type": "integer",
+            "title": "Step No"
+          },
+          "step_count": {
+            "type": "integer",
+            "title": "Step Count"
+          },
+          "hot": {
+            "type": "boolean",
+            "title": "Hot"
+          },
+          "launched": {
+            "type": "boolean",
+            "title": "Launched"
+          },
+          "order_status": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "in_progress",
+              "paused",
+              "done",
+              "cancelled"
+            ],
+            "title": "Order Status"
+          },
+          "step_status": {
+            "type": "string",
+            "enum": [
+              "waiting",
+              "queued",
+              "assigned",
+              "in_progress",
+              "done",
+              "skipped"
+            ],
+            "title": "Step Status"
+          },
+          "broken": {
+            "type": "boolean",
+            "title": "Broken"
+          },
+          "taken_by_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Taken By Id"
+          },
+          "taken_by_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Taken By Name"
+          },
+          "team": {
+            "items": {
+              "$ref": "#/components/schemas/StepAssigneeOut"
+            },
+            "type": "array",
+            "title": "Team"
+          },
+          "operation_id": {
+            "type": "integer",
+            "title": "Operation Id"
+          },
+          "norm_minutes": {
+            "type": "string",
+            "title": "Norm Minutes"
+          },
+          "planned_minutes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planned Minutes"
+          },
+          "spent_minutes": {
+            "type": "integer",
+            "title": "Spent Minutes"
+          },
+          "clock_started_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clock Started At"
+          },
+          "current_step_no": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Step No"
+          },
+          "current_who": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Who"
+          },
+          "qty_in": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Qty In"
+          },
+          "position": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Position"
+          }
+        },
+        "type": "object",
+        "required": [
+          "step_id",
+          "order_id",
+          "order_number",
+          "part_name",
+          "project",
+          "quantity",
+          "step_no",
+          "step_count",
+          "hot",
+          "launched",
+          "order_status",
+          "step_status",
+          "broken",
+          "taken_by_id",
+          "taken_by_name",
+          "team",
+          "operation_id",
+          "norm_minutes",
+          "planned_minutes",
+          "spent_minutes",
+          "clock_started_at",
+          "current_step_no",
+          "current_who",
+          "qty_in"
+        ],
+        "title": "OperatorQueueRowOut"
       },
       "OrderCreate": {
         "properties": {
@@ -3841,6 +4513,14 @@
               }
             ],
             "title": "Assignee Name"
+          },
+          "assignees": {
+            "items": {
+              "$ref": "#/components/schemas/StepAssigneeOut"
+            },
+            "type": "array",
+            "title": "Assignees",
+            "default": []
           },
           "status": {
             "type": "string",
@@ -4667,6 +5347,29 @@
         ],
         "title": "StepAssignIn"
       },
+      "StepAssigneeOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "surname": {
+            "type": "string",
+            "title": "Surname"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "surname",
+          "name"
+        ],
+        "title": "StepAssigneeOut"
+      },
       "StepCandidateOut": {
         "properties": {
           "id": {
@@ -4740,6 +5443,41 @@
           "qty_scrap"
         ],
         "title": "StepFinishIn"
+      },
+      "StepHandoffIn": {
+        "properties": {
+          "from_user_id": {
+            "type": "integer",
+            "title": "From User Id"
+          },
+          "to_user_id": {
+            "type": "integer",
+            "title": "To User Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "from_user_id",
+          "to_user_id"
+        ],
+        "title": "StepHandoffIn"
+      },
+      "StepStartIn": {
+        "properties": {
+          "user_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Id"
+          }
+        },
+        "type": "object",
+        "title": "StepStartIn"
       },
       "UserCreate": {
         "properties": {

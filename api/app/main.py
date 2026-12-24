@@ -16,6 +16,7 @@ from app.auth import get_session, issue_token, require_route, require_user
 from app.codes import next_employee_code, normalize_employee_code
 from app.models import AuditEvent, Role, User
 from app.operations import router as operations_router
+from app.operator import router as operator_router
 from app.orders import lock_dispatch, redispatch
 from app.orders import router as orders_router
 from app.pages import pages_for
@@ -49,6 +50,7 @@ app.include_router(operations_router)
 app.include_router(parts_import_router)
 app.include_router(parts_router)
 app.include_router(orders_router)
+app.include_router(operator_router)
 app.include_router(accounting_router)
 
 

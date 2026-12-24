@@ -9,7 +9,25 @@ from sqlalchemy.orm import selectinload
 
 from app.audit import record_audit
 from app.auth import get_session, require_route, require_user
-from app.models import Order, OrderStep, Part, PartRouteStep, Role, User, UserOperation
+from app.models import (
+    ExecutorQueueItem,
+    Order,
+    OrderStep,
+    OrderStepAssignee,
+    OrderStepExclusion,
+    Part,
+    PartRouteStep,
+    Role,
+    User,
+    UserOperation,
+)
+from app.operator_undo import (
+    push_created_undo,
+    push_deleted_undo,
+    push_undo,
+    seal_deleted_undo,
+    seal_undo,
+)
 from app.pages import allows
 from app.schemas import (
     ExecutorLoadOut,
@@ -19,12 +37,38 @@ from app.schemas import (
     OrderOut,
     OrderStatusPatch,
     OrderStepOut,
+    StepAssigneeOut,
     StepAssignIn,
     StepCandidateOut,
     StepFinishIn,
+    StepHandoffIn,
+    StepStartIn,
 )
 
 router = APIRouter()
+
+
+async def _maybe_undo(session: AsyncSession, actor: User, kind: str, order_id: int) -> None:
+    if allows(actor.role.code, "operator.undo"):
+        await push_undo(session, actor, kind, order_id)
+
+
+async def _seal_undo(session: AsyncSession, actor: User, order_id: int) -> None:
+    if allows(actor.role.code, "operator.undo"):
+        await session.flush()
+        await seal_undo(session, actor, order_id)
+
+
+async def _maybe_created_undo(session: AsyncSession, actor: User, order_id: int) -> None:
+    if allows(actor.role.code, "operator.undo"):
+        await push_created_undo(session, actor, order_id)
+        await session.flush()
+        await seal_undo(session, actor, order_id)
+
+
+async def _maybe_deleted_undo(session: AsyncSession, actor: User, order: Order) -> None:
+    if allows(actor.role.code, "operator.undo"):
+        await push_deleted_undo(session, actor, order)
 
 CAPACITY_MINUTES = 960
 SHOP_TZ = ZoneInfo("Europe/Kyiv")
@@ -51,6 +95,45 @@ def _person_name(user: User | None) -> str | None:
     if user is None:
         return None
     return " ".join(part for part in (user.surname, user.name) if part)
+
+
+def _team_users(step: OrderStep) -> list[User]:
+    people = [row.user for row in step.team if row.user is not None]
+    people.sort(key=lambda user: (user.surname, user.employee_code, user.id))
+    return people
+
+
+def _team_ids(step: OrderStep) -> set[int]:
+    return {row.user_id for row in step.team}
+
+
+def _excluded_ids(step: OrderStep) -> set[int]:
+    return {row.user_id for row in step.exclusions}
+
+
+def _exclude_from_step(step: OrderStep, user_id: int) -> None:
+    if user_id not in _excluded_ids(step):
+        step.exclusions.append(OrderStepExclusion(step_id=step.id, user_id=user_id))
+
+
+def _include_on_step(step: OrderStep, user_id: int) -> None:
+    for row in list(step.exclusions):
+        if row.user_id == user_id:
+            step.exclusions.remove(row)
+
+
+def _team_label(step: OrderStep) -> str | None:
+    if step.status == "in_progress" and step.assignee is not None:
+        return _person_name(step.assignee)
+    names = [_person_name(user) for user in _team_users(step)]
+    named = [name for name in names if name]
+    if named:
+        return ", ".join(named)
+    return _person_name(step.assignee)
+
+
+def _on_team(step: OrderStep, user_id: int) -> bool:
+    return user_id in _team_ids(step) or step.assignee_id == user_id
 
 
 def _elapsed_seconds(started: datetime | None, now: datetime) -> int:
@@ -169,7 +252,11 @@ def to_step(step: OrderStep) -> OrderStepOut:
         scrap_note=step.scrap_note,
         planned_minutes=step.planned_minutes,
         assignee_id=step.assignee_id,
-        assignee_name=_person_name(step.assignee),
+        assignee_name=_team_label(step),
+        assignees=[
+            StepAssigneeOut(id=user.id, surname=user.surname, name=user.name)
+            for user in _team_users(step)
+        ],
         status=step.status,  # type: ignore[arg-type]
         assigned_at=step.assigned_at,
         started_at=step.started_at,
@@ -202,7 +289,7 @@ def to_order(order: Order, *, with_steps: bool = False) -> OrderOut:
         qty_finished=_qty_finished(order),
         current_step_no=None if current is None else current.step_no,
         current_operation=current_operation,
-        current_assignee=None if current is None else _person_name(current.assignee),
+        current_assignee=None if current is None else _team_label(current),
         last_handoff_step_no=order.last_handoff_step_no,
         last_handoff_from=order.last_handoff_from,
         last_handoff_to=order.last_handoff_to,
@@ -219,6 +306,8 @@ async def _order_or_404(session: AsyncSession, order_id: int) -> Order:
         .options(
             selectinload(Order.part),
             selectinload(Order.steps).selectinload(OrderStep.assignee),
+            selectinload(Order.steps).selectinload(OrderStep.team).selectinload(OrderStepAssignee.user),
+            selectinload(Order.steps).selectinload(OrderStep.exclusions),
         )
         .where(Order.id == order_id)
     )
@@ -233,7 +322,15 @@ async def _step_or_404(session: AsyncSession, step_id: int) -> OrderStep:
         .options(
             selectinload(OrderStep.order).selectinload(Order.part),
             selectinload(OrderStep.order).selectinload(Order.steps).selectinload(OrderStep.assignee),
+            selectinload(OrderStep.order)
+            .selectinload(Order.steps)
+            .selectinload(OrderStep.team)
+            .selectinload(OrderStepAssignee.user)
+            .selectinload(User.role),
             selectinload(OrderStep.assignee),
+            selectinload(OrderStep.team).selectinload(OrderStepAssignee.user).selectinload(User.role),
+            selectinload(OrderStep.order).selectinload(Order.steps).selectinload(OrderStep.exclusions),
+            selectinload(OrderStep.exclusions),
         )
         .where(OrderStep.id == step_id)
     )
@@ -248,7 +345,7 @@ async def _next_number(session: AsyncSession) -> str:
 
 
 async def _open_minutes(session: AsyncSession) -> dict[int, tuple[Decimal, int]]:
-    rows = await session.execute(
+    taken = await session.execute(
         select(
             OrderStep.assignee_id,
             func.coalesce(func.sum(OrderStep.planned_minutes), 0),
@@ -257,16 +354,40 @@ async def _open_minutes(session: AsyncSession) -> dict[int, tuple[Decimal, int]]
         .join(Order, Order.id == OrderStep.order_id)
         .where(
             Order.status == "in_progress",
-            OrderStep.status.in_(LOAD_STEP),
+            OrderStep.status == "in_progress",
             OrderStep.assignee_id.is_not(None),
         )
         .group_by(OrderStep.assignee_id)
     )
-    return {
+    loads: dict[int, tuple[Decimal, int]] = {
         int(user_id): (Decimal(minutes), int(count))
-        for user_id, minutes, count in rows.all()
+        for user_id, minutes, count in taken.all()
         if user_id is not None
     }
+    team_rows = await session.execute(
+        select(
+            OrderStep.id,
+            OrderStep.planned_minutes,
+            OrderStepAssignee.user_id,
+        )
+        .join(OrderStep, OrderStep.id == OrderStepAssignee.step_id)
+        .join(Order, Order.id == OrderStep.order_id)
+        .where(
+            Order.status == "in_progress",
+            OrderStep.status.in_(("waiting", "assigned")),
+        )
+    )
+    members: dict[int, list[int]] = {}
+    planned: dict[int, Decimal] = {}
+    for step_id, minutes, user_id in team_rows.all():
+        planned[int(step_id)] = Decimal(minutes or 0)
+        members.setdefault(int(step_id), []).append(int(user_id))
+    for step_id, people in members.items():
+        share = planned[step_id] / len(people)
+        for user_id in people:
+            previous = loads.get(user_id, (Decimal("0"), 0))
+            loads[user_id] = (previous[0] + share, previous[1] + 1)
+    return loads
 
 
 async def _last_assigned(session: AsyncSession) -> dict[int, datetime]:
@@ -309,15 +430,44 @@ async def pick_assignee(session: AsyncSession, operation_id: int) -> User | None
     return min(people, key=key)
 
 
-def _clear_assignment(step: OrderStep) -> None:
+def _clear_assignment(step: OrderStep, *, keep_exclusions: bool = False) -> None:
     freeze_clock(step)
     step.assignee_id = None
     step.assignee = None
     step.assigned_at = None
     step.started_at = None
     step.broken = False
+    step.team.clear()
+    if not keep_exclusions:
+        step.exclusions.clear()
     if step.status in OPEN_STEP:
         step.status = "queued"
+
+
+async def fill_step_team(session: AsyncSession, step: OrderStep) -> None:
+    await _restore_capable_team(session, step)
+    await session.flush()
+    if step.status in {"queued", "assigned"}:
+        step.status = "assigned" if step.team else "queued"
+        if step.team and step.assigned_at is None:
+            step.assigned_at = _now()
+        if not step.team:
+            step.assigned_at = None
+        if step.assignee_id is not None and step.assignee_id not in _team_ids(step):
+            step.assignee_id = None
+            step.assignee = None
+
+
+async def _restore_capable_team(session: AsyncSession, step: OrderStep) -> None:
+    excluded = _excluded_ids(step)
+    have = _team_ids(step)
+    for person in await _candidates(session, step.operation_id):
+        if person.absence != "none" or person.id in have or person.id in excluded:
+            continue
+        step.team.append(OrderStepAssignee(step_id=step.id, user_id=person.id, user=person))
+        have.add(person.id)
+    if step.status in {"queued", "assigned"} and step.team and step.assigned_at is None:
+        step.assigned_at = _now()
 
 
 def _set_plan(step: OrderStep, qty_in: int) -> None:
@@ -350,50 +500,34 @@ async def _assignee_fits(session: AsyncSession, step: OrderStep) -> bool:
 async def assign_step(session: AsyncSession, step: OrderStep) -> None:
     if step.status not in {"queued", "assigned"}:
         return
-    picked = await pick_assignee(session, step.operation_id)
-    if picked is None:
-        _clear_assignment(step)
-        step.status = "queued"
-        return
     freeze_clock(step)
-    step.assignee_id = picked.id
-    step.assignee = picked
-    step.status = "assigned"
-    step.assigned_at = _now()
     step.started_at = None
     step.clock_started_at = None
     step.broken = False
+    step.assignee_id = None
+    step.assignee = None
+    await fill_step_team(session, step)
 
 
 async def plan_waiting_step(session: AsyncSession, step: OrderStep, qty_in: int) -> None:
     if step.status != "waiting":
         return
     _set_plan(step, qty_in)
-    if await _assignee_fits(session, step):
-        return
-    _clear_assignment(step)
-    picked = await pick_assignee(session, step.operation_id)
-    if picked is None:
-        return
-    step.assignee_id = picked.id
-    step.assignee = picked
-    step.assigned_at = _now()
+    await fill_step_team(session, step)
+    step.status = "waiting"
     step.started_at = None
     await session.flush()
 
 
 async def open_step(session: AsyncSession, step: OrderStep, qty_in: int) -> None:
     _set_plan(step, qty_in)
-    if await _assignee_fits(session, step):
-        step.status = "assigned"
-        if step.assigned_at is None:
-            step.assigned_at = _now()
-        step.started_at = None
-        step.clock_started_at = None
-        step.broken = False
-        return
+    step.started_at = None
+    step.clock_started_at = None
+    step.broken = False
+    step.assignee_id = None
+    step.assignee = None
     step.status = "queued"
-    await assign_step(session, step)
+    await fill_step_team(session, step)
 
 
 async def plan_order_chain(session: AsyncSession, order: Order) -> None:
@@ -411,17 +545,20 @@ async def redispatch(session: AsyncSession) -> None:
         await session.scalars(
             select(OrderStep)
             .join(Order, Order.id == OrderStep.order_id)
-            .options(selectinload(OrderStep.assignee).selectinload(User.role))
+            .options(
+                selectinload(OrderStep.order),
+                selectinload(OrderStep.assignee).selectinload(User.role),
+                selectinload(OrderStep.team).selectinload(OrderStepAssignee.user).selectinload(User.role),
+                selectinload(OrderStep.exclusions),
+            )
             .where(
                 Order.status.in_(("in_progress", "paused")),
-                or_(
-                    OrderStep.status == "assigned",
-                    and_(OrderStep.status == "in_progress", OrderStep.assignee_id.is_(None)),
-                ),
+                OrderStep.status.in_(("queued", "assigned", "waiting", "in_progress")),
             )
         )
     )
-    user_ids = {step.assignee_id for step in stale if step.assignee_id is not None}
+    user_ids = {row.user_id for step in stale for row in step.team}
+    user_ids.update(step.assignee_id for step in stale if step.assignee_id is not None)
     assigned_pairs: set[tuple[int, int]] = set()
     if user_ids:
         rows = await session.execute(
@@ -431,20 +568,50 @@ async def redispatch(session: AsyncSession) -> None:
         )
         assigned_pairs = {(int(user_id), int(operation_id)) for user_id, operation_id in rows.all()}
     for step in stale:
-        assignee = step.assignee
-        unfit = (
-            assignee is None
-            or assignee.status != "active"
-            or assignee.absence != "none"
-            or assignee.role.code != "executor"
-            or (assignee.id, step.operation_id) not in assigned_pairs
-        )
-        if unfit:
-            _clear_assignment(step)
+        if step.status == "in_progress":
+            assignee = step.assignee
+            unfit = (
+                assignee is None
+                or assignee.status != "active"
+                or assignee.absence != "none"
+                or assignee.role.code != "executor"
+                or (assignee.id, step.operation_id) not in assigned_pairs
+            )
+            if unfit:
+                freeze_clock(step)
+                step.status = "assigned"
+                step.assignee_id = None
+                step.assignee = None
+                step.started_at = None
+                step.broken = False
+        for row in list(step.team):
+            person = row.user
+            unfit_member = (
+                person is None
+                or person.status != "active"
+                or person.absence != "none"
+                or person.role.code != "executor"
+                or (row.user_id, step.operation_id) not in assigned_pairs
+            )
+            if unfit_member:
+                step.team.remove(row)
+        if step.status in {"queued", "assigned", "waiting", "in_progress"}:
+            await _restore_capable_team(session, step)
+        if step.status in {"queued", "assigned"} and not step.team:
+            await fill_step_team(session, step)
+        elif step.status == "waiting" and not step.team:
+            await fill_step_team(session, step)
+            step.status = "waiting"
+        elif step.status == "queued" and step.team:
+            step.status = "assigned"
     queued = list(
         await session.scalars(
             select(OrderStep)
             .join(Order, Order.id == OrderStep.order_id)
+            .options(
+                selectinload(OrderStep.team).selectinload(OrderStepAssignee.user),
+                selectinload(OrderStep.exclusions),
+            )
             .where(
                 Order.status.in_(("in_progress", "paused")),
                 OrderStep.status == "queued",
@@ -460,6 +627,8 @@ async def redispatch(session: AsyncSession) -> None:
             select(Order)
             .options(
                 selectinload(Order.steps).selectinload(OrderStep.assignee),
+                selectinload(Order.steps).selectinload(OrderStep.team).selectinload(OrderStepAssignee.user),
+                selectinload(Order.steps).selectinload(OrderStep.exclusions),
             )
             .where(Order.status.in_(("in_progress", "paused")))
         )
@@ -509,6 +678,8 @@ async def list_orders(
     statement = select(Order).options(
         selectinload(Order.part),
         selectinload(Order.steps).selectinload(OrderStep.assignee),
+        selectinload(Order.steps).selectinload(OrderStep.team).selectinload(OrderStepAssignee.user),
+        selectinload(Order.steps).selectinload(OrderStep.exclusions),
     )
     if status != "all":
         statement = statement.where(Order.status == status)
@@ -519,11 +690,19 @@ async def list_orders(
             Order.status == "in_progress",
             Order.steps.any(
                 (OrderStep.status == "queued")
-                | ((OrderStep.status == "waiting") & OrderStep.assignee_id.is_(None))
+                | (
+                    OrderStep.status.in_(("waiting", "assigned"))
+                    & ~OrderStep.team.any()
+                )
             ),
         )
     if assignee_id is not None:
-        statement = statement.where(Order.steps.any(OrderStep.assignee_id == assignee_id))
+        statement = statement.where(
+            Order.steps.any(
+                (OrderStep.assignee_id == assignee_id)
+                | OrderStep.team.any(OrderStepAssignee.user_id == assignee_id)
+            )
+        )
     if q.strip():
         pattern = _like(q.strip())
         statement = statement.join(Part, Part.id == Order.part_id).where(
@@ -651,9 +830,11 @@ async def create_orders(
             new_value=order.number,
         )
         created.append(order)
+        await _maybe_created_undo(session, current, order.id)
     if payload.launch:
         for order in created:
             loaded = await _order_or_404(session, order.id)
+            await _maybe_undo(session, current, "launch", loaded.id)
             await _launch_order(session, loaded)
             record_audit(
                 session,
@@ -665,6 +846,7 @@ async def create_orders(
                 old_value="draft",
                 new_value="in_progress",
             )
+            await _seal_undo(session, current, order.id)
     await session.commit()
     result = []
     for order in created:
@@ -682,6 +864,7 @@ async def launch_orders(
     launched: list[Order] = []
     for order_id in payload.ids:
         order = await _order_or_404(session, order_id)
+        await _maybe_undo(session, current, "launch", order.id)
         await _launch_order(session, order)
         record_audit(
             session,
@@ -693,6 +876,7 @@ async def launch_orders(
             old_value="draft",
             new_value="in_progress",
         )
+        await _seal_undo(session, current, order.id)
         launched.append(order)
     await session.commit()
     return [to_order(await _order_or_404(session, order.id), with_steps=True) for order in launched]
@@ -717,6 +901,7 @@ async def patch_order(
 ) -> OrderOut:
     await lock_dispatch(session)
     order = await _order_or_404(session, order_id)
+    await _maybe_undo(session, current, "order", order.id)
     if payload.status is None and payload.hot is None:
         raise HTTPException(status_code=422, detail="Немає що змінити.")
     if payload.hot is not None and payload.hot != order.hot:
@@ -733,6 +918,7 @@ async def patch_order(
             new_value="так" if payload.hot else "ні",
         )
     if payload.status is None:
+        await _seal_undo(session, current, order.id)
         await session.commit()
         return to_order(await _order_or_404(session, order_id), with_steps=True)
     if order.status == "draft":
@@ -787,6 +973,7 @@ async def patch_order(
     )
     if payload.status == "in_progress":
         await redispatch(session)
+    await _seal_undo(session, current, order.id)
     await session.commit()
     return to_order(await _order_or_404(session, order_id), with_steps=True)
 
@@ -799,6 +986,7 @@ async def delete_order(
 ) -> None:
     await lock_dispatch(session)
     order = await _order_or_404(session, order_id)
+    await _maybe_deleted_undo(session, current, order)
     record_audit(
         session,
         actor_id=current.id,
@@ -808,6 +996,9 @@ async def delete_order(
         old_value=order.number,
     )
     await session.delete(order)
+    await session.flush()
+    if allows(current.role.code, "operator.undo"):
+        await seal_deleted_undo(session, current, order_id)
     await session.commit()
 
 
@@ -822,7 +1013,7 @@ async def list_candidates(
     people = await _candidates(session, step.operation_id)
     result = []
     for person in people:
-        if person.id == step.assignee_id:
+        if person.id in _team_ids(step):
             continue
         minutes, _count = loads.get(person.id, (Decimal("0"), 0))
         result.append(
@@ -848,6 +1039,7 @@ async def assign_manually(
 ) -> OrderOut:
     await lock_dispatch(session)
     step = await _step_or_404(session, step_id)
+    await _maybe_undo(session, current, "assign", step.order_id)
     if step.order.status != "in_progress":
         raise HTTPException(status_code=422, detail="Завдання не в роботі.")
     if step.status not in {"waiting", "queued", "assigned", "in_progress"}:
@@ -873,22 +1065,25 @@ async def assign_manually(
         busy = await _busy_in_progress_step(session, person.id, except_step_id=step.id)
         if busy is not None:
             raise HTTPException(status_code=422, detail="У людини вже є операція у роботі.")
-    old = _person_name(step.assignee)
+    old = _team_label(step)
     now = _now()
+    _include_on_step(step, person.id)
+    if person.id not in _team_ids(step):
+        step.team.append(OrderStepAssignee(step_id=step.id, user_id=person.id, user=person))
     if step.status == "in_progress" and person.id != step.assignee_id:
         freeze_clock(step, now)
         step.status = "assigned"
         step.started_at = None
         step.broken = False
+        step.assignee_id = None
+        step.assignee = None
         step.order.last_handoff_step_no = step.step_no
         step.order.last_handoff_from = old
         step.order.last_handoff_to = _person_name(person)
-    elif person.id != step.assignee_id and old:
+    elif old and _person_name(person) != old:
         step.order.last_handoff_step_no = step.step_no
         step.order.last_handoff_from = old
         step.order.last_handoff_to = _person_name(person)
-    step.assignee_id = person.id
-    step.assignee = person
     if step.status == "queued":
         step.status = "assigned"
     step.assigned_at = now
@@ -902,6 +1097,7 @@ async def assign_manually(
         old_value=old,
         new_value=_person_name(person),
     )
+    await _seal_undo(session, current, step.order_id)
     await session.commit()
     return to_order(await _order_or_404(session, step.order_id), with_steps=True)
 
@@ -953,34 +1149,85 @@ async def _apply_finish(
     await open_step(session, next_step, payload.qty_good)
 
 
+async def _resolve_starter(
+    session: AsyncSession,
+    step: OrderStep,
+    current: User,
+    requested_id: int | None,
+) -> User:
+    can_manage = allows(current.role.code, "order_steps.finish")
+    if can_manage:
+        worker_id = requested_id
+        if worker_id is None:
+            busy_ids = set()
+            for member in _team_users(step):
+                if (
+                    member.status != "active"
+                    or member.absence != "none"
+                    or member.role.code != "executor"
+                ):
+                    continue
+                if await _busy_in_progress_step(session, member.id, except_step_id=step.id) is None:
+                    return member
+                busy_ids.add(member.id)
+            if _team_users(step):
+                raise HTTPException(
+                    status_code=422,
+                    detail="Спочатку завершіть операцію, яка уже в роботі.",
+                )
+            raise HTTPException(status_code=422, detail="Немає виконавця для цієї операції.")
+        worker = await session.scalar(
+            select(User).options(selectinload(User.role)).where(User.id == worker_id)
+        )
+        if worker is None:
+            raise HTTPException(status_code=404, detail="Такої людини немає.")
+        return worker
+    if requested_id is not None and requested_id != current.id:
+        raise HTTPException(status_code=403, detail="Немає доступу.")
+    return current
+
+
 @router.post("/api/order-steps/{step_id}/start", response_model=OrderStepOut)
 async def start_step(
     step_id: int,
+    payload: StepStartIn | None = None,
     session: AsyncSession = Depends(get_session),
     current: User = Depends(require_route("order_steps.start")),
 ) -> OrderStepOut:
     await lock_dispatch(session)
     step = await _step_or_404(session, step_id)
-    can_manage = allows(current.role.code, "order_steps.finish")
-    if step.assignee_id != current.id and not can_manage:
+    await _maybe_undo(session, current, "start", step.order_id)
+    worker = await _resolve_starter(
+        session, step, current, None if payload is None else payload.user_id
+    )
+    if worker.absence != "none":
+        raise HTTPException(status_code=422, detail="Людина зараз відсутня.")
+    if not _on_team(step, worker.id):
         raise HTTPException(status_code=403, detail="Немає доступу.")
+    if worker.role.code != "executor" or worker.status != "active":
+        raise HTTPException(status_code=422, detail="Призначати можна лише виконавцю.")
+    has_operation = await session.scalar(
+        select(UserOperation.user_id).where(
+            UserOperation.user_id == worker.id,
+            UserOperation.operation_id == step.operation_id,
+        )
+    )
+    if has_operation is None:
+        raise HTTPException(status_code=422, detail="Людина не виконує цю операцію.")
     if step.order.status != "in_progress":
         raise HTTPException(status_code=422, detail="Завдання не в роботі.")
     if step.status != "assigned":
         raise HTTPException(status_code=422, detail="Операція уже не очікує початку.")
-    if step.assignee_id is not None:
-        busy = await _busy_in_progress_step(
-            session,
-            step.assignee_id,
-            except_step_id=step.id,
+    busy = await _busy_in_progress_step(session, worker.id, except_step_id=step.id)
+    if busy is not None:
+        raise HTTPException(
+            status_code=422,
+            detail="Спочатку завершіть операцію, яка уже в роботі.",
         )
-        if busy is not None:
-            raise HTTPException(
-                status_code=422,
-                detail="Спочатку завершіть операцію, яка уже в роботі.",
-            )
     now = _now()
     step.status = "in_progress"
+    step.assignee_id = worker.id
+    step.assignee = worker
     step.started_at = now
     step.broken = False
     start_clock(step, now)
@@ -994,6 +1241,7 @@ async def start_step(
         old_value=_assignee_audit_value(step),
         new_value=str(step.step_no),
     )
+    await _seal_undo(session, current, step.order_id)
     await session.commit()
     return to_step(await _step_or_404(session, step_id))
 
@@ -1011,12 +1259,16 @@ async def finish_step(
         raise HTTPException(status_code=403, detail="Немає доступу.")
     await lock_dispatch(session)
     step = await _step_or_404(session, step_id)
+    await _maybe_undo(session, current, "finish", step.order_id)
     if step.order.status != "in_progress":
         raise HTTPException(status_code=422, detail="Завдання не в роботі.")
     if step.status not in {"assigned", "in_progress"}:
         raise HTTPException(status_code=422, detail="Цю операцію не можна закрити.")
-    if not can_manage and step.assignee_id != current.id:
-        raise HTTPException(status_code=403, detail="Немає доступу.")
+    if not can_manage:
+        if step.status == "in_progress" and step.assignee_id != current.id:
+            raise HTTPException(status_code=403, detail="Немає доступу.")
+        if step.status != "in_progress" and not _on_team(step, current.id):
+            raise HTTPException(status_code=403, detail="Немає доступу.")
     if step.status != "in_progress":
         raise HTTPException(status_code=422, detail="Спочатку візьміть операцію в роботу.")
     if step.broken:
@@ -1033,6 +1285,7 @@ async def finish_step(
         new_value=_step_audit_value(step.step_no, payload.qty_good, payload.qty_scrap, payload.scrap_note),
     )
     await redispatch(session)
+    await _seal_undo(session, current, step.order_id)
     await session.commit()
     return to_order(await _order_or_404(session, step.order_id), with_steps=True)
 
@@ -1046,6 +1299,7 @@ async def correct_quantities(
 ) -> OrderOut:
     await lock_dispatch(session)
     step = await _step_or_404(session, step_id)
+    await _maybe_undo(session, current, "quantities", step.order_id)
     if step.order.status not in {"in_progress", "paused", "done"}:
         raise HTTPException(
             status_code=422,
@@ -1070,7 +1324,7 @@ async def correct_quantities(
     order = step.order
     if payload.qty_good == 0:
         for row in later:
-            _clear_assignment(row)
+            _clear_assignment(row, keep_exclusions=True)
             row.status = "skipped"
             row.qty_in = 0
             row.planned_minutes = Decimal("0")
@@ -1087,7 +1341,7 @@ async def correct_quantities(
                     row.qty_in = None
                     row.planned_minutes = None
             if next_step.status in {"skipped", "waiting", "queued", "assigned"}:
-                _clear_assignment(next_step)
+                _clear_assignment(next_step, keep_exclusions=True)
                 await open_step(session, next_step, payload.qty_good)
         elif order.status != "cancelled":
             order.status = "done"
@@ -1101,6 +1355,7 @@ async def correct_quantities(
         new_value=_step_audit_value(step.step_no, payload.qty_good, payload.qty_scrap, payload.scrap_note),
     )
     await redispatch(session)
+    await _seal_undo(session, current, step.order_id)
     await session.commit()
     return to_order(await _order_or_404(session, step.order_id), with_steps=True)
 
@@ -1117,15 +1372,28 @@ async def my_tasks(
             .options(
                 selectinload(OrderStep.assignee),
                 selectinload(OrderStep.order).selectinload(Order.part),
+                selectinload(OrderStep.team).selectinload(OrderStepAssignee.user),
             )
             .where(
-                OrderStep.assignee_id == current.id,
                 Order.status == "in_progress",
                 OrderStep.status.in_(OPEN_STEP),
+                or_(
+                    OrderStep.assignee_id == current.id,
+                    and_(
+                        OrderStep.status == "assigned",
+                        OrderStep.team.any(OrderStepAssignee.user_id == current.id),
+                    ),
+                ),
             )
-            .order_by(OrderStep.assigned_at, OrderStep.id)
         )
     )
+    positions = {
+        item.step_id: item.position
+        for item in await session.scalars(
+            select(ExecutorQueueItem).where(ExecutorQueueItem.user_id == current.id)
+        )
+    }
+    rows.sort(key=lambda row: (positions.get(row.id, 10_000), row.assigned_at or row.id, row.id))
     return [to_step(row) for row in rows]
 
 
@@ -1137,6 +1405,7 @@ async def break_step(
 ) -> OrderOut:
     await lock_dispatch(session)
     step = await _step_or_404(session, step_id)
+    await _maybe_undo(session, current, "break", step.order_id)
     if step.order.status != "in_progress":
         raise HTTPException(status_code=422, detail="Завдання не в роботі.")
     if step.status != "in_progress":
@@ -1154,6 +1423,7 @@ async def break_step(
         field="broken",
         new_value=str(step.step_no),
     )
+    await _seal_undo(session, current, step.order_id)
     await session.commit()
     return to_order(await _order_or_404(session, step.order_id), with_steps=True)
 
@@ -1166,6 +1436,7 @@ async def repair_step(
 ) -> OrderOut:
     await lock_dispatch(session)
     step = await _step_or_404(session, step_id)
+    await _maybe_undo(session, current, "repair", step.order_id)
     if step.order.status != "in_progress":
         raise HTTPException(status_code=422, detail="Завдання не в роботі.")
     if step.status != "in_progress" or not step.broken:
@@ -1182,5 +1453,117 @@ async def repair_step(
         old_value=str(step.step_no),
         new_value="",
     )
+    await _seal_undo(session, current, step.order_id)
+    await session.commit()
+    return to_order(await _order_or_404(session, step.order_id), with_steps=True)
+
+
+@router.post("/api/order-steps/{step_id}/release", response_model=OrderOut)
+async def release_step(
+    step_id: int,
+    session: AsyncSession = Depends(get_session),
+    current: User = Depends(require_route("order_steps.release")),
+) -> OrderOut:
+    await lock_dispatch(session)
+    step = await _step_or_404(session, step_id)
+    await _maybe_undo(session, current, "release", step.order_id)
+    if step.order.status != "in_progress":
+        raise HTTPException(status_code=422, detail="Завдання не в роботі.")
+    if step.status != "in_progress":
+        raise HTTPException(status_code=422, detail="Зняти можна лише операцію в роботі.")
+    freeze_clock(step)
+    step.status = "assigned"
+    step.assignee_id = None
+    step.assignee = None
+    step.started_at = None
+    step.broken = False
+    await redispatch(session)
+    record_audit(
+        session,
+        actor_id=current.id,
+        entity_type="order",
+        entity_id=step.order_id,
+        action="updated",
+        field="released",
+        new_value=str(step.step_no),
+    )
+    await _seal_undo(session, current, step.order_id)
+    await session.commit()
+    return to_order(await _order_or_404(session, step.order_id), with_steps=True)
+
+
+@router.post("/api/order-steps/{step_id}/handoff", response_model=OrderOut)
+async def handoff_step(
+    step_id: int,
+    payload: StepHandoffIn,
+    session: AsyncSession = Depends(get_session),
+    current: User = Depends(require_route("order_steps.handoff")),
+) -> OrderOut:
+    await lock_dispatch(session)
+    step = await _step_or_404(session, step_id)
+    await _maybe_undo(session, current, "handoff", step.order_id)
+    if step.status == "in_progress":
+        raise HTTPException(status_code=422, detail="Спочатку зніміть операцію з роботи.")
+    if step.status in {"done", "skipped"}:
+        raise HTTPException(status_code=422, detail="Цю операцію не можна передати.")
+    if payload.from_user_id == payload.to_user_id:
+        raise HTTPException(status_code=422, detail="Оберіть іншого виконавця.")
+    if payload.from_user_id not in _team_ids(step) and step.order.status != "draft":
+        raise HTTPException(status_code=422, detail="Цей виконавець не стоїть на операції.")
+    person = await session.scalar(
+        select(User).options(selectinload(User.role)).where(User.id == payload.to_user_id)
+    )
+    if person is None:
+        raise HTTPException(status_code=404, detail="Такої людини немає.")
+    if person.role.code != "executor" or person.status != "active":
+        raise HTTPException(status_code=422, detail="Призначати можна лише виконавцю.")
+    if person.absence != "none":
+        raise HTTPException(status_code=422, detail="Людина зараз відсутня.")
+    has_operation = await session.scalar(
+        select(UserOperation.user_id).where(
+            UserOperation.user_id == person.id,
+            UserOperation.operation_id == step.operation_id,
+        )
+    )
+    if has_operation is None:
+        raise HTTPException(status_code=422, detail="Людина не виконує цю операцію.")
+    source = await session.get(User, payload.from_user_id)
+    targets = [step]
+    if step.order.status == "draft":
+        targets = list(step.order.steps)
+    for row_step in targets:
+        for row in list(row_step.team):
+            if row.user_id == payload.from_user_id:
+                row_step.team.remove(row)
+        _exclude_from_step(row_step, payload.from_user_id)
+        can_do = await session.scalar(
+            select(UserOperation.user_id).where(
+                UserOperation.user_id == person.id,
+                UserOperation.operation_id == row_step.operation_id,
+            )
+        )
+        if can_do is not None and person.id not in _team_ids(row_step):
+            _include_on_step(row_step, person.id)
+            row_step.team.append(
+                OrderStepAssignee(step_id=row_step.id, user_id=person.id, user=person)
+            )
+    if step.status == "queued" and step.team:
+        step.status = "assigned"
+    old = _person_name(source)
+    new = _person_name(person)
+    step.order.last_handoff_step_no = step.step_no
+    step.order.last_handoff_from = old
+    step.order.last_handoff_to = new
+    record_audit(
+        session,
+        actor_id=current.id,
+        entity_type="order",
+        entity_id=step.order_id,
+        action="updated",
+        field="assignee",
+        old_value=old,
+        new_value=f"{old} → {new}" if old and new else new,
+    )
+    await _seal_undo(session, current, step.order_id)
     await session.commit()
     return to_order(await _order_or_404(session, step.order_id), with_steps=True)

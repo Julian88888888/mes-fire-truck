@@ -455,6 +455,108 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/order-steps/{step_id}/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Release Step */
+        post: operations["release_step_api_order_steps__step_id__release_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/order-steps/{step_id}/handoff": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Handoff Step */
+        post: operations["handoff_step_api_order_steps__step_id__handoff_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/operator/executors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Operator Executors */
+        get: operations["list_operator_executors_api_operator_executors_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/operator/queue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Operator Queue */
+        get: operations["read_operator_queue_api_operator_queue_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/operator/queue/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Save Operator Queue Order */
+        put: operations["save_operator_queue_order_api_operator_queue_order_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/operator/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Undo Operator Action */
+        post: operations["undo_operator_action_api_operator_undo_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/accounting/history": {
         parameters: {
             query?: never;
@@ -777,6 +879,11 @@ export interface components {
              * @enum {string}
              */
             status: "active" | "disabled";
+            /**
+             * Absence
+             * @enum {string}
+             */
+            absence: "none" | "vacation" | "sick";
             /** Qualification Level */
             qualification_level: number | null;
             /**
@@ -878,6 +985,104 @@ export interface components {
             description: string;
             /** Is Active */
             is_active: boolean;
+        };
+        /** OperatorExecutorOut */
+        OperatorExecutorOut: {
+            /** Id */
+            id: number;
+            /** Surname */
+            surname: string;
+            /** Name */
+            name: string;
+            /** Employee Code */
+            employee_code: string;
+            /**
+             * Absence
+             * @enum {string}
+             */
+            absence: "none" | "vacation" | "sick";
+            /** Busy */
+            busy: boolean;
+            /** Operation Ids */
+            operation_ids: number[];
+        };
+        /** OperatorQueueOrderIn */
+        OperatorQueueOrderIn: {
+            /** Executor Id */
+            executor_id: number;
+            /** Step Ids */
+            step_ids: number[];
+        };
+        /** OperatorQueueOut */
+        OperatorQueueOut: {
+            executor: components["schemas"]["OperatorExecutorOut"];
+            /** Rows */
+            rows: components["schemas"]["OperatorQueueRowOut"][];
+            /** Queue Count */
+            queue_count: number;
+            /** Queue Minutes */
+            queue_minutes: string;
+            /** Can Undo */
+            can_undo: boolean;
+        };
+        /** OperatorQueueRowOut */
+        OperatorQueueRowOut: {
+            /** Step Id */
+            step_id: number;
+            /** Order Id */
+            order_id: number;
+            /** Order Number */
+            order_number: string;
+            /** Part Name */
+            part_name: string;
+            /** Project */
+            project: string;
+            /** Quantity */
+            quantity: number;
+            /** Step No */
+            step_no: number;
+            /** Step Count */
+            step_count: number;
+            /** Hot */
+            hot: boolean;
+            /** Launched */
+            launched: boolean;
+            /**
+             * Order Status
+             * @enum {string}
+             */
+            order_status: "draft" | "in_progress" | "paused" | "done" | "cancelled";
+            /**
+             * Step Status
+             * @enum {string}
+             */
+            step_status: "waiting" | "queued" | "assigned" | "in_progress" | "done" | "skipped";
+            /** Broken */
+            broken: boolean;
+            /** Taken By Id */
+            taken_by_id: number | null;
+            /** Taken By Name */
+            taken_by_name: string | null;
+            /** Team */
+            team: components["schemas"]["StepAssigneeOut"][];
+            /** Operation Id */
+            operation_id: number;
+            /** Norm Minutes */
+            norm_minutes: string;
+            /** Planned Minutes */
+            planned_minutes: string | null;
+            /** Spent Minutes */
+            spent_minutes: number;
+            /** Clock Started At */
+            clock_started_at: string | null;
+            /** Current Step No */
+            current_step_no: number | null;
+            /** Current Who */
+            current_who: string | null;
+            /** Qty In */
+            qty_in: number | null;
+            /** Position */
+            position?: number | null;
         };
         /** OrderCreate */
         OrderCreate: {
@@ -1029,6 +1234,11 @@ export interface components {
             assignee_id: number | null;
             /** Assignee Name */
             assignee_name: string | null;
+            /**
+             * Assignees
+             * @default []
+             */
+            assignees: components["schemas"]["StepAssigneeOut"][];
             /**
              * Status
              * @enum {string}
@@ -1333,6 +1543,15 @@ export interface components {
             /** User Id */
             user_id: number;
         };
+        /** StepAssigneeOut */
+        StepAssigneeOut: {
+            /** Id */
+            id: number;
+            /** Surname */
+            surname: string;
+            /** Name */
+            name: string;
+        };
         /** StepCandidateOut */
         StepCandidateOut: {
             /** Id */
@@ -1364,6 +1583,18 @@ export interface components {
              * @default
              */
             scrap_note: string;
+        };
+        /** StepHandoffIn */
+        StepHandoffIn: {
+            /** From User Id */
+            from_user_id: number;
+            /** To User Id */
+            to_user_id: number;
+        };
+        /** StepStartIn */
+        StepStartIn: {
+            /** User Id */
+            user_id?: number | null;
         };
         /** UserCreate */
         UserCreate: {
@@ -2465,7 +2696,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["StepStartIn"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -2645,6 +2880,208 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OrderOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    release_step_api_order_steps__step_id__release_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                step_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    handoff_step_api_order_steps__step_id__handoff_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                step_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StepHandoffIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_operator_executors_api_operator_executors_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperatorExecutorOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_operator_queue_api_operator_queue_get: {
+        parameters: {
+            query: {
+                executor_id: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperatorQueueOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_operator_queue_order_api_operator_queue_order_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OperatorQueueOrderIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperatorQueueOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    undo_operator_action_api_operator_undo_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: boolean;
+                    };
                 };
             };
             /** @description Validation Error */

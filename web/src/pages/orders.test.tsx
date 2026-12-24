@@ -50,6 +50,10 @@ function step(partial: Record<string, unknown>) {
     planned_minutes: "32",
     assignee_id: 8,
     assignee_name: "Бахмач",
+    assignees: [
+      { id: 8, surname: "Бахмач", name: "" },
+      { id: 9, surname: "Коляда", name: "" },
+    ],
     status: "assigned",
     assigned_at: "2026-12-22T10:00:00Z",
     started_at: null,
@@ -59,6 +63,18 @@ function step(partial: Record<string, unknown>) {
     spent_minutes: 0,
     ...partial,
   }
+}
+
+async function takeCurrentStep(
+  user: ReturnType<typeof userEvent.setup>,
+  card: HTMLElement,
+  worker = "Бахмач",
+) {
+  await user.click(within(card).getByRole("button", { name: /Операція 1/ }))
+  const picker = await within(card).findByRole("combobox", { name: "Хто бере" })
+  await user.click(picker)
+  await user.click(await screen.findByRole("option", { name: worker }))
+  await user.click(within(card).getByRole("button", { name: "Взяти" }))
 }
 
 function order(partial: Record<string, unknown>) {
@@ -159,6 +175,7 @@ let orders: ReturnType<typeof order>[] = [
         status: "waiting",
         assignee_id: null,
         assignee_name: null,
+        assignees: [],
         qty_in: null,
       }),
     ],
@@ -195,6 +212,7 @@ beforeEach(() => {
           status: "waiting",
           assignee_id: null,
           assignee_name: null,
+          assignees: [],
           qty_in: null,
         }),
       ],
@@ -204,6 +222,93 @@ beforeEach(() => {
     const url = String(input)
     const method = (init?.method ?? "GET").toUpperCase()
     if (url.includes("/api/parts")) return new Response(JSON.stringify(catalog))
+    if (url.includes("/api/executors")) {
+      return new Response(
+        JSON.stringify({
+          items: [
+            {
+              id: 8,
+              surname: "Бахмач",
+              name: "",
+              employee_code: "EXEC01",
+              status: "active",
+              absence: "none",
+              qualification_level: 3,
+              operations: [],
+            },
+            {
+              id: 9,
+              surname: "Коляда",
+              name: "",
+              employee_code: "EXEC02",
+              status: "active",
+              absence: "none",
+              qualification_level: 3,
+              operations: [],
+            },
+            {
+              id: 10,
+              surname: "Гнатюк",
+              name: "",
+              employee_code: "EXEC03",
+              status: "active",
+              absence: "sick",
+              qualification_level: 3,
+              operations: [],
+            },
+          ],
+          total: 2,
+          limit: 200,
+          offset: 0,
+        }),
+      )
+    }
+    if (url.includes("/release") && method === "POST") {
+      orders = orders.map((row) =>
+        row.steps.some((item) => item.id === 1)
+          ? {
+              ...row,
+              steps: row.steps.map((item) =>
+                item.id === 1
+                  ? {
+                      ...item,
+                      status: "assigned",
+                      started_at: null,
+                      clock_started_at: null,
+                    }
+                  : item,
+              ),
+            }
+          : row,
+      )
+      const updated = orders.find((row) => row.steps.some((item) => item.id === 1))
+      return new Response(JSON.stringify(updated))
+    }
+    if (url.includes("/handoff") && method === "POST") {
+      const body = JSON.parse(String(init?.body ?? "{}")) as {
+        from_user_id: number
+        to_user_id: number
+      }
+      orders = orders.map((row) =>
+        row.steps.some((item) => item.id === 1)
+          ? {
+              ...row,
+              steps: row.steps.map((item) =>
+                item.id === 1
+                  ? {
+                      ...item,
+                      assignees: (item.assignees ?? []).filter(
+                        (person) => person.id !== body.from_user_id,
+                      ),
+                    }
+                  : item,
+              ),
+            }
+          : row,
+      )
+      const updated = orders.find((row) => row.steps.some((item) => item.id === 1))
+      return new Response(JSON.stringify(updated))
+    }
     if (url.includes("/api/orders/launch") && method === "POST") {
       const body = JSON.parse(String(init?.body ?? "{}")) as { ids: number[] }
       orders = orders.map((row) =>
@@ -235,7 +340,15 @@ beforeEach(() => {
           project: "2026 451R",
           material: "ст 45",
           steps: [
-            step({ id: 201, order_id: 20, status: "waiting", assignee_name: null, qty_in: null }),
+            step({
+              id: 201,
+              order_id: 20,
+              status: "waiting",
+              assignee_id: null,
+              assignee_name: null,
+              assignees: [],
+              qty_in: null,
+            }),
           ],
         }),
         order({
@@ -248,7 +361,15 @@ beforeEach(() => {
           project: "2026 451R",
           material: "ст 40Х",
           steps: [
-            step({ id: 211, order_id: 21, status: "waiting", assignee_name: null, qty_in: null }),
+            step({
+              id: 211,
+              order_id: 21,
+              status: "waiting",
+              assignee_id: null,
+              assignee_name: null,
+              assignees: [],
+              qty_in: null,
+            }),
           ],
         }),
       ]
@@ -256,6 +377,11 @@ beforeEach(() => {
       return new Response(JSON.stringify(created), { status: 201 })
     }
     if (url.includes("/start") && method === "POST") {
+      const body = JSON.parse(String(init?.body ?? "{}")) as { user_id?: number }
+      const worker =
+        body.user_id === 9
+          ? { assignee_id: 9, assignee_name: "Коляда" }
+          : { assignee_id: 8, assignee_name: "Бахмач" }
       orders = orders.map((row) =>
         row.id === 2
           ? {
@@ -266,12 +392,13 @@ beforeEach(() => {
                   status: "in_progress",
                   started_at: "2026-12-22T10:00:00Z",
                   clock_started_at: "2026-12-22T10:00:00Z",
+                  ...worker,
                 }),
               ],
             }
           : row,
       )
-      return new Response(JSON.stringify(step({ status: "in_progress" })))
+      return new Response(JSON.stringify(step({ status: "in_progress", ...worker })))
     }
     if (url.includes("/finish") && method === "POST") {
       const body = JSON.parse(String(init?.body ?? "{}")) as {
@@ -445,6 +572,7 @@ test("no-step-done filter keeps orders without a closed step", async () => {
           status: "waiting",
           assignee_id: null,
           assignee_name: null,
+          assignees: [],
           qty_in: null,
         }),
       ],
@@ -494,10 +622,20 @@ test("launched current step is taken into work", async () => {
   expect(card).toBeTruthy()
   expect(within(card!).getByText("взяти")).toBeInTheDocument()
   await user.click(within(card!).getByRole("button", { name: /Операція 1/ }))
+  expect(await within(card!).findByRole("combobox", { name: "Хто бере" })).toBeInTheDocument()
+  expect(vi.mocked(fetch).mock.calls.some((call) => String(call[0]).includes("/start"))).toBe(false)
+  await user.click(within(card!).getByRole("combobox", { name: "Хто бере" }))
+  await user.click(await screen.findByRole("option", { name: "Коляда" }))
+  await user.click(within(card!).getByRole("button", { name: "Взяти" }))
   expect(await within(card!).findByText(/хв/)).toBeInTheDocument()
+  const startCall = vi
+    .mocked(fetch)
+    .mock.calls.find((call) => String(call[0]).includes("/start") && call[1]?.method === "POST")
+  expect(JSON.parse(String(startCall?.[1]?.body ?? "{}"))).toEqual({ user_id: 9 })
   expect(invalidate).toHaveBeenCalledWith({ queryKey: ["accounting-all"] })
   expect(invalidate).toHaveBeenCalledWith({ queryKey: ["accounting"] })
   expect(invalidate).toHaveBeenCalledWith({ queryKey: ["accounting-history"] })
+  expect(invalidate).toHaveBeenCalledWith({ queryKey: ["operator-queue"] })
 })
 
 test("second click on the running step finishes it without a close form", async () => {
@@ -505,7 +643,7 @@ test("second click on the running step finishes it without a close form", async 
   renderPage()
   const card = (await screen.findByText("Д-002 Шайба · 4 шт")).closest("article")
   expect(card).toBeTruthy()
-  await user.click(within(card!).getByRole("button", { name: /Операція 1/ }))
+  await takeCurrentStep(user, card!)
   expect(await within(card!).findByText(/хв/)).toBeInTheDocument()
   await user.click(within(card!).getByRole("button", { name: /Операція 1/ }))
   expect(await within(card!).findByText("Готово")).toBeInTheDocument()
@@ -517,7 +655,7 @@ test("scrap button opens quantity and reason without closing as a separate form"
   const user = userEvent.setup()
   renderPage()
   const card = (await screen.findByText("Д-002 Шайба · 4 шт")).closest("article")
-  await user.click(within(card!).getByRole("button", { name: /Операція 1/ }))
+  await takeCurrentStep(user, card!)
   expect(await within(card!).findByRole("button", { name: "Брак" })).toBeInTheDocument()
   await user.click(within(card!).getByRole("button", { name: "Брак" }))
   expect(within(card!).getByText("Брак від Бахмач")).toBeInTheDocument()
@@ -530,7 +668,7 @@ test("scrap closes the step and the card shows remaining quantity", async () => 
   const user = userEvent.setup()
   renderPage()
   const card = (await screen.findByText("Д-002 Шайба · 4 шт")).closest("article")
-  await user.click(within(card!).getByRole("button", { name: /Операція 1/ }))
+  await takeCurrentStep(user, card!)
   expect(await within(card!).findByRole("button", { name: "Брак" })).toBeInTheDocument()
   await user.click(within(card!).getByRole("button", { name: "Брак" }))
   await user.clear(within(card!).getByLabelText("Кількість браку"))
@@ -544,7 +682,7 @@ test("closed step can correct scrap while the next step is free", async () => {
   const user = userEvent.setup()
   renderPage()
   const card = (await screen.findByText("Д-002 Шайба · 4 шт")).closest("article")
-  await user.click(within(card!).getByRole("button", { name: /Операція 1/ }))
+  await takeCurrentStep(user, card!)
   expect(await within(card!).findByText(/хв/)).toBeInTheDocument()
   await user.click(within(card!).getByRole("button", { name: /Операція 1/ }))
   expect(await within(card!).findByText("Готово")).toBeInTheDocument()
@@ -642,6 +780,7 @@ test("url filter keeps orders waiting for a person", async () => {
         status: "queued",
         assignee_id: null,
         assignee_name: null,
+        assignees: [],
       }),
     ],
   }
@@ -655,6 +794,7 @@ test("url filter keeps orders waiting for a person", async () => {
         status: "waiting",
         assignee_id: null,
         assignee_name: null,
+        assignees: [],
         operation_name: "Зачистка",
       }),
     ],
@@ -689,6 +829,134 @@ test("catalog error is shown in the add block", async () => {
   await user.paste("FST1-10-04_Труба {X}\t1\t2026 FST1- НРК Терміт")
   expect(await screen.findByText("Не вдалося завантажити довідник деталей.")).toBeInTheDocument()
   expect(screen.queryByText("немає в довіднику")).not.toBeInTheDocument()
+})
+
+test("transfer lists capable executors already on the team and posts handoff", async () => {
+  const user = userEvent.setup()
+  renderPage()
+  const card = (await screen.findByText("Д-002 Шайба · 4 шт")).closest("article")
+  expect(card).toBeTruthy()
+  await user.click(within(card!).getByRole("button", { name: "Передати" }))
+  expect(await within(card!).findByRole("combobox", { name: "Кому передати" })).toBeInTheDocument()
+  await user.click(within(card!).getByRole("combobox", { name: "Кому передати" }))
+  expect(await screen.findByRole("option", { name: "Коляда" })).toBeInTheDocument()
+  expect(screen.queryByRole("option", { name: "Бахмач" })).not.toBeInTheDocument()
+  expect(screen.queryByRole("option", { name: "Гнатюк" })).not.toBeInTheDocument()
+  await user.keyboard("{Escape}")
+  await user.click(within(card!).getByRole("combobox", { name: "Від кого передати" }))
+  await user.click(await screen.findByRole("option", { name: "Коляда" }))
+  await user.click(within(card!).getByRole("combobox", { name: "Кому передати" }))
+  expect(await screen.findByRole("option", { name: "Бахмач" })).toBeInTheDocument()
+  expect(screen.queryByRole("option", { name: "Коляда" })).not.toBeInTheDocument()
+  await user.click(screen.getByRole("option", { name: "Бахмач" }))
+  const transferButtons = within(card!).getAllByRole("button", { name: "Передати" })
+  await user.click(transferButtons[transferButtons.length - 1]!)
+  expect(await screen.findByText("Передано. Новий виконавець має натиснути «взяти».")).toBeInTheDocument()
+  const calls = vi.mocked(fetch).mock.calls.map((call) => String(call[0]))
+  expect(calls.some((url) => url.includes("/api/executors") && url.includes("operation_id=1"))).toBe(
+    true,
+  )
+  expect(calls.some((url) => url.includes("/handoff"))).toBe(true)
+})
+
+test("taken step is released before transfer", async () => {
+  const user = userEvent.setup()
+  orders = orders.map((row) =>
+    row.id === 2
+      ? {
+          ...row,
+          steps: [
+            step({
+              id: 1,
+              status: "in_progress",
+              started_at: "2026-12-22T10:00:00Z",
+              clock_started_at: "2026-12-22T10:00:00Z",
+            }),
+          ],
+        }
+      : row,
+  )
+  renderPage()
+  const card = (await screen.findByText("Д-002 Шайба · 4 шт")).closest("article")
+  expect(card).toBeTruthy()
+  expect(within(card!).queryByRole("button", { name: "Передати" })).not.toBeInTheDocument()
+  await user.click(within(card!).getByRole("button", { name: "Зняти" }))
+  expect(await within(card!).findByRole("button", { name: "Передати" })).toBeInTheDocument()
+  await user.click(within(card!).getByRole("button", { name: "Передати" }))
+  expect(await within(card!).findByRole("combobox", { name: "Кому передати" })).toBeInTheDocument()
+  await user.click(within(card!).getByRole("combobox", { name: "Кому передати" }))
+  await user.click(await screen.findByRole("option", { name: "Коляда" }))
+  const transferButtons = within(card!).getAllByRole("button", { name: "Передати" })
+  await user.click(transferButtons[transferButtons.length - 1]!)
+  expect(
+    (await screen.findAllByText("Передано. Новий виконавець має натиснути «взяти».")).length,
+  ).toBeGreaterThan(0)
+  const calls = vi.mocked(fetch).mock.calls.map((call) => String(call[0]))
+  expect(calls.some((url) => url.includes("/release"))).toBe(true)
+  expect(calls.some((url) => url.includes("/handoff"))).toBe(true)
+  expect(calls.some((url) => url.includes("/assign"))).toBe(false)
+})
+
+test("transfer pages capable executors past the first 200", async () => {
+  const user = userEvent.setup()
+  const firstPage = Array.from({ length: 200 }, (_, index) => ({
+    id: 1000 + index,
+    surname: `Людина${index}`,
+    name: "",
+    employee_code: `E${index}`,
+    status: "active",
+    absence: "none",
+    qualification_level: 3,
+    operations: [],
+  }))
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    const url = String(input)
+    if (url.includes("/api/parts")) return new Response(JSON.stringify(catalog))
+    if (url.includes("/api/executors")) {
+      const offset = Number(new URL(url, "http://local").searchParams.get("offset") ?? "0")
+      if (offset === 0) {
+        return new Response(
+          JSON.stringify({ items: firstPage, total: 201, limit: 200, offset: 0 }),
+        )
+      }
+      return new Response(
+        JSON.stringify({
+          items: [
+            {
+              id: 9,
+              surname: "Коляда",
+              name: "",
+              employee_code: "EXEC02",
+              status: "active",
+              absence: "none",
+              qualification_level: 3,
+              operations: [],
+            },
+          ],
+          total: 201,
+          limit: 200,
+          offset,
+        }),
+      )
+    }
+    if (url.includes("/api/orders/") && !url.includes("/api/orders?")) {
+      return new Response(JSON.stringify(orders[1]))
+    }
+    return new Response(
+      JSON.stringify({ items: orders, total: orders.length, limit: 200, offset: 0 }),
+    )
+  })
+  renderPage()
+  const card = (await screen.findByText("Д-002 Шайба · 4 шт")).closest("article")
+  expect(card).toBeTruthy()
+  await user.click(within(card!).getByRole("button", { name: "Передати" }))
+  expect(await within(card!).findByRole("combobox", { name: "Кому передати" })).toBeInTheDocument()
+  await user.click(within(card!).getByRole("combobox", { name: "Кому передати" }))
+  expect(await screen.findByRole("option", { name: "Коляда" })).toBeInTheDocument()
+  const calls = vi.mocked(fetch).mock.calls.map((call) => String(call[0]))
+  expect(calls.some((item) => item.includes("/api/executors") && item.includes("offset=200"))).toBe(
+    true,
+  )
 })
 
 test("in-progress card can pause resume and cancel", async () => {

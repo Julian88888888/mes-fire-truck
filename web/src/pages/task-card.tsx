@@ -1,7 +1,7 @@
 import { useEffect } from "react"
 import { zodResolver } from "@hookform/resolvers/zod"
-import { useForm } from "react-hook-form"
-import { ArrowLeftRight, CircleX, Flame, Pause, Play, Trash2, Wrench, X } from "lucide-react"
+import { useForm, useWatch } from "react-hook-form"
+import { ArrowLeftRight, CircleX, Flame, Pause, Play, Trash2, Undo2, Wrench, X } from "lucide-react"
 import { z } from "zod"
 
 import { Button } from "@/components/ui/button"
@@ -47,12 +47,23 @@ const scrapSchema = z
     }
   })
 
-const transferSchema = z.object({
-  to: z.string().min(1, "Оберіть виконавця."),
+const transferSchema = z
+  .object({
+    from: z.string().min(1, "Оберіть виконавця."),
+    to: z.string().min(1, "Оберіть виконавця."),
+  })
+  .refine((values) => values.from !== values.to, {
+    path: ["to"],
+    message: "Оберіть іншого виконавця.",
+  })
+
+const takeSchema = z.object({
+  userId: z.string().min(1, "Оберіть виконавця."),
 })
 
 type ScrapValues = z.infer<typeof scrapSchema>
 type TransferValues = z.infer<typeof transferSchema>
+type TakeValues = z.infer<typeof takeSchema>
 
 type ScrapForm = {
   kind: "scrap"
@@ -69,10 +80,16 @@ type CorrectForm = {
 
 type TransferForm = {
   kind: "transfer"
+  from: string
   to: string
 }
 
-export type CardForm = ScrapForm | CorrectForm | TransferForm | null
+type TakeForm = {
+  kind: "take"
+  userId: string
+}
+
+export type CardForm = ScrapForm | CorrectForm | TransferForm | TakeForm | null
 
 export type TransferCandidate = {
   id: number
@@ -131,6 +148,7 @@ export function TaskCard({
   onLaunch,
   onScrap,
   onBreak,
+  onRelease,
   onTransfer,
   onPause,
   onResume,
@@ -141,6 +159,7 @@ export function TaskCard({
   onScrapSave,
   onCorrect,
   onCorrectSave,
+  onTakeSave,
   onTransferSave,
   onCloseForm,
 }: {
@@ -158,6 +177,7 @@ export function TaskCard({
   onLaunch: () => void
   onScrap: () => void
   onBreak: () => void
+  onRelease: () => void
   onTransfer: () => void
   onPause: () => void
   onResume: () => void
@@ -168,12 +188,14 @@ export function TaskCard({
   onScrapSave: (values: ScrapValues) => void
   onCorrect: (index: number) => void
   onCorrectSave: (values: ScrapValues) => void
-  onTransferSave: (to: string) => void
+  onTakeSave: (userId: string) => void
+  onTransferSave: (from: string, to: string) => void
   onCloseForm: () => void
 }) {
   const current = partCurrent(part)
   const step = current >= 0 ? part.steps[current] : undefined
-  const inWork = Boolean(part.status === "in_progress" && step && step.status === 1 && !step.broken)
+  const taken = Boolean(part.status === "in_progress" && step && step.apiStatus === "in_progress")
+  const inWork = Boolean(taken && !step?.broken)
   const finished = partDone(part.steps) || part.status === "done"
   const count = part.steps.length
   const from =
@@ -196,8 +218,15 @@ export function TaskCard({
   })
   const transferForm = useForm<TransferValues>({
     resolver: zodResolver(transferSchema),
-    defaultValues: { to: "" },
+    defaultValues: { from: "", to: "" },
   })
+  const takeForm = useForm<TakeValues>({
+    resolver: zodResolver(takeSchema),
+    defaultValues: { userId: "" },
+  })
+  const transferFrom = useWatch({ control: transferForm.control, name: "from" })
+  const transferTo = useWatch({ control: transferForm.control, name: "to" })
+  const transferReceivers = candidates.filter((person) => String(person.id) !== transferFrom)
 
   useEffect(() => {
     if (form?.kind === "scrap") {
@@ -213,9 +242,18 @@ export function TaskCard({
       })
     }
     if (form?.kind === "transfer") {
-      transferForm.reset({ to: form.to })
+      transferForm.reset({ from: form.from, to: form.to })
     }
-  }, [form, scrapForm, correctForm, transferForm])
+    if (form?.kind === "take") {
+      takeForm.reset({ userId: form.userId })
+    }
+  }, [form, scrapForm, correctForm, transferForm, takeForm])
+
+  useEffect(() => {
+    if (transferFrom && transferTo === transferFrom) {
+      transferForm.setValue("to", "")
+    }
+  }, [transferFrom, transferTo, transferForm])
 
   return (
     <article
@@ -273,7 +311,13 @@ export function TaskCard({
             </Button>
           </>
         ) : null}
-        {part.status === "in_progress" && step ? (
+        {taken ? (
+          <Button type="button" size="sm" variant="outline" onClick={onRelease}>
+            <Undo2 aria-hidden="true" />
+            Зняти
+          </Button>
+        ) : null}
+        {part.status === "in_progress" && step && !taken ? (
           <Button type="button" size="sm" variant="outline" onClick={onTransfer}>
             <ArrowLeftRight aria-hidden="true" />
             Передати
@@ -439,9 +483,33 @@ export function TaskCard({
         <Form {...transferForm}>
           <form
             className="mt-1 flex flex-wrap items-center gap-2"
-            onSubmit={transferForm.handleSubmit((values) => onTransferSave(values.to))}
+            onSubmit={transferForm.handleSubmit((values) => onTransferSave(values.from, values.to))}
           >
-            <span>Передати від {step.worker} →</span>
+            <span>Передати від</span>
+            <FormField
+              control={transferForm.control}
+              name="from"
+              render={({ field }) => (
+                <FormItem>
+                  <Select value={field.value} onValueChange={field.onChange}>
+                    <FormControl>
+                      <SelectTrigger aria-label="Від кого передати" className="w-56">
+                        <SelectValue placeholder="від кого" />
+                      </SelectTrigger>
+                    </FormControl>
+                    <SelectContent>
+                      {step.team.map((person) => (
+                        <SelectItem key={person.id} value={String(person.id)}>
+                          {person.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <span>→</span>
             <FormField
               control={transferForm.control}
               name="to"
@@ -454,7 +522,7 @@ export function TaskCard({
                       </SelectTrigger>
                     </FormControl>
                     <SelectContent>
-                      {candidates.map((person) => (
+                      {transferReceivers.map((person) => (
                         <SelectItem
                           key={person.id}
                           value={String(person.id)}
@@ -472,6 +540,46 @@ export function TaskCard({
             />
             <Button type="submit" size="sm">
               Передати
+            </Button>
+            <Button type="button" size="sm" variant="outline" onClick={onCloseForm}>
+              Закрити
+            </Button>
+          </form>
+        </Form>
+      ) : null}
+
+      {form?.kind === "take" && step ? (
+        <Form {...takeForm}>
+          <form
+            className="mt-1 flex flex-wrap items-center gap-2"
+            onSubmit={takeForm.handleSubmit((values) => onTakeSave(values.userId))}
+          >
+            <span>Хто бере</span>
+            <FormField
+              control={takeForm.control}
+              name="userId"
+              render={({ field }) => (
+                <FormItem>
+                  <Select value={field.value} onValueChange={field.onChange}>
+                    <FormControl>
+                      <SelectTrigger aria-label="Хто бере" className="w-56">
+                        <SelectValue placeholder="виконавець" />
+                      </SelectTrigger>
+                    </FormControl>
+                    <SelectContent>
+                      {step.team.map((person) => (
+                        <SelectItem key={person.id} value={String(person.id)}>
+                          {person.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <Button type="submit" size="sm">
+              Взяти
             </Button>
             <Button type="button" size="sm" variant="outline" onClick={onCloseForm}>
               Закрити

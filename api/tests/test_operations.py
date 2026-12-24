@@ -198,6 +198,7 @@ async def test_assignments_belong_only_to_an_executor(client, admin) -> None:
     executors_body = executors.json()
     executor_row = next(item for item in executors_body["items"] if item["employee_code"] == "EXEC01")
     assert executor_row["qualification_level"] == 3
+    assert executor_row["absence"] == "none"
     assert executor_row["operations"] == []
     catalog = await client.get("/api/operations?q=Балансування", headers=admin)
     balancing = catalog.json()[0]["id"]

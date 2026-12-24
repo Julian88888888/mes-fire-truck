@@ -56,9 +56,12 @@ ADMIN_PAGES = [
         "path": "/orders",
         "title": "Завдання",
         "routes": [
+            "executors.list",
             "order_steps.assign",
             "order_steps.correct",
             "order_steps.finish",
+            "order_steps.handoff",
+            "order_steps.release",
             "order_steps.start",
             "orders.create",
             "orders.delete",
@@ -68,6 +71,26 @@ ADMIN_PAGES = [
             "orders.update",
             "parts.list",
             "user_operations.read",
+        ],
+    },
+    {
+        "id": "operator",
+        "path": "/operator",
+        "title": "Оператор",
+        "routes": [
+            "executors.list",
+            "operator.executors",
+            "operator.queue",
+            "operator.queue.order",
+            "operator.undo",
+            "order_steps.assign",
+            "order_steps.finish",
+            "order_steps.handoff",
+            "order_steps.release",
+            "order_steps.start",
+            "orders.list",
+            "orders.read",
+            "orders.update",
         ],
     },
     {
@@ -120,6 +143,7 @@ MANAGER_PAGES = [
     ADMIN_PAGES[6],
     ADMIN_PAGES[7],
     ADMIN_PAGES[8],
+    ADMIN_PAGES[9],
 ]
 
 TECHNOLOGIST_PAGE = {
@@ -129,7 +153,7 @@ TECHNOLOGIST_PAGE = {
     "routes": [],
 }
 
-TECHNOLOGIST_PAGES = [TECHNOLOGIST_PAGE, PARTS_PAGE, ADMIN_PAGES[8]]
+TECHNOLOGIST_PAGES = [TECHNOLOGIST_PAGE, PARTS_PAGE, ADMIN_PAGES[9]]
 
 EXECUTOR_PAGE = {
     "id": "executor",

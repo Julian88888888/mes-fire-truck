@@ -54,6 +54,7 @@ const pageIcons: Record<string, LucideIcon> = {
   assignments: UserCog,
   parts: Box,
   orders: ClipboardList,
+  operator: ClipboardList,
   accounting: BookOpen,
   overview: LayoutDashboard,
   "parts-import": Upload,
