@@ -96,12 +96,12 @@ export function AppShell({
               <SidebarMenuItem>
                 <SidebarMenuButton size="lg" asChild tooltip="MES">
                   <Link to={pages[0]?.path ?? "/"}>
-                    <div className="flex aspect-square size-8 items-center justify-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground">
+                    <div className="bg-sidebar-primary text-sidebar-primary-foreground flex aspect-square size-8 items-center justify-center rounded-lg">
                       <Factory className="size-4" />
                     </div>
                     <div className="grid flex-1 text-left text-sm leading-tight">
                       <span className="truncate font-medium">MES</span>
-                      <span className="truncate text-xs text-muted-foreground">{me.role_name}</span>
+                      <span className="text-muted-foreground truncate text-xs">{me.role_name}</span>
                     </div>
                   </Link>
                 </SidebarMenuButton>
@@ -149,7 +149,9 @@ export function AppShell({
                       </Avatar>
                       <div className="grid flex-1 text-left text-sm leading-tight">
                         <span className="truncate font-medium">{name}</span>
-                        <span className="truncate text-xs text-muted-foreground">{me.employee_code}</span>
+                        <span className="text-muted-foreground truncate text-xs">
+                          {me.employee_code}
+                        </span>
                       </div>
                     </SidebarMenuButton>
                   </DropdownMenuTrigger>
@@ -157,7 +159,7 @@ export function AppShell({
                     <DropdownMenuLabel className="font-normal">
                       <div className="flex flex-col gap-1">
                         <span className="text-sm font-medium">{name}</span>
-                        <span className="text-xs text-muted-foreground">{me.role_name}</span>
+                        <span className="text-muted-foreground text-xs">{me.role_name}</span>
                       </div>
                     </DropdownMenuLabel>
                     <DropdownMenuSeparator />
@@ -173,13 +175,13 @@ export function AppShell({
           <SidebarRail />
         </Sidebar>
         <SidebarInset>
-          <header className="flex h-14 shrink-0 items-center gap-2 border-b px-4">
+          <header className="bg-background sticky top-0 z-30 flex h-14 shrink-0 items-center gap-2 border-b px-4">
             <SidebarTrigger className="-ml-1" />
             <Separator orientation="vertical" className="mr-2 data-[orientation=vertical]:h-4" />
             <div className="flex flex-1 items-center justify-between gap-4">
               <p className="truncate text-sm font-medium">{page.title}</p>
               <div className="flex items-center gap-2 md:hidden">
-                <span className="truncate text-sm text-muted-foreground">{name}</span>
+                <span className="text-muted-foreground truncate text-sm">{name}</span>
                 <Button type="button" variant="outline" size="sm" onClick={onLogout}>
                   Вийти
                 </Button>

@@ -1,7 +1,12 @@
 from io import BytesIO
 
 import openpyxl
-from app.parts_xlsx import collapse_repeated_route, read_xlsx_bytes, variant_code
+from app.parts_xlsx import (
+    CatalogImportError,
+    collapse_repeated_route,
+    read_xlsx_bytes,
+    variant_code,
+)
 
 
 def _workbook(rows: list[tuple[object, object, object, object]]) -> bytes:
@@ -128,3 +133,21 @@ def test_empty_norm_becomes_zero() -> None:
     payload = read_xlsx_bytes(_workbook([("ABC_Втулка", "Відрізна", None, 1)]))
     assert payload["parts"][0]["steps"][0]["norm_minutes"] == "0"
     assert payload["stats"]["norm_zero"] == 1
+
+
+def test_part_without_operation_is_kept_without_steps() -> None:
+    payload = read_xlsx_bytes(_workbook([("NOROUTE_Кришка", None, None, None)]))
+    assert payload["parts"][0]["code"] == "NOROUTE"
+    assert payload["parts"][0]["name"] == "Кришка"
+    assert payload["parts"][0]["steps"] == []
+    assert payload["stats"]["parts"] == 1
+    assert payload["stats"]["steps"] == 0
+
+
+def test_empty_part_with_operation_is_rejected() -> None:
+    try:
+        read_xlsx_bytes(_workbook([(None, "Відрізна", 1, 1)]))
+    except CatalogImportError as exc:
+        assert "порожня деталь" in str(exc)
+    else:
+        raise AssertionError("має зупинити розбір")

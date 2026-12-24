@@ -112,6 +112,25 @@ class PartRouteStep(Base):
     operation: Mapped[Operation] = relationship()
 
 
+class PartsImportRun(Base):
+    __tablename__ = "parts_import_runs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    actor_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    filename: Mapped[str] = mapped_column(String(255))
+    mode: Mapped[str] = mapped_column(String(32))
+    reactivate: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    inserted: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    updated_parts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    new_operations: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    actor: Mapped[User | None] = relationship(foreign_keys=[actor_id])
+
+
 class AuditEvent(Base):
     __tablename__ = "audit_events"
 

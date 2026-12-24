@@ -1,6 +1,13 @@
+import hashlib
+import hmac
+import json
+from datetime import UTC, datetime
 from decimal import Decimal
+from io import BytesIO
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi.responses import Response
+from openpyxl import Workbook
 from sqlalchemy import delete, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -8,14 +15,18 @@ from sqlalchemy.orm import selectinload
 
 from app.audit import audit_json, record_audit
 from app.auth import get_session, require_route
-from app.models import Operation, Part, PartRouteStep, User
-from app.parts_xlsx import CatalogImportError, drawing_code, read_xlsx_bytes
-from app.schemas import PartsImportOut
+from app.models import Operation, Part, PartRouteStep, PartsImportRun, User
+from app.parts_route_diff import diff_routes
+from app.parts_xlsx import SHEET_NAME, CatalogImportError, drawing_code, read_xlsx_bytes
+from app.schemas import PartsImportOut, PartsImportRunOut
+from app.settings import get_settings
 
 router = APIRouter()
 MAX_IMPORT_BYTES = 5 * 1024 * 1024
 IMPORT_LOCK_KEY = 871235
 IMPORT_CHUNK = 64 * 1024
+IMPORT_MODES = frozenset({"all", "new_only", "routes_only", "selected"})
+STALE_PREVIEW = "Файл або довідник змінився. Перегляньте файл ще раз."
 
 
 def _norm_text(value: object) -> str:
@@ -23,6 +34,10 @@ def _norm_text(value: object) -> str:
     if "." in text:
         text = text.rstrip("0").rstrip(".")
     return text or "0"
+
+
+def _status_label(is_active: bool) -> str:
+    return "active" if is_active else "disabled"
 
 
 async def _existing_parts(session: AsyncSession) -> list[Part]:
@@ -51,6 +66,120 @@ def find_existing(part_payload: dict[str, object], parts: list[Part]) -> Part | 
 
 async def lock_import(session: AsyncSession) -> None:
     await session.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": IMPORT_LOCK_KEY})
+
+
+def parse_mode(mode: str) -> str:
+    if mode not in IMPORT_MODES:
+        raise HTTPException(status_code=422, detail="Невідомий режим імпорту.")
+    return mode
+
+
+def parse_selected_codes(raw: str) -> list[str]:
+    try:
+        data = json.loads(raw or "[]")
+    except json.JSONDecodeError as exc:
+        raise HTTPException(status_code=422, detail="Некоректний список кодів.") from exc
+    if not isinstance(data, list) or not all(isinstance(item, str) for item in data):
+        raise HTTPException(status_code=422, detail="Некоректний список кодів.")
+    return data
+
+
+def _in_scope(
+    item: dict[str, object],
+    current: Part | None,
+    mode: str,
+    selected: set[str],
+) -> bool:
+    if mode == "all":
+        return True
+    if mode == "new_only":
+        return current is None
+    if mode == "routes_only":
+        return current is not None
+    return str(item["code"]) in selected
+
+
+def _file_sha(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _sign_preview(
+    file_sha: str,
+    catalog_sha: str,
+    mode: str,
+    reactivate: bool,
+    selected: list[str],
+) -> str:
+    payload = json.dumps(
+        {
+            "file": file_sha,
+            "catalog": catalog_sha,
+            "mode": mode,
+            "reactivate": reactivate,
+            "selected": sorted(selected),
+        },
+        separators=(",", ":"),
+        sort_keys=True,
+    )
+    secret = get_settings().jwt_secret.encode()
+    return hmac.new(secret, payload.encode(), hashlib.sha256).hexdigest()
+
+
+def _catalog_sha(
+    payload: dict[str, object],
+    parts: list[Part],
+    operations: list[Operation],
+) -> str:
+    affected_ids: set[int] = set()
+    file_names: set[str] = set()
+    items = payload["parts"]
+    assert isinstance(items, list)
+    for item in items:
+        assert isinstance(item, dict)
+        current = find_existing(item, parts)
+        if current is not None:
+            affected_ids.add(current.id)
+        holder = next((part for part in parts if part.code == str(item["code"])), None)
+        if holder is not None:
+            affected_ids.add(holder.id)
+        steps = item["steps"]
+        assert isinstance(steps, list)
+        for step in steps:
+            assert isinstance(step, dict)
+            file_names.add(str(step["operation_name"]))
+    part_rows = []
+    for part in sorted((row for row in parts if row.id in affected_ids), key=lambda row: row.id):
+        steps = sorted(part.route_steps, key=lambda step: (step.step_no, step.id))
+        part_rows.append(
+            {
+                "id": part.id,
+                "code": part.code,
+                "name": part.name,
+                "is_active": part.is_active,
+                "updated_at": part.updated_at.isoformat(),
+                "steps": [
+                    {
+                        "id": step.id,
+                        "step_no": step.step_no,
+                        "operation_id": step.operation_id,
+                        "norm": _norm_text(step.norm_minutes),
+                        "complexity": step.complexity,
+                    }
+                    for step in steps
+                ],
+            }
+        )
+    op_rows = [
+        {"id": row.id, "name": row.name, "is_active": row.is_active}
+        for row in operations
+        if row.name in file_names
+    ]
+    blob = json.dumps(
+        {"parts": part_rows, "operations": op_rows},
+        separators=(",", ":"),
+        sort_keys=True,
+    )
+    return hashlib.sha256(blob.encode()).hexdigest()
 
 
 async def parse_catalog(session: AsyncSession, data: bytes) -> dict[str, object]:
@@ -84,7 +213,84 @@ def _same_route(
     return True
 
 
-async def preview_catalog(session: AsyncSession, data: bytes) -> dict[str, object]:
+def _part_item(
+    *,
+    code: str,
+    name: str,
+    part_id: int | None,
+    note: str = "",
+    route_diff: dict[str, object] | None = None,
+) -> dict[str, object]:
+    return {
+        "code": code,
+        "name": name,
+        "part_id": part_id,
+        "note": note,
+        "route_diff": route_diff,
+    }
+
+
+def _current_route_steps(
+    current: Part,
+    operations: dict[int, Operation],
+) -> list[dict[str, object]]:
+    ordered = sorted(current.route_steps, key=lambda step: (step.step_no, step.id))
+    rows: list[dict[str, object]] = []
+    for step in ordered:
+        operation = operations.get(step.operation_id)
+        rows.append(
+            {
+                "step_no": step.step_no,
+                "operation_name": "" if operation is None else operation.name,
+                "norm_minutes": step.norm_minutes,
+                "complexity": step.complexity,
+            }
+        )
+    return rows
+
+
+def _warning_note(steps: list[dict[str, object]]) -> str:
+    notes: list[str] = []
+    if any(step.get("complexity") is None for step in steps):
+        notes.append("порожня складність")
+    if any(Decimal(str(step["norm_minutes"])) == 0 for step in steps):
+        notes.append("нульова норма")
+    return ", ".join(notes)
+
+
+def _scoped_operations(
+    payload: dict[str, object],
+    parts: list[Part],
+    mode: str,
+    selected: set[str],
+) -> list[dict[str, object]]:
+    names: set[str] = set()
+    items = payload["parts"]
+    assert isinstance(items, list)
+    for item in items:
+        assert isinstance(item, dict)
+        current = find_existing(item, parts)
+        if not _in_scope(item, current, mode, selected):
+            continue
+        steps = item["steps"]
+        assert isinstance(steps, list)
+        for step in steps:
+            assert isinstance(step, dict)
+            names.add(str(step["operation_name"]))
+    return [{"name": name} for name in sorted(names)]
+
+
+async def preview_catalog(
+    session: AsyncSession,
+    data: bytes,
+    *,
+    mode: str = "all",
+    reactivate: bool = False,
+    selected_codes: list[str] | None = None,
+) -> dict[str, object]:
+    mode = parse_mode(mode)
+    selected = selected_codes or []
+    selected_set = set(selected)
     payload = await parse_catalog(session, data)
     parts = await _existing_parts(session)
     operations = list(await session.scalars(select(Operation).order_by(Operation.id)))
@@ -99,61 +305,202 @@ async def preview_catalog(session: AsyncSession, data: bytes) -> dict[str, objec
     renamed_parts = 0
     matched_ids: set[int] = set()
     blocked: list[str] = []
-    for item in payload["parts"]:
+    error_items: list[dict[str, object]] = []
+    new_part_items: list[dict[str, object]] = []
+    updated_part_items: list[dict[str, object]] = []
+    renamed_part_items: list[dict[str, object]] = []
+    warning_items: list[dict[str, object]] = []
+    file_codes = set()
+    items = payload["parts"]
+    assert isinstance(items, list)
+    if mode == "selected":
+        if not selected:
+            message = "Оберіть хоча б один код."
+            blocked.append(message)
+            error_items.append({"message": message, "kind": "selected_empty"})
+        file_codes = {str(item["code"]) for item in items if isinstance(item, dict)}
+        for code in selected:
+            if code not in file_codes:
+                message = f"Коду {code} немає у файлі."
+                blocked.append(message)
+                error_items.append({"message": message, "kind": "unknown_code", "code": code})
+
+    for item in items:
         assert isinstance(item, dict)
         current = find_existing(item, parts)
         target = str(item["code"])
-        holder = next((part for part in parts if part.code == target), None)
-        if holder is not None and (current is None or holder.id != current.id):
-            blocked.append(f"Код {target} уже є.")
-            continue
-        if current is None:
-            new_parts += 1
-            continue
-        matched_ids.add(current.id)
-        if not current.is_active:
-            blocked.append(f"Деталь {current.code} вимкнена.")
-            continue
+        name = str(item["name"])
         new_steps = item["steps"]
         assert isinstance(new_steps, list)
+        in_scope = _in_scope(item, current, mode, selected_set)
+        warning = _warning_note(new_steps)
+        if warning and in_scope:
+            warning_items.append(
+                _part_item(
+                    code=target,
+                    name=name,
+                    part_id=None if current is None else current.id,
+                    note=warning,
+                    route_diff=diff_routes(
+                        [] if current is None else _current_route_steps(current, operations_by_id),
+                        new_steps,
+                    ),
+                )
+            )
+        holder = next((part for part in parts if part.code == target), None)
+        if holder is not None and (current is None or holder.id != current.id):
+            if in_scope and mode != "routes_only":
+                message = f"Код {target} уже є."
+                blocked.append(message)
+                error_items.append(
+                    {
+                        "message": message,
+                        "kind": "occupied_code",
+                        "code": target,
+                        "holder_part_id": holder.id,
+                        "holder_code": holder.code,
+                        "holder_name": holder.name,
+                    }
+                )
+            if current is not None:
+                matched_ids.add(current.id)
+            continue
+        if current is None:
+            if in_scope:
+                new_parts += 1
+                new_part_items.append(
+                    _part_item(
+                        code=target,
+                        name=name,
+                        part_id=None,
+                        note="нова деталь",
+                        route_diff=diff_routes([], new_steps),
+                    )
+                )
+            continue
+        matched_ids.add(current.id)
+        if not in_scope:
+            continue
+        if not current.is_active:
+            if not reactivate:
+                message = f"Деталь {current.code} вимкнена."
+                blocked.append(message)
+                error_items.append(
+                    {
+                        "message": message,
+                        "kind": "disabled_part",
+                        "code": current.code,
+                        "holder_part_id": current.id,
+                        "holder_code": current.code,
+                        "holder_name": current.name,
+                    }
+                )
+                continue
+        current_steps = _current_route_steps(current, operations_by_id)
         same = (
             current.name == item["name"]
             and current.code == item["code"]
             and _same_route(current.route_steps, new_steps, operations_by_id)
         )
+        route_diff = diff_routes(current_steps, new_steps)
         if current.code != item["code"]:
             renamed_parts += 1
+            renamed_part_items.append(
+                _part_item(
+                    code=target,
+                    name=name,
+                    part_id=current.id,
+                    note=f"було {current.code}",
+                    route_diff=route_diff,
+                )
+            )
         if same:
             unchanged_parts += 1
         else:
             updated_parts += 1
+            updated_part_items.append(
+                _part_item(
+                    code=target,
+                    name=name,
+                    part_id=current.id,
+                    note="оновлення",
+                    route_diff=route_diff,
+                )
+            )
 
     new_operations = 0
-    for item in payload["operations"]:
-        name = str(item["name"])
-        found = operations_by_name.get(name, [])
+    scoped_ops = _scoped_operations(payload, parts, mode, selected_set)
+    scoped_names = {str(item["name"]) for item in scoped_ops}
+    operations_payload = payload["operations"]
+    assert isinstance(operations_payload, list)
+    for item in operations_payload:
+        assert isinstance(item, dict)
+        op_name = str(item["name"])
+        found = operations_by_name.get(op_name, [])
+        in_scope = op_name in scoped_names
         if len(found) > 1:
-            blocked.append(f"Операція «{name}» має кілька рядків у каталозі.")
+            if in_scope:
+                message = f"Операція «{op_name}» має кілька рядків у каталозі."
+                blocked.append(message)
+                error_items.append({"message": message, "kind": "duplicate_operation", "code": None})
         elif found and not found[0].is_active:
-            blocked.append(f"Операція «{name}» вимкнена.")
+            if in_scope and not reactivate:
+                message = f"Операція «{op_name}» вимкнена."
+                blocked.append(message)
+                error_items.append(
+                    {
+                        "message": message,
+                        "kind": "disabled_operation",
+                        "code": found[0].code,
+                        "holder_part_id": None,
+                        "holder_code": found[0].code,
+                        "holder_name": found[0].name,
+                    }
+                )
         elif not found:
-            new_operations += 1
+            if in_scope:
+                new_operations += 1
 
     stats = payload["stats"]
     assert isinstance(stats, dict)
+    absent = [part for part in parts if part.id not in matched_ids]
+    catalog_sha = _catalog_sha(payload, parts, operations)
     return {
         "rows": stats["rows"],
         "parts": stats["parts"],
         "operations": stats["operations"],
         "steps": stats["steps"],
         "collapsed_routes": stats["collapsed_routes"],
+        "complexity_null": stats.get("complexity_null", 0),
+        "norm_zero": stats.get("norm_zero", 0),
         "new_parts": new_parts,
         "updated_parts": updated_parts,
         "unchanged_parts": unchanged_parts,
         "renamed_parts": renamed_parts,
-        "absent_parts": len([part for part in parts if part.id not in matched_ids]),
+        "absent_parts": len(absent),
         "new_operations": new_operations,
         "errors": blocked,
+        "error_items": error_items,
+        "new_part_items": new_part_items,
+        "updated_part_items": updated_part_items,
+        "renamed_part_items": renamed_part_items,
+        "absent_part_items": [
+            _part_item(
+                code=part.code,
+                name=part.name,
+                part_id=part.id,
+                note="немає у файлі",
+            )
+            for part in absent
+        ],
+        "warning_items": warning_items,
+        "preview_token": _sign_preview(
+            _file_sha(data),
+            catalog_sha,
+            mode,
+            reactivate,
+            selected,
+        ),
     }
 
 
@@ -177,17 +524,66 @@ async def _route_snapshot(session: AsyncSession, part_id: int) -> list[dict[str,
     ]
 
 
+def _tokens_match(given: str, expected: str) -> bool:
+    if not given or not expected or len(given) != len(expected):
+        return False
+    return hmac.compare_digest(given, expected)
+
+
 async def apply_catalog(
     session: AsyncSession,
     data: bytes,
     actor_id: int,
+    *,
+    preview_token: str,
+    mode: str = "all",
+    reactivate: bool = False,
+    selected_codes: list[str] | None = None,
+    filename: str = "catalog.xlsx",
 ) -> dict[str, object]:
+    mode = parse_mode(mode)
+    selected = selected_codes or []
+    if not preview_token:
+        raise HTTPException(status_code=422, detail="Потрібен попередній перегляд.")
+    preview = await preview_catalog(
+        session,
+        data,
+        mode=mode,
+        reactivate=reactivate,
+        selected_codes=selected,
+    )
+    if not _tokens_match(preview_token, str(preview["preview_token"])):
+        raise HTTPException(status_code=409, detail=STALE_PREVIEW)
+    if preview["errors"]:
+        raise HTTPException(status_code=422, detail="\n".join(preview["errors"]))
     await lock_import(session)
-    preview = await preview_catalog(session, data)
+    preview = await preview_catalog(
+        session,
+        data,
+        mode=mode,
+        reactivate=reactivate,
+        selected_codes=selected,
+    )
+    if not _tokens_match(preview_token, str(preview["preview_token"])):
+        raise HTTPException(status_code=409, detail=STALE_PREVIEW)
     if preview["errors"]:
         raise HTTPException(status_code=422, detail="\n".join(preview["errors"]))
     payload = await parse_catalog(session, data)
     parts = await _existing_parts(session)
+    selected_set = set(selected)
+    scoped_parts = []
+    items = payload["parts"]
+    assert isinstance(items, list)
+    for item in items:
+        assert isinstance(item, dict)
+        current = find_existing(item, parts)
+        if _in_scope(item, current, mode, selected_set):
+            scoped_parts.append(item)
+    payload = {
+        **payload,
+        "parts": scoped_parts,
+        "operations": _scoped_operations(payload, parts, mode, selected_set),
+    }
     operations = list(await session.scalars(select(Operation).order_by(Operation.id)))
     by_name: dict[str, list[Operation]] = {}
     highest = 0
@@ -199,8 +595,32 @@ async def apply_catalog(
     op_ids: dict[str, int] = {}
     inserted = 0
     try:
-        await _write_catalog(session, payload, by_name, highest, actor_id, op_ids)
-        inserted = await _write_parts(session, payload, parts, op_ids, actor_id)
+        await _write_catalog(
+            session, payload, by_name, highest, actor_id, op_ids, reactivate
+        )
+        operations = list(await session.scalars(select(Operation).order_by(Operation.id)))
+        operations_by_id = {row.id: row for row in operations}
+        inserted = await _write_parts(
+            session,
+            payload,
+            parts,
+            op_ids,
+            actor_id,
+            operations_by_id,
+            mode,
+            reactivate,
+        )
+        session.add(
+            PartsImportRun(
+                actor_id=actor_id,
+                filename=filename[:255] or "catalog.xlsx",
+                mode=mode,
+                reactivate=reactivate,
+                inserted=inserted,
+                updated_parts=int(preview["updated_parts"]),
+                new_operations=int(preview["new_operations"]),
+            )
+        )
         await session.commit()
     except IntegrityError:
         await session.rollback()
@@ -217,6 +637,7 @@ async def _write_catalog(
     highest: int,
     actor_id: int,
     op_ids: dict[str, int],
+    reactivate: bool,
 ) -> None:
     operations = payload["operations"]
     assert isinstance(operations, list)
@@ -230,9 +651,23 @@ async def _write_catalog(
                 detail=f"Операція «{name}» має кілька рядків у каталозі.",
             )
         if found:
-            if not found[0].is_active:
-                raise HTTPException(status_code=422, detail=f"Операція «{name}» вимкнена.")
-            op_ids[name] = found[0].id
+            operation = found[0]
+            if not operation.is_active:
+                if not reactivate:
+                    raise HTTPException(status_code=422, detail=f"Операція «{name}» вимкнена.")
+                operation.is_active = True
+                operation.updated_at = datetime.now(UTC)
+                record_audit(
+                    session,
+                    actor_id=actor_id,
+                    entity_type="operation",
+                    entity_id=operation.id,
+                    action="updated",
+                    field="status",
+                    old_value=_status_label(False),
+                    new_value=_status_label(True),
+                )
+            op_ids[name] = operation.id
             continue
         highest += 1
         code = f"{highest:03d}" if highest < 1000 else str(highest)
@@ -256,6 +691,9 @@ async def _write_parts(
     parts: list[Part],
     op_ids: dict[str, int],
     actor_id: int,
+    operations_by_id: dict[int, Operation],
+    mode: str,
+    reactivate: bool,
 ) -> int:
     inserted = 0
     items = payload["parts"]
@@ -265,6 +703,7 @@ async def _write_parts(
         current = find_existing(item, parts)
         steps = item["steps"]
         assert isinstance(steps, list)
+        created = False
         if current is None:
             part = Part(
                 code=str(item["code"]),
@@ -284,33 +723,55 @@ async def _write_parts(
             parts.append(part)
             current = part
             inserted += 1
+            created = True
         else:
-            if current.code != item["code"]:
-                old_code = current.code
-                current.code = str(item["code"])
+            if not current.is_active:
+                if not reactivate:
+                    raise HTTPException(
+                        status_code=422,
+                        detail=f"Деталь {current.code} вимкнена.",
+                    )
+                current.is_active = True
+                current.updated_at = datetime.now(UTC)
                 record_audit(
                     session,
                     actor_id=actor_id,
                     entity_type="part",
                     entity_id=current.id,
                     action="updated",
-                    field="code",
-                    old_value=old_code,
-                    new_value=current.code,
+                    field="status",
+                    old_value=_status_label(False),
+                    new_value=_status_label(True),
                 )
-            if current.name != item["name"]:
-                old_name = current.name
-                current.name = str(item["name"])
-                record_audit(
-                    session,
-                    actor_id=actor_id,
-                    entity_type="part",
-                    entity_id=current.id,
-                    action="updated",
-                    field="name",
-                    old_value=old_name,
-                    new_value=current.name,
-                )
+            if mode != "routes_only":
+                if current.code != item["code"]:
+                    old_code = current.code
+                    current.code = str(item["code"])
+                    record_audit(
+                        session,
+                        actor_id=actor_id,
+                        entity_type="part",
+                        entity_id=current.id,
+                        action="updated",
+                        field="code",
+                        old_value=old_code,
+                        new_value=current.code,
+                    )
+                if current.name != item["name"]:
+                    old_name = current.name
+                    current.name = str(item["name"])
+                    record_audit(
+                        session,
+                        actor_id=actor_id,
+                        entity_type="part",
+                        entity_id=current.id,
+                        action="updated",
+                        field="name",
+                        old_value=old_name,
+                        new_value=current.name,
+                    )
+        if not created and _same_route(current.route_steps, steps, operations_by_id):
+            continue
         old_snapshot = await _route_snapshot(session, current.id)
         await session.execute(delete(PartRouteStep).where(PartRouteStep.part_id == current.id))
         for step in steps:
@@ -363,18 +824,141 @@ async def _read_upload(file: UploadFile) -> bytes:
 @router.post("/api/parts/import/preview", response_model=PartsImportOut)
 async def preview_parts_import(
     file: UploadFile = File(...),
+    mode: str = Form("all"),
+    reactivate: bool = Form(False),
+    selected_codes: str = Form("[]"),
     session: AsyncSession = Depends(get_session),
     _: User = Depends(require_route("parts.import.preview")),
 ) -> PartsImportOut:
-    return PartsImportOut(**await preview_catalog(session, await _read_upload(file)))
+    return PartsImportOut(
+        **await preview_catalog(
+            session,
+            await _read_upload(file),
+            mode=mode,
+            reactivate=reactivate,
+            selected_codes=parse_selected_codes(selected_codes),
+        )
+    )
 
 
 @router.post("/api/parts/import", response_model=PartsImportOut)
 async def apply_parts_import(
     file: UploadFile = File(...),
+    preview_token: str = Form(""),
+    mode: str = Form("all"),
+    reactivate: bool = Form(False),
+    selected_codes: str = Form("[]"),
     session: AsyncSession = Depends(get_session),
     current: User = Depends(require_route("parts.import")),
 ) -> PartsImportOut:
     return PartsImportOut(
-        **await apply_catalog(session, await _read_upload(file), current.id)
+        **await apply_catalog(
+            session,
+            await _read_upload(file),
+            current.id,
+            preview_token=preview_token,
+            mode=mode,
+            reactivate=reactivate,
+            selected_codes=parse_selected_codes(selected_codes),
+            filename=file.filename or "catalog.xlsx",
+        )
     )
+
+
+@router.get("/api/parts/import/history", response_model=list[PartsImportRunOut])
+async def list_parts_import_history(
+    session: AsyncSession = Depends(get_session),
+    _: User = Depends(require_route("parts.import.history")),
+) -> list[PartsImportRunOut]:
+    rows = list(
+        await session.scalars(
+            select(PartsImportRun).order_by(
+                PartsImportRun.created_at.desc(),
+                PartsImportRun.id.desc(),
+            ).limit(20)
+        )
+    )
+    return [
+        PartsImportRunOut(
+            id=row.id,
+            created_at=row.created_at,
+            actor_id=row.actor_id,
+            filename=row.filename,
+            mode=row.mode,
+            reactivate=row.reactivate,
+            inserted=row.inserted,
+            updated_parts=row.updated_parts,
+            new_operations=row.new_operations,
+        )
+        for row in rows
+    ]
+
+
+XLSX_MEDIA = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+CATALOG_HEADER = ["деталь", "операція", "норма, хв.", "Складність"]
+
+
+def _xlsx_bytes(rows: list[tuple[object, object, object, object]]) -> bytes:
+    book = Workbook()
+    sheet = book.active
+    sheet.title = SHEET_NAME
+    sheet.append(CATALOG_HEADER)
+    for row in rows:
+        sheet.append(list(row))
+    buffer = BytesIO()
+    book.save(buffer)
+    return buffer.getvalue()
+
+
+def _xlsx_response(data: bytes, filename: str) -> Response:
+    return Response(
+        content=data,
+        media_type=XLSX_MEDIA,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+def _export_norm(value: object) -> object:
+    text = _norm_text(value)
+    if "." in text:
+        return float(text)
+    return int(text)
+
+
+@router.get("/api/parts/import/template")
+async def download_parts_import_template(
+    _: User = Depends(require_route("parts.import.template")),
+) -> Response:
+    return _xlsx_response(_xlsx_bytes([]), "shablon-dovidnyk-detalei.xlsx")
+
+
+@router.get("/api/parts/import/export")
+async def export_parts_catalog(
+    session: AsyncSession = Depends(get_session),
+    _: User = Depends(require_route("parts.import.export")),
+) -> Response:
+    parts = list(
+        await session.scalars(
+            select(Part)
+            .where(Part.is_active.is_(True))
+            .options(selectinload(Part.route_steps).selectinload(PartRouteStep.operation))
+            .order_by(Part.code)
+        )
+    )
+    rows: list[tuple[object, object, object, object]] = []
+    for part in parts:
+        source = f"{drawing_code(part.code)}_{part.name}"
+        steps = sorted(part.route_steps, key=lambda step: (step.step_no, step.id))
+        if not steps:
+            rows.append((source, None, None, None))
+            continue
+        for step in steps:
+            rows.append(
+                (
+                    source,
+                    step.operation.name,
+                    _export_norm(step.norm_minutes),
+                    step.complexity,
+                )
+            )
+    return _xlsx_response(_xlsx_bytes(rows), "dovidnyk-detalei.xlsx")

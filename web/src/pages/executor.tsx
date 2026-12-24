@@ -46,6 +46,7 @@ import { SCRAP_REASONS } from "@/tasks/types"
 import type { PageProps } from "@/types"
 
 import { PageHeading } from "./heading"
+import { formatStepWork } from "./order-time"
 
 type Assignment = components["schemas"]["AssignmentOut"]
 type Task = components["schemas"]["OrderStepOut"]
@@ -100,12 +101,15 @@ export function ExecutorPage({ token, me, page }: PageProps) {
         headers: authHeaders(token),
       }),
     onSuccess: async () => {
-      toast.success("Крок узято в роботу")
+      toast.success("Операцію взято в роботу")
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["me-tasks"] }),
         queryClient.invalidateQueries({ queryKey: ["overview"] }),
         queryClient.invalidateQueries({ queryKey: ["orders"] }),
         queryClient.invalidateQueries({ queryKey: ["orders-load"] }),
+        queryClient.invalidateQueries({ queryKey: ["accounting-all"] }),
+        queryClient.invalidateQueries({ queryKey: ["accounting"] }),
+        queryClient.invalidateQueries({ queryKey: ["accounting-history"] }),
       ])
     },
     onError: (error: Error) => toast.error(error.message),
@@ -123,13 +127,16 @@ export function ExecutorPage({ token, me, page }: PageProps) {
         }),
       }),
     onSuccess: async () => {
-      toast.success("Крок закрито")
+      toast.success("Операцію закрито")
       setFinishTask(null)
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["me-tasks"] }),
         queryClient.invalidateQueries({ queryKey: ["overview"] }),
         queryClient.invalidateQueries({ queryKey: ["orders"] }),
         queryClient.invalidateQueries({ queryKey: ["orders-load"] }),
+        queryClient.invalidateQueries({ queryKey: ["accounting-all"] }),
+        queryClient.invalidateQueries({ queryKey: ["accounting"] }),
+        queryClient.invalidateQueries({ queryKey: ["accounting-history"] }),
       ])
     },
     onError: (error: Error) => toast.error(error.message),
@@ -140,7 +147,7 @@ export function ExecutorPage({ token, me, page }: PageProps) {
   const busy = tasks.some((task) => task.status === "in_progress")
 
   return (
-    <div className="mx-auto flex w-full max-w-6xl flex-col gap-8 px-6 py-10">
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 py-4 max-[481px]:max-w-[480px] max-[481px]:text-base sm:px-6">
       <PageHeading title={page.title} />
       <section className="grid gap-3">
         <p className="text-sm">
@@ -197,16 +204,19 @@ export function ExecutorPage({ token, me, page }: PageProps) {
         ) : (
           <div className="grid gap-3">
             {tasks.map((task) => (
-              <Card key={task.id}>
+              <Card key={task.id} className="max-[481px]:rounded-[14px] max-[481px]:py-3.5">
                 <CardHeader>
                   <CardTitle className="text-base">
                     {task.order_number} · {task.part_code} {task.part_name}
                   </CardTitle>
                 </CardHeader>
-                <CardContent className="grid gap-3 text-sm">
+                <CardContent className="grid gap-3 text-sm max-[481px]:px-3.5 max-[481px]:text-base">
                   <p>
-                    Крок {task.step_no} · {task.operation_code} {task.operation_name}
+                    Операція {task.step_no} · {task.operation_code} {task.operation_name}
                   </p>
+                  {task.status === "in_progress" ? (
+                    <p className="text-[40px] leading-none font-bold">{formatStepWork(task)}</p>
+                  ) : null}
                   <div className="flex flex-wrap gap-2">
                     <Badge variant="secondary">
                       {task.status === "in_progress" || task.status === "assigned"
@@ -219,13 +229,14 @@ export function ExecutorPage({ token, me, page }: PageProps) {
                   </div>
                   {task.broken ? (
                     <p className="text-muted-foreground">
-                      Крок на поломці. Закрити його можна після ремонту на «Завданнях».
+                      Операція на поломці. Закрити її можна після ремонту на «Завданнях».
                     </p>
                   ) : null}
                   <div className="flex flex-wrap gap-2">
                     {task.status === "assigned" && !busy ? (
                       <Button
                         type="button"
+                        className="min-h-12 max-[481px]:h-[76px] max-[481px]:text-2xl"
                         onClick={() => startMutation.mutate(task.id)}
                         disabled={startMutation.isPending}
                       >
@@ -235,6 +246,7 @@ export function ExecutorPage({ token, me, page }: PageProps) {
                     {task.status === "in_progress" && !task.broken ? (
                       <Button
                         type="button"
+                        className="min-h-12 max-[481px]:h-[76px] max-[481px]:text-2xl"
                         onClick={() => {
                           finishForm.reset({
                             qty_good: String(task.qty_in ?? 0),
@@ -277,7 +289,7 @@ export function ExecutorPage({ token, me, page }: PageProps) {
                 const good = Number(values.qty_good)
                 const scrap = Number(values.qty_scrap)
                 if (finishTask.qty_in == null || good + scrap !== finishTask.qty_in) {
-                  toast.error("Придатні й брак разом мають дорівнювати кількості кроку.")
+                  toast.error("Придатні й брак разом мають дорівнювати кількості операції.")
                   return
                 }
                 if (scrap > 0 && !values.scrap_note) {
@@ -290,7 +302,7 @@ export function ExecutorPage({ token, me, page }: PageProps) {
                 })
               })}
             >
-              <p className="text-sm text-muted-foreground">Кількість кроку: {finishTask?.qty_in ?? "—"}</p>
+              <p className="text-sm text-muted-foreground">Кількість операції: {finishTask?.qty_in ?? "—"}</p>
               <FormField
                 control={finishForm.control}
                 name="qty_good"

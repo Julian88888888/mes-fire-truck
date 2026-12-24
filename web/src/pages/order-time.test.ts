@@ -1,6 +1,24 @@
 import { expect, test } from "vitest"
 
-import { formatStepWork, formatWorkMinutes, minutesBetween, orderSpanMinutes, stepWorkPace, workPace } from "./order-time"
+import {
+  formatStepWork,
+  formatWhen,
+  formatWorkMinutes,
+  minutesBetween,
+  formatOrderSpan,
+  orderSpanMinutes,
+  stepWorkPace,
+  workPace,
+} from "./order-time"
+
+test("journal time is shown in Europe/Kyiv", () => {
+  expect(formatWhen("2026-12-23T14:50:11+00:00")).toBe(
+    new Date("2026-12-23T14:50:11+00:00").toLocaleString("uk-UA", { timeZone: "Europe/Kyiv" }),
+  )
+  expect(formatWhen("2026-12-23T14:50:11+00:00")).not.toBe(
+    new Date("2026-12-23T14:50:11+00:00").toLocaleString("uk-UA", { timeZone: "UTC" }),
+  )
+})
 
 test("step work minutes use start and handoff", () => {
   expect(minutesBetween("2026-12-21T08:10:00+00:00", "2026-12-21T09:10:00+00:00")).toBe(60)
@@ -93,6 +111,17 @@ test("step work uses spent minutes and the running clock", () => {
       Date.parse("2026-12-21T08:26:00+00:00"),
     ),
   ).toBe("late")
+})
+
+test("open order calendar uses the given now", () => {
+  expect(
+    formatOrderSpan(
+      "2026-12-22T13:00:00+00:00",
+      "in_progress",
+      [{ started_at: null, finished_at: null }],
+      Date.parse("2026-12-22T13:28:00+00:00"),
+    ),
+  ).toBe("28 хв")
 })
 
 test("part span uses launch and last handoff", () => {

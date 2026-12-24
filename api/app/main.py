@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 from starlette.responses import JSONResponse
 
+from app.accounting import router as accounting_router
 from app.audit import audit_text, record_audit
 from app.auth import get_session, issue_token, require_route, require_user
 from app.codes import next_employee_code, normalize_employee_code
@@ -48,6 +49,7 @@ app.include_router(operations_router)
 app.include_router(parts_import_router)
 app.include_router(parts_router)
 app.include_router(orders_router)
+app.include_router(accounting_router)
 
 
 @app.exception_handler(RateLimitExceeded)

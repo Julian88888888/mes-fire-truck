@@ -87,7 +87,7 @@ type PartFormValues = z.infer<typeof partFormSchema>
 const routeFormSchema = z.object({
   steps: z.array(
     z.object({
-      step_no: z.number().int().positive("Вкажіть номер кроку."),
+      step_no: z.number().int().positive("Вкажіть номер операції."),
       operation_id: z.number().int().positive("Оберіть операцію."),
       norm_minutes: z
         .string()
@@ -115,7 +115,7 @@ function formatRouteAudit(raw: string | null) {
   try {
     const parsed = JSON.parse(raw) as unknown
     if (!Array.isArray(parsed)) return "Маршрут змінено"
-    if (parsed.length === 0) return "немає кроків"
+    if (parsed.length === 0) return "немає операцій"
     return parsed
       .map((step) => {
         if (!step || typeof step !== "object") return null
@@ -179,10 +179,10 @@ function RouteTimelineItem({
   return (
     <li className="flex gap-3">
       <div className="flex w-9 shrink-0 flex-col items-center">
-        <span className="flex size-9 items-center justify-center rounded-full bg-primary text-sm font-medium text-primary-foreground">
+        <span className="bg-primary text-primary-foreground flex size-9 items-center justify-center rounded-full text-sm font-medium">
           {stepNo}
         </span>
-        {isLast ? null : <span className="mt-1 w-px flex-1 bg-border" aria-hidden />}
+        {isLast ? null : <span className="bg-border mt-1 w-px flex-1" aria-hidden />}
       </div>
       <div className="min-w-0 flex-1 pb-1">{children}</div>
     </li>
@@ -199,12 +199,12 @@ function RouteStepsView({
   viewMaxComplexity: number | null
 }) {
   if (steps.length === 0) {
-    return <p className="text-sm text-muted-foreground">Кроків ще немає.</p>
+    return <p className="text-muted-foreground text-sm">Операцій ще немає.</p>
   }
   return (
     <>
-      <p className="text-sm text-muted-foreground">
-        Кроків: {steps.length} · Норма разом: {formatNorm(viewNormTotal)} хв · Складність:{" "}
+      <p className="text-muted-foreground text-sm">
+        Операцій: {steps.length} · Норма разом: {formatNorm(viewNormTotal)} хв · Складність:{" "}
         {viewMaxComplexity == null ? "не вказано" : `до ${viewMaxComplexity}`}
       </p>
       <ol className="grid gap-2">
@@ -216,7 +216,7 @@ function RouteStepsView({
           >
             <Card size="sm" className="gap-2 py-3">
               <CardContent className="grid gap-2">
-                <p className="font-medium leading-snug">{step.operation_name}</p>
+                <p className="leading-snug font-medium">{step.operation_name}</p>
                 <div className="flex flex-wrap gap-2">
                   <Badge variant="secondary">Норма: {formatNorm(step.norm_minutes)} хв</Badge>
                   <Badge variant="outline">Складність: {step.complexity ?? "—"}</Badge>
@@ -236,20 +236,33 @@ export function PartsPage({ token, page }: PageProps) {
   const routeFromUrl = searchParams.get("has_route")
   const routeFromQuery: "all" | "true" | "false" =
     routeFromUrl === "true" || routeFromUrl === "false" ? routeFromUrl : "all"
-  const [statusFilter, setStatusFilter] = useState<"true" | "false" | "all">("true")
+  const queryFromUrl = searchParams.get("q") ?? ""
+  const partFromUrl = Number(searchParams.get("part") || "")
+  const openPartId = Number.isInteger(partFromUrl) && partFromUrl > 0 ? partFromUrl : null
+  const [statusFilter, setStatusFilter] = useState<"true" | "false" | "all">(
+    openPartId || queryFromUrl ? "all" : "true",
+  )
   const [routeFilter, setRouteFilter] = useState<"all" | "true" | "false">(routeFromQuery)
   const [operationFilter, setOperationFilter] = useState<string>("all")
-  const [query, setQuery] = useState("")
+  const [query, setQuery] = useState(queryFromUrl)
   const [pageIndex, setPageIndex] = useState(0)
   const [selected, setSelected] = useState<Part | null>(null)
   const [routeEditing, setRouteEditing] = useState(false)
   const [editing, setEditing] = useState<Part | null | "new">(null)
   const [historyPart, setHistoryPart] = useState<Part | null>(null)
   const [routeQuerySeen, setRouteQuerySeen] = useState(routeFromQuery)
+  const [searchQuerySeen, setSearchQuerySeen] = useState(queryFromUrl)
+  const [openedPartSeen, setOpenedPartSeen] = useState<number | null>(null)
   if (routeFromQuery !== routeQuerySeen) {
     setRouteQuerySeen(routeFromQuery)
     setRouteFilter(routeFromQuery)
     setPageIndex(0)
+  }
+  if (queryFromUrl !== searchQuerySeen) {
+    setSearchQuerySeen(queryFromUrl)
+    setQuery(queryFromUrl)
+    setPageIndex(0)
+    if (queryFromUrl) setStatusFilter("all")
   }
 
   const partsQuery = useQuery({
@@ -367,16 +380,10 @@ export function PartsPage({ token, page }: PageProps) {
   })
 
   async function syncPartsPage() {
-    const listKey = [
-      "parts",
-      statusFilter,
-      routeFilter,
-      operationFilter,
-      query,
-      pageIndex,
-    ] as const
+    const listKey = ["parts", statusFilter, routeFilter, operationFilter, query, pageIndex] as const
     await queryClient.invalidateQueries({ queryKey: ["parts"] })
     await queryClient.invalidateQueries({ queryKey: ["overview"] })
+    await queryClient.invalidateQueries({ queryKey: ["accounting-history"] })
     await queryClient.refetchQueries({ queryKey: listKey, exact: true })
     const data = queryClient.getQueryData<PartList>(listKey)
     if (!data) return
@@ -462,12 +469,10 @@ export function PartsPage({ token, page }: PageProps) {
       { accessorKey: "name", header: "Назва" },
       {
         accessorKey: "route_step_count",
-        header: "Кроків",
+        header: "Операцій",
         cell: ({ row }) => {
           const count = row.original.route_step_count ?? 0
-          return (
-            <span className="text-muted-foreground">{count > 0 ? count : "—"}</span>
-          )
+          return <span className="text-muted-foreground">{count > 0 ? count : "—"}</span>
         },
       },
       {
@@ -522,9 +527,7 @@ export function PartsPage({ token, page }: PageProps) {
                     Редагувати
                   </DropdownMenuItem>
                 ) : (
-                  <DropdownMenuItem
-                    onSelect={() => activatePartMutation.mutate(row.original)}
-                  >
+                  <DropdownMenuItem onSelect={() => activatePartMutation.mutate(row.original)}>
                     Активувати
                   </DropdownMenuItem>
                 )}
@@ -532,9 +535,7 @@ export function PartsPage({ token, page }: PageProps) {
                   Історія
                 </DropdownMenuItem>
                 {row.original.is_active ? (
-                  <DropdownMenuItem
-                    onSelect={() => disablePartMutation.mutate(row.original)}
-                  >
+                  <DropdownMenuItem onSelect={() => disablePartMutation.mutate(row.original)}>
                     Вимкнути
                   </DropdownMenuItem>
                 ) : null}
@@ -555,6 +556,13 @@ export function PartsPage({ token, page }: PageProps) {
 
   const parts = partsQuery.data?.items ?? []
   const total = partsQuery.data?.total ?? 0
+  if (openPartId && openedPartSeen !== openPartId && partsQuery.data) {
+    const match = parts.find((part) => part.id === openPartId)
+    if (match) {
+      setOpenedPartSeen(openPartId)
+      setSelected(match)
+    }
+  }
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE))
   const from = total === 0 ? 0 : pageIndex * PAGE_SIZE + 1
   const to = Math.min(total, (pageIndex + 1) * PAGE_SIZE)
@@ -569,7 +577,7 @@ export function PartsPage({ token, page }: PageProps) {
   }, null)
 
   return (
-    <div className="mx-auto flex w-full max-w-6xl flex-col gap-8 px-6 py-10">
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 py-4 sm:px-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <PageHeading title={page.title} />
         <Button type="button" onClick={() => setEditing("new")}>
@@ -636,7 +644,7 @@ export function PartsPage({ token, page }: PageProps) {
               <TabsTrigger value="false">Без маршруту</TabsTrigger>
             </TabsList>
           </Tabs>
-          <p className="text-sm text-muted-foreground">
+          <p className="text-muted-foreground text-sm">
             {total === 0 ? "Нічого не знайдено" : `Показано ${from}–${to} з ${total}`}
           </p>
         </div>
@@ -650,7 +658,7 @@ export function PartsPage({ token, page }: PageProps) {
               <Skeleton className="h-8 w-full" />
             </div>
           ) : partsQuery.isError ? (
-            <p className="p-4 text-sm text-destructive">
+            <p className="text-destructive p-4 text-sm">
               {partsQuery.error.message || "Не вдалося завантажити деталі."}
             </p>
           ) : (
@@ -670,7 +678,7 @@ export function PartsPage({ token, page }: PageProps) {
 
       {total > PAGE_SIZE ? (
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="text-sm text-muted-foreground">
+          <p className="text-muted-foreground text-sm">
             Сторінка {pageIndex + 1} з {pageCount}
           </p>
           <Pagination className="mx-0 w-auto justify-end">
@@ -722,21 +730,21 @@ export function PartsPage({ token, page }: PageProps) {
         >
           {selected ? (
             <>
-              <SheetHeader className="shrink-0 border-b border-border">
+              <SheetHeader className="border-border shrink-0 border-b">
                 <SheetTitle>Маршрут деталі</SheetTitle>
                 <SheetDescription asChild>
                   <div className="grid gap-2 pt-1">
-                    <p className="text-base font-medium text-foreground">
+                    <p className="text-foreground text-base font-medium">
                       {selected.code} — {selected.name}
                     </p>
                     <div className="flex flex-wrap items-center gap-2">
                       <Badge variant={selected.is_active ? "default" : "secondary"}>
                         {statusLabel[String(selected.is_active) as "true" | "false"]}
                       </Badge>
-                      <span className="text-sm text-muted-foreground">
-                        Кроків: {selected.route_step_count ?? 0}
+                      <span className="text-muted-foreground text-sm">
+                        Операцій: {selected.route_step_count ?? 0}
                       </span>
-                      <span className="text-sm text-muted-foreground">
+                      <span className="text-muted-foreground text-sm">
                         Складність:{" "}
                         {selected.max_complexity == null
                           ? "не вказано"
@@ -752,7 +760,7 @@ export function PartsPage({ token, page }: PageProps) {
                   <Skeleton className="h-24 w-full" />
                 </div>
               ) : routeQuery.isError ? (
-                <p className="p-4 text-sm text-destructive">
+                <p className="text-destructive p-4 text-sm">
                   {routeQuery.error.message || "Не вдалося завантажити маршрут."}
                 </p>
               ) : !selected.is_active || !routeEditing ? (
@@ -760,7 +768,7 @@ export function PartsPage({ token, page }: PageProps) {
                   <div className="min-h-0 flex-1 overflow-y-auto p-4">
                     <div className="grid gap-3">
                       {!selected.is_active ? (
-                        <p className="text-sm text-muted-foreground">
+                        <p className="text-muted-foreground text-sm">
                           Деталь вимкнено — маршрут лише для перегляду. Щоб змінити, спочатку
                           активуйте.
                         </p>
@@ -773,7 +781,7 @@ export function PartsPage({ token, page }: PageProps) {
                     </div>
                   </div>
                   {selected.is_active ? (
-                    <SheetFooter className="shrink-0 flex-row flex-wrap gap-2 border-t border-border">
+                    <SheetFooter className="border-border shrink-0 flex-row flex-wrap gap-2 border-t">
                       <Button type="button" onClick={() => setRouteEditing(true)}>
                         Редагувати маршрут
                       </Button>
@@ -784,17 +792,15 @@ export function PartsPage({ token, page }: PageProps) {
                 <Form {...routeForm}>
                   <form
                     className="flex min-h-0 flex-1 flex-col"
-                    onSubmit={routeForm.handleSubmit((values) =>
-                      saveRouteMutation.mutate(values),
-                    )}
+                    onSubmit={routeForm.handleSubmit((values) => saveRouteMutation.mutate(values))}
                   >
                     <div className="min-h-0 flex-1 overflow-y-auto p-4">
                       <div className="grid gap-3">
-                        <p className="text-sm text-muted-foreground">
-                          Кроків: {fields.length} · Норма разом: {formatNorm(draftNormTotal)} хв
+                        <p className="text-muted-foreground text-sm">
+                          Операцій: {fields.length} · Норма разом: {formatNorm(draftNormTotal)} хв
                         </p>
                         {fields.length === 0 ? (
-                          <p className="text-sm text-muted-foreground">Кроків ще немає.</p>
+                          <p className="text-muted-foreground text-sm">Операцій ще немає.</p>
                         ) : (
                           <ol className="grid gap-2">
                             {fields.map((field, index) => (
@@ -815,7 +821,7 @@ export function PartsPage({ token, page }: PageProps) {
                                             <FormControl>
                                               <Input
                                                 type="number"
-                                                aria-label={`Номер кроку ${index + 1}`}
+                                                aria-label={`Номер операції ${index + 1}`}
                                                 value={stepField.value}
                                                 onChange={(event) =>
                                                   stepField.onChange(Number(event.target.value))
@@ -846,7 +852,7 @@ export function PartsPage({ token, page }: PageProps) {
                                               <FormControl>
                                                 <SelectTrigger
                                                   className="w-full min-w-0"
-                                                  aria-label={`Операція кроку ${index + 1}`}
+                                                  aria-label={`Операція ${index + 1}`}
                                                 >
                                                   <SelectValue placeholder="Оберіть операцію" />
                                                 </SelectTrigger>
@@ -875,7 +881,7 @@ export function PartsPage({ token, page }: PageProps) {
                                             <FormControl>
                                               <Input
                                                 inputMode="decimal"
-                                                aria-label={`Норма кроку ${index + 1}`}
+                                                aria-label={`Норма операції ${index + 1}`}
                                                 {...normField}
                                               />
                                             </FormControl>
@@ -900,7 +906,7 @@ export function PartsPage({ token, page }: PageProps) {
                                               <FormControl>
                                                 <SelectTrigger
                                                   className="w-full min-w-0"
-                                                  aria-label={`Складність кроку ${index + 1}`}
+                                                  aria-label={`Складність операції ${index + 1}`}
                                                 >
                                                   <SelectValue placeholder="—" />
                                                 </SelectTrigger>
@@ -937,7 +943,7 @@ export function PartsPage({ token, page }: PageProps) {
                         )}
                       </div>
                     </div>
-                    <SheetFooter className="shrink-0 flex-row flex-wrap gap-2 border-t border-border">
+                    <SheetFooter className="border-border shrink-0 flex-row flex-wrap gap-2 border-t">
                       <Button
                         type="button"
                         variant="outline"
@@ -950,7 +956,7 @@ export function PartsPage({ token, page }: PageProps) {
                           })
                         }
                       >
-                        Додати крок
+                        Додати операцію
                       </Button>
                       <Button
                         type="button"
@@ -1077,17 +1083,20 @@ export function PartsPage({ token, page }: PageProps) {
           {historyQuery.isLoading ? (
             <Skeleton className="h-24 w-full" />
           ) : historyQuery.isError ? (
-            <p className="text-sm text-destructive">
+            <p className="text-destructive text-sm">
               {historyQuery.error.message || "Не вдалося завантажити історію."}
             </p>
           ) : (historyQuery.data ?? []).length === 0 ? (
-            <p className="text-sm text-muted-foreground">Подій ще немає.</p>
+            <p className="text-muted-foreground text-sm">Подій ще немає.</p>
           ) : (
             <div className="grid gap-3">
               {(historyQuery.data ?? []).map((event) => (
-                <div key={event.id} className="grid gap-1 border-b border-border pb-3 last:border-0">
+                <div
+                  key={event.id}
+                  className="border-border grid gap-1 border-b pb-3 last:border-0"
+                >
                   <p className="text-sm font-medium">{historyLine(event)}</p>
-                  <p className="text-xs text-muted-foreground">
+                  <p className="text-muted-foreground text-xs">
                     {formatWhen(event.created_at)}
                     {event.actor_name ? ` · ${event.actor_name}` : ""}
                   </p>

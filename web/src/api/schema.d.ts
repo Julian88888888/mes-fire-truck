@@ -126,6 +126,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/parts/import/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Parts Import History */
+        get: operations["list_parts_import_history_api_parts_import_history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/parts/import/template": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download Parts Import Template */
+        get: operations["download_parts_import_template_api_parts_import_template_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/parts/import/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Export Parts Catalog */
+        get: operations["export_parts_catalog_api_parts_import_export_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/parts": {
         parameters: {
             query?: never;
@@ -404,6 +455,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/accounting/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Accounting History */
+        get: operations["accounting_history_api_accounting_history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/health": {
         parameters: {
             query?: never;
@@ -529,6 +597,45 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AccountingHistoryOut */
+        AccountingHistoryOut: {
+            /** Id */
+            id: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "order" | "step" | "user" | "part" | "operation" | "import";
+            /** Action */
+            action: string;
+            /** Title */
+            title: string;
+            /** Detail */
+            detail: string;
+            /** Actor Name */
+            actor_name: string | null;
+            /** Order Id */
+            order_id?: number | null;
+            /** Order Number */
+            order_number?: string | null;
+            /** Part Id */
+            part_id?: number | null;
+            /** Part Code */
+            part_code?: string | null;
+            /** Part Name */
+            part_name?: string | null;
+            /** User Id */
+            user_id?: number | null;
+            /** User Name */
+            user_name?: string | null;
+            /** Operation Id */
+            operation_id?: number | null;
+        };
         /** AssignmentIn */
         AssignmentIn: {
             /** Operation Id */
@@ -578,6 +685,26 @@ export interface components {
              * Format: binary
              */
             file: string;
+            /**
+             * Preview Token
+             * @default
+             */
+            preview_token: string;
+            /**
+             * Mode
+             * @default all
+             */
+            mode: string;
+            /**
+             * Reactivate
+             * @default false
+             */
+            reactivate: boolean;
+            /**
+             * Selected Codes
+             * @default []
+             */
+            selected_codes: string;
         };
         /** Body_preview_parts_import_api_parts_import_preview_post */
         Body_preview_parts_import_api_parts_import_preview_post: {
@@ -586,6 +713,21 @@ export interface components {
              * Format: binary
              */
             file: string;
+            /**
+             * Mode
+             * @default all
+             */
+            mode: string;
+            /**
+             * Reactivate
+             * @default false
+             */
+            reactivate: boolean;
+            /**
+             * Selected Codes
+             * @default []
+             */
+            selected_codes: string;
         };
         /** ExecutorListOut */
         ExecutorListOut: {
@@ -1011,6 +1153,24 @@ export interface components {
             /** Is Active */
             is_active: boolean;
         };
+        /** PartsImportErrorItem */
+        PartsImportErrorItem: {
+            /** Message */
+            message: string;
+            /**
+             * Kind
+             * @default
+             */
+            kind: string;
+            /** Code */
+            code?: string | null;
+            /** Holder Part Id */
+            holder_part_id?: number | null;
+            /** Holder Code */
+            holder_code?: string | null;
+            /** Holder Name */
+            holder_name?: string | null;
+        };
         /** PartsImportOut */
         PartsImportOut: {
             /** Rows */
@@ -1047,6 +1207,117 @@ export interface components {
              * @default 0
              */
             updated: number;
+            /**
+             * Complexity Null
+             * @default 0
+             */
+            complexity_null: number;
+            /**
+             * Norm Zero
+             * @default 0
+             */
+            norm_zero: number;
+            /**
+             * New Part Items
+             * @default []
+             */
+            new_part_items: components["schemas"]["PartsImportPartItem"][];
+            /**
+             * Updated Part Items
+             * @default []
+             */
+            updated_part_items: components["schemas"]["PartsImportPartItem"][];
+            /**
+             * Renamed Part Items
+             * @default []
+             */
+            renamed_part_items: components["schemas"]["PartsImportPartItem"][];
+            /**
+             * Absent Part Items
+             * @default []
+             */
+            absent_part_items: components["schemas"]["PartsImportPartItem"][];
+            /**
+             * Warning Items
+             * @default []
+             */
+            warning_items: components["schemas"]["PartsImportPartItem"][];
+            /**
+             * Error Items
+             * @default []
+             */
+            error_items: components["schemas"]["PartsImportErrorItem"][];
+            /**
+             * Preview Token
+             * @default
+             */
+            preview_token: string;
+        };
+        /** PartsImportPartItem */
+        PartsImportPartItem: {
+            /** Code */
+            code: string;
+            /** Name */
+            name: string;
+            /** Part Id */
+            part_id?: number | null;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+            route_diff?: components["schemas"]["PartsImportRouteDiff"] | null;
+        };
+        /** PartsImportRouteDiff */
+        PartsImportRouteDiff: {
+            /** Summary */
+            summary: string;
+            /** Steps */
+            steps: components["schemas"]["PartsImportRouteStepDiff"][];
+        };
+        /** PartsImportRouteStepDiff */
+        PartsImportRouteStepDiff: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "same" | "added" | "removed" | "changed" | "moved";
+            /** Step No */
+            step_no?: number | null;
+            /** Operation Name */
+            operation_name: string;
+            /** Norm Before */
+            norm_before?: string | null;
+            /** Norm After */
+            norm_after?: string | null;
+            /** Complexity Before */
+            complexity_before?: number | null;
+            /** Complexity After */
+            complexity_after?: number | null;
+        };
+        /** PartsImportRunOut */
+        PartsImportRunOut: {
+            /** Id */
+            id: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Actor Id */
+            actor_id: number | null;
+            /** Filename */
+            filename: string;
+            /** Mode */
+            mode: string;
+            /** Reactivate */
+            reactivate: boolean;
+            /** Inserted */
+            inserted: number;
+            /** Updated Parts */
+            updated_parts: number;
+            /** New Operations */
+            new_operations: number;
         };
         /** RoleOut */
         RoleOut: {
@@ -1520,6 +1791,99 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PartsImportOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_parts_import_history_api_parts_import_history_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartsImportRunOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    download_parts_import_template_api_parts_import_template_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_parts_catalog_api_parts_import_export_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */
@@ -2281,6 +2645,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OrderOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    accounting_history_api_accounting_history_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountingHistoryOut"][];
                 };
             };
             /** @description Validation Error */

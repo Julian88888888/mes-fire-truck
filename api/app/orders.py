@@ -101,6 +101,21 @@ async def _busy_in_progress_step(
     return await session.scalar(statement)
 
 
+def _step_audit_value(step_no: int, qty_good: int, qty_scrap: int, scrap_note: str) -> str:
+    value = f"{step_no}: {qty_good}/{qty_scrap}"
+    note = scrap_note.strip()
+    if qty_scrap > 0 and note:
+        return f"{value} · {note}"
+    return value
+
+
+def _assignee_audit_value(step: OrderStep) -> str | None:
+    if step.assignee_id is None:
+        return None
+    name = _person_name(step.assignee) or ""
+    return f"{step.assignee_id}:{name}"
+
+
 def _qty_current(order: Order) -> int:
     closed = [step for step in order.steps if step.status == "done"]
     if not closed:
@@ -223,7 +238,7 @@ async def _step_or_404(session: AsyncSession, step_id: int) -> OrderStep:
         .where(OrderStep.id == step_id)
     )
     if step is None:
-        raise HTTPException(status_code=404, detail="Такого кроку немає.")
+        raise HTTPException(status_code=404, detail="Такої операції немає.")
     return step
 
 
@@ -640,6 +655,16 @@ async def create_orders(
         for order in created:
             loaded = await _order_or_404(session, order.id)
             await _launch_order(session, loaded)
+            record_audit(
+                session,
+                actor_id=current.id,
+                entity_type="order",
+                entity_id=order.id,
+                action="updated",
+                field="status",
+                old_value="draft",
+                new_value="in_progress",
+            )
     await session.commit()
     result = []
     for order in created:
@@ -731,7 +756,7 @@ async def patch_order(
                 if busy is not None:
                     raise HTTPException(
                         status_code=422,
-                        detail="У людини вже є інший крок у роботі.",
+                        detail="У людини вже є інша операція у роботі.",
                     )
     old = order.status
     order.status = payload.status
@@ -826,7 +851,7 @@ async def assign_manually(
     if step.order.status != "in_progress":
         raise HTTPException(status_code=422, detail="Завдання не в роботі.")
     if step.status not in {"waiting", "queued", "assigned", "in_progress"}:
-        raise HTTPException(status_code=422, detail="Цей крок не можна передати.")
+        raise HTTPException(status_code=422, detail="Цю операцію не можна передати.")
     person = await session.scalar(
         select(User).options(selectinload(User.role)).where(User.id == payload.user_id)
     )
@@ -847,7 +872,7 @@ async def assign_manually(
     if step.status == "in_progress" and person.id != step.assignee_id:
         busy = await _busy_in_progress_step(session, person.id, except_step_id=step.id)
         if busy is not None:
-            raise HTTPException(status_code=422, detail="У людини вже є крок у роботі.")
+            raise HTTPException(status_code=422, detail="У людини вже є операція у роботі.")
     old = _person_name(step.assignee)
     now = _now()
     if step.status == "in_progress" and person.id != step.assignee_id:
@@ -883,11 +908,11 @@ async def assign_manually(
 
 def _require_finish_quantities(step: OrderStep, payload: StepFinishIn) -> None:
     if step.qty_in is None:
-        raise HTTPException(status_code=422, detail="Крок ще не відкрито.")
+        raise HTTPException(status_code=422, detail="Операцію ще не відкрито.")
     if payload.qty_good + payload.qty_scrap != step.qty_in:
         raise HTTPException(
             status_code=422,
-            detail="Придатні й брак разом мають дорівнювати кількості кроку.",
+            detail="Придатні й брак разом мають дорівнювати кількості операції.",
         )
     if payload.qty_scrap > 0 and not payload.scrap_note.strip():
         raise HTTPException(status_code=422, detail="Вкажіть причину браку.")
@@ -942,7 +967,7 @@ async def start_step(
     if step.order.status != "in_progress":
         raise HTTPException(status_code=422, detail="Завдання не в роботі.")
     if step.status != "assigned":
-        raise HTTPException(status_code=422, detail="Крок уже не очікує початку.")
+        raise HTTPException(status_code=422, detail="Операція уже не очікує початку.")
     if step.assignee_id is not None:
         busy = await _busy_in_progress_step(
             session,
@@ -952,13 +977,23 @@ async def start_step(
         if busy is not None:
             raise HTTPException(
                 status_code=422,
-                detail="Спочатку завершіть крок, який уже в роботі.",
+                detail="Спочатку завершіть операцію, яка уже в роботі.",
             )
     now = _now()
     step.status = "in_progress"
     step.started_at = now
     step.broken = False
     start_clock(step, now)
+    record_audit(
+        session,
+        actor_id=current.id,
+        entity_type="order",
+        entity_id=step.order_id,
+        action="updated",
+        field="started",
+        old_value=_assignee_audit_value(step),
+        new_value=str(step.step_no),
+    )
     await session.commit()
     return to_step(await _step_or_404(session, step_id))
 
@@ -979,13 +1014,13 @@ async def finish_step(
     if step.order.status != "in_progress":
         raise HTTPException(status_code=422, detail="Завдання не в роботі.")
     if step.status not in {"assigned", "in_progress"}:
-        raise HTTPException(status_code=422, detail="Цей крок не можна закрити.")
+        raise HTTPException(status_code=422, detail="Цю операцію не можна закрити.")
     if not can_manage and step.assignee_id != current.id:
         raise HTTPException(status_code=403, detail="Немає доступу.")
     if step.status != "in_progress":
-        raise HTTPException(status_code=422, detail="Спочатку візьміть крок у роботу.")
+        raise HTTPException(status_code=422, detail="Спочатку візьміть операцію в роботу.")
     if step.broken:
-        raise HTTPException(status_code=422, detail="Спочатку полагодьте крок.")
+        raise HTTPException(status_code=422, detail="Спочатку полагодьте операцію.")
     await _apply_finish(session, step, payload, current)
     record_audit(
         session,
@@ -994,7 +1029,8 @@ async def finish_step(
         entity_id=step.order_id,
         action="updated",
         field="step",
-        new_value=f"{step.step_no}: {payload.qty_good}/{payload.qty_scrap}",
+        old_value=_assignee_audit_value(step),
+        new_value=_step_audit_value(step.step_no, payload.qty_good, payload.qty_scrap, payload.scrap_note),
     )
     await redispatch(session)
     await session.commit()
@@ -1016,7 +1052,7 @@ async def correct_quantities(
             detail="Виправити можна лише завдання в роботі, на паузі або вже закрите.",
         )
     if step.status != "done":
-        raise HTTPException(status_code=422, detail="Виправити можна лише закритий крок.")
+        raise HTTPException(status_code=422, detail="Виправити можна лише закриту операцію.")
     _require_finish_quantities(step, payload)
     later = sorted(
         [row for row in step.order.steps if row.step_no > step.step_no],
@@ -1026,7 +1062,7 @@ async def correct_quantities(
     if next_step is not None and next_step.status in {"in_progress", "done"}:
         raise HTTPException(
             status_code=422,
-            detail="Наступний крок уже взяли в роботу.",
+            detail="Наступну операцію уже взяли в роботу.",
         )
     step.qty_good = payload.qty_good
     step.qty_scrap = payload.qty_scrap
@@ -1062,7 +1098,7 @@ async def correct_quantities(
         entity_id=step.order_id,
         action="updated",
         field="quantities",
-        new_value=f"{step.step_no}: {payload.qty_good}/{payload.qty_scrap}",
+        new_value=_step_audit_value(step.step_no, payload.qty_good, payload.qty_scrap, payload.scrap_note),
     )
     await redispatch(session)
     await session.commit()
@@ -1104,9 +1140,9 @@ async def break_step(
     if step.order.status != "in_progress":
         raise HTTPException(status_code=422, detail="Завдання не в роботі.")
     if step.status != "in_progress":
-        raise HTTPException(status_code=422, detail="Поломку можна відмітити лише на кроці в роботі.")
+        raise HTTPException(status_code=422, detail="Поломку можна відмітити лише на операції в роботі.")
     if step.broken:
-        raise HTTPException(status_code=422, detail="Крок уже позначено як поломку.")
+        raise HTTPException(status_code=422, detail="Операцію уже позначено як поломку.")
     freeze_clock(step)
     step.broken = True
     record_audit(
@@ -1133,7 +1169,7 @@ async def repair_step(
     if step.order.status != "in_progress":
         raise HTTPException(status_code=422, detail="Завдання не в роботі.")
     if step.status != "in_progress" or not step.broken:
-        raise HTTPException(status_code=422, detail="Цей крок не на поломці.")
+        raise HTTPException(status_code=422, detail="Ця операція не на поломці.")
     step.broken = False
     start_clock(step)
     record_audit(

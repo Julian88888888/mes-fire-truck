@@ -88,9 +88,9 @@ def test_clip_audit_uses_shared_limit() -> None:
 
 
 def test_parse_step_no_requires_positive_int() -> None:
-    with pytest.raises(imp.CatalogImportError, match="номер кроку"):
+    with pytest.raises(imp.CatalogImportError, match="номер операції"):
         imp.parse_step_no(0, "Рядок 2")
-    with pytest.raises(imp.CatalogImportError, match="номер кроку"):
+    with pytest.raises(imp.CatalogImportError, match="номер операції"):
         imp.parse_step_no("x", "Рядок 3")
     assert imp.parse_step_no(10, "Рядок 4") == 10
 
@@ -160,6 +160,21 @@ def test_read_xlsx_requires_catalog_database(tmp_path: Path, monkeypatch: pytest
     path.write_bytes(buffer.getvalue())
     with pytest.raises(SystemExit, match="ALEMBIC_DATABASE_URL"):
         imp.read_xlsx(path)
+
+
+def test_read_xlsx_accepts_part_without_operation(tmp_path: Path) -> None:
+    book = openpyxl.Workbook()
+    sheet = book.active
+    sheet.title = "Довідник деталей"
+    sheet.append(["деталь", "операція", "норма, хв.", "Складність"])
+    sheet.append(["NOROUTE_Кришка", None, None, None])
+    buffer = BytesIO()
+    book.save(buffer)
+    path = tmp_path / "catalog.xlsx"
+    path.write_bytes(buffer.getvalue())
+    payload = imp.read_xlsx(path)
+    assert payload["parts"][0]["steps"] == []
+    assert payload["parts"][0]["name"] == "Кришка"
 
 
 def test_read_xlsx_keeps_existing_primary_variant(tmp_path: Path) -> None:

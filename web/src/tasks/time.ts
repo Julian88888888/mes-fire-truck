@@ -24,7 +24,14 @@ export function partCurrent(part: TaskPart) {
 }
 
 export function partInWork(part: TaskPart) {
-  return part.status === "in_progress" && part.steps.some((step) => step.status === 1 && !step.broken)
+  return (
+    part.status === "in_progress" && part.steps.some((step) => step.status === 1 && !step.broken)
+  )
+}
+
+export function partNoStepDone(part: TaskPart) {
+  if (part.status === "cancelled" || part.status === "done") return false
+  return part.steps.every((step) => step.status < 2)
 }
 
 export function partOverNorm(part: TaskPart, now: number) {

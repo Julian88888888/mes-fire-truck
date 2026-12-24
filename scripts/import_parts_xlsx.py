@@ -87,20 +87,20 @@ def parse_complexity(value: object, where: str) -> int | None:
 
 def parse_step_no(value: object, where: str) -> int:
     if value is None or isinstance(value, bool):
-        raise CatalogImportError(f"{where}: номер кроку має бути цілим числом більше 0.")
+        raise CatalogImportError(f"{where}: номер операції має бути цілим числом більше 0.")
     if isinstance(value, int):
         number = value
     elif isinstance(value, float):
         if not value.is_integer():
-            raise CatalogImportError(f"{where}: номер кроку має бути цілим числом більше 0.")
+            raise CatalogImportError(f"{where}: номер операції має бути цілим числом більше 0.")
         number = int(value)
     else:
         text = str(value).strip()
         if not text.isdigit():
-            raise CatalogImportError(f"{where}: номер кроку має бути цілим числом більше 0.")
+            raise CatalogImportError(f"{where}: номер операції має бути цілим числом більше 0.")
         number = int(text)
     if number <= 0:
-        raise CatalogImportError(f"{where}: номер кроку має бути цілим числом більше 0.")
+        raise CatalogImportError(f"{where}: номер операції має бути цілим числом більше 0.")
     return number
 
 
@@ -258,13 +258,13 @@ def _route_snapshot(cur: object, part_id: int) -> list[dict[str, object]]:
 def _normalized_steps(part: dict[str, object]) -> list[dict[str, object]]:
     steps = part.get("steps")
     if not isinstance(steps, list):
-        raise SystemExit(f"Деталь {part.get('code')}: немає списку кроків.")
+        raise SystemExit(f"Деталь {part.get('code')}: немає списку операцій.")
     normalized: list[dict[str, object]] = []
     seen: set[int] = set()
     for step in steps:
         if not isinstance(step, dict):
-            raise SystemExit(f"Деталь {part.get('code')}: некоректний крок.")
-        where = f"Деталь {part.get('code')}, крок {step.get('step_no')}"
+            raise SystemExit(f"Деталь {part.get('code')}: некоректна операція.")
+        where = f"Деталь {part.get('code')}, операція {step.get('step_no')}"
         try:
             step_no = parse_step_no(step.get("step_no"), where)
             complexity = parse_complexity(step.get("complexity"), where)
@@ -272,7 +272,7 @@ def _normalized_steps(part: dict[str, object]) -> list[dict[str, object]]:
         except CatalogImportError as exc:
             raise SystemExit(str(exc)) from exc
         if step_no in seen:
-            raise SystemExit(f"Деталь {part.get('code')}: номер кроку {step_no} повторюється.")
+            raise SystemExit(f"Деталь {part.get('code')}: номер операції {step_no} повторюється.")
         seen.add(step_no)
         name = str(step.get("operation_name") or "").strip()
         if not name:
@@ -549,7 +549,7 @@ def _write_route(
     for step in steps:
         op_name = str(step["operation_name"])
         if op_name not in op_ids:
-            raise SystemExit(f"Немає операції «{op_name}» для кроку маршруту.")
+            raise SystemExit(f"Немає операції «{op_name}» для маршруту.")
         cur.execute(
             """
             INSERT INTO part_route_steps

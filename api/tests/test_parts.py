@@ -133,7 +133,7 @@ async def test_part_route_replace_and_operation_guard(client, admin) -> None:
         ],
     )
     assert dup_step.status_code == 422
-    assert dup_step.json()["detail"] == "Номер кроку вже є в маршруті."
+    assert dup_step.json()["detail"] == "Номер операції вже є в маршруті."
 
     blocked = await client.delete(f"/api/operations/{first['id']}", headers=admin)
     assert blocked.status_code == 409

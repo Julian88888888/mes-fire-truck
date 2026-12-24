@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useRef, useState } from "react"
 
+import { queryClient } from "@/api/query-client"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import {
@@ -241,11 +242,13 @@ export function PeoplePage({ token, me, page, sessionRoutes }: PageProps) {
       })
       if (!saved.ok) {
         setPeople((current) => [created, ...current])
+        void queryClient.invalidateQueries({ queryKey: ["accounting-history"] })
         setError(await readError(saved))
         return
       }
     }
     setPeople((current) => [created, ...current])
+    void queryClient.invalidateQueries({ queryKey: ["accounting-history"] })
     setSurname("")
     setName("")
     setPhone("")
@@ -269,6 +272,7 @@ export function PeoplePage({ token, me, page, sessionRoutes }: PageProps) {
     }
     const updated = (await response.json()) as Person
     setPeople((current) => current.map((item) => (item.id === updated.id ? updated : item)))
+    void queryClient.invalidateQueries({ queryKey: ["accounting-history"] })
   }
 
   async function changeRole(person: Person, nextRoleId: number) {
@@ -357,11 +361,13 @@ export function PeoplePage({ token, me, page, sessionRoutes }: PageProps) {
       })
       if (!saved.ok) {
         setPeople((current) => current.map((item) => (item.id === updated.id ? updated : item)))
+        void queryClient.invalidateQueries({ queryKey: ["accounting-history"] })
         setError(await readError(saved))
         return
       }
     }
     setPeople((current) => current.map((item) => (item.id === updated.id ? updated : item)))
+    void queryClient.invalidateQueries({ queryKey: ["accounting-history"] })
     setEditing(null)
   }
 
@@ -377,6 +383,7 @@ export function PeoplePage({ token, me, page, sessionRoutes }: PageProps) {
       return
     }
     setPeople((current) => current.filter((item) => item.id !== removing.id))
+    void queryClient.invalidateQueries({ queryKey: ["accounting-history"] })
     setRemoving(null)
   }
 
@@ -418,8 +425,8 @@ export function PeoplePage({ token, me, page, sessionRoutes }: PageProps) {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-6xl flex-col gap-8 px-6 py-10">
-      <h1 className="font-heading text-2xl font-medium tracking-tight">Люди</h1>
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 py-4 sm:px-6">
+      <h1 className="font-heading text-[18px] font-medium tracking-tight">Люди</h1>
       {canCreate ? (
       <Card>
         <CardContent>

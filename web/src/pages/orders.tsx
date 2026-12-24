@@ -18,7 +18,14 @@ import { downloadCsv } from "@/tasks/csv"
 import { orderToPart } from "@/tasks/map"
 import { draftFilled, draftsFromPaste, emptyDraft, type DraftRow } from "@/tasks/parse"
 import { printRouteSheets } from "@/tasks/print"
-import { partBroken, partDone, partInWork, partOverNorm, scrapReasonOf } from "@/tasks/time"
+import {
+  partBroken,
+  partDone,
+  partInWork,
+  partNoStepDone,
+  partOverNorm,
+  scrapReasonOf,
+} from "@/tasks/time"
 import type { TaskPart } from "@/tasks/types"
 import type { PageProps } from "@/types"
 
@@ -35,6 +42,7 @@ type Candidate = components["schemas"]["StepCandidateOut"]
 const FILTERS = [
   { label: "Усі", match: () => true },
   { label: "Не запущені", match: (part: TaskPart) => !part.launched },
+  { label: "Жодна операція не зроблена", match: (part: TaskPart) => partNoStepDone(part) },
   { label: "Терміново", match: (part: TaskPart) => part.hot },
   { label: "У роботі", match: (part: TaskPart) => partInWork(part) },
   { label: "Понад норму", match: (part: TaskPart, now: number) => partOverNorm(part, now) },
@@ -180,11 +188,22 @@ export function OrdersPage({ token, page }: PageProps) {
       queryClient.invalidateQueries({ queryKey: ["orders"] }),
       queryClient.invalidateQueries({ queryKey: ["orders-load"] }),
       queryClient.invalidateQueries({ queryKey: ["overview"] }),
+      queryClient.invalidateQueries({ queryKey: ["accounting-all"] }),
+      queryClient.invalidateQueries({ queryKey: ["accounting"] }),
+      queryClient.invalidateQueries({ queryKey: ["accounting-history"] }),
     ])
   }
 
   const createMutation = useMutation({
-    mutationFn: (items: { part_id: number; quantity: number; project: string; material: string; hot: boolean }[]) =>
+    mutationFn: (
+      items: {
+        part_id: number
+        quantity: number
+        project: string
+        material: string
+        hot: boolean
+      }[],
+    ) =>
       apiJson<Order[]>("/api/orders", {
         method: "POST",
         headers: jsonHeaders,
@@ -340,7 +359,9 @@ export function OrdersPage({ token, page }: PageProps) {
   async function openTransfer(part: TaskPart) {
     const current = part.steps.find((step) => step.status < 2)
     if (!current) return
-    const rows = await apiJson<Candidate[]>(`/api/order-steps/${current.id}/candidates`, { headers })
+    const rows = await apiJson<Candidate[]>(`/api/order-steps/${current.id}/candidates`, {
+      headers,
+    })
     setCandidates((state) => ({
       ...state,
       [part.id]: rows.map((row) => ({
@@ -353,221 +374,236 @@ export function OrdersPage({ token, page }: PageProps) {
   }
 
   return (
-    <div className="tasks-page mx-auto flex w-full min-w-0 max-w-6xl flex-col gap-3 px-4 py-6 sm:px-6">
-      <PageHeading title={page.title} />
+    <div className="mx-auto flex w-full max-w-6xl min-w-0 flex-col gap-3 px-4 py-4 sm:px-6">
+      <div
+        data-slot="tasks-toolbar"
+        className="sticky top-14 z-20 -mx-4 flex flex-col gap-3 border-b border-border bg-background px-4 pb-3 sm:-mx-6 sm:px-6"
+      >
+        <PageHeading title={page.title} />
 
-      <div className="flex flex-wrap items-center gap-2">
-        <Button
-          type="button"
-          className="bg-[var(--task-go)] text-[var(--task-go-fg)] hover:bg-[var(--task-go)]/90"
-          onClick={() => {
-            setAdding(true)
-            setDrafts((current) => (current.length ? current : [emptyDraft()]))
-          }}
-        >
-          <Plus aria-hidden="true" />
-          Додати деталі
-        </Button>
-        <Button
-          type="button"
-          className="bg-[var(--task-go)] text-[var(--task-go-fg)] hover:bg-[var(--task-go)]/90"
-          disabled={!launchCount || launchMutation.isPending}
-          onClick={() => {
-            const ids = parts.filter((part) => selected.has(part.id) && !part.launched).map((part) => part.orderId)
-            void launchMutation.mutateAsync(ids).then(() => {
-              setSelected(new Set())
-              toast.success("Запущено")
-            })
-          }}
-        >
-          <Play aria-hidden="true" />
-          Запустити{launchCount ? ` (${launchCount})` : ""}
-        </Button>
-        <Button
-          type="button"
-          variant="outline"
-          onClick={() => {
-            const list = chosen()
-            if (!list.length) {
-              toast.error("Немає що друкувати")
-              return
-            }
-            printRouteSheets(list)
-          }}
-        >
-          <Printer aria-hidden="true" />
-          Друк{selected.size ? ` (${selected.size})` : ""}
-        </Button>
-        <Button
-          type="button"
-          variant="outline"
-          onClick={() => {
-            const list = chosen()
-            if (!list.length) {
-              toast.error("Немає що експортувати")
-              return
-            }
-            downloadCsv(list)
-            toast.success("CSV скачано")
-          }}
-        >
-          <Download aria-hidden="true" />
-          CSV
-        </Button>
-        <Button
-          type="button"
-          variant="outline"
-          disabled={!selected.size}
-          onClick={() => {
-            if (arming === "bulk") void remove(new Set(selected))
-            else arm("bulk")
-          }}
-        >
-          <Trash2 aria-hidden="true" />
-          {arming === "bulk" && selected.size ? `Точно видалити ${selected.size}?` : `Видалити${selected.size ? ` (${selected.size})` : ""}`}
-        </Button>
-      </div>
-
-      {adding ? (
-        <div className="rounded-md border bg-card p-3">
-          <p>
-            <b>Вставте рядки з Excel</b> — назва, кількість, проєкт. Нижче з’явиться таблиця, у ній
-            можна правити будь-яку клітинку. Цеховий підпис на кшталт{" "}
-            <span className="font-mono">FST1-10-04_Труба {"{X}"}</span> зіставляється з кодом у
-            довіднику. Маршрут береться з довідника.
-          </p>
-          <Textarea
-            className="mt-2 min-h-28 font-mono"
-            aria-label="Рядки з Excel"
-            placeholder={"FST1-10-04_Труба {X}\t1\t2026 FST1- НРК Терміт"}
-            value={paste}
-            onChange={(event) => applyPaste(event.target.value)}
-          />
-          <div className="mt-2 flex flex-wrap items-center gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() =>
-                applyPaste("Втулка В-10; 12; 2026 451R; ст 45\nКільце К-22; 4; 2026 451R; ст 40Х; так")
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            className="bg-primary text-primary-foreground hover:bg-primary/90"
+            onClick={() => {
+              setAdding(true)
+              setDrafts((current) => (current.length ? current : [emptyDraft()]))
+            }}
+          >
+            <Plus aria-hidden="true" />
+            Додати деталі
+          </Button>
+          <Button
+            type="button"
+            className="bg-primary text-primary-foreground hover:bg-primary/90"
+            disabled={!launchCount || launchMutation.isPending}
+            onClick={() => {
+              const ids = parts
+                .filter((part) => selected.has(part.id) && !part.launched)
+                .map((part) => part.orderId)
+              void launchMutation.mutateAsync(ids).then(() => {
+                setSelected(new Set())
+                toast.success("Запущено")
+              })
+            }}
+          >
+            <Play aria-hidden="true" />
+            Запустити{launchCount ? ` (${launchCount})` : ""}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => {
+              const list = chosen()
+              if (!list.length) {
+                toast.error("Немає що друкувати")
+                return
               }
-            >
-              Приклад
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setDrafts((current) => [...current, emptyDraft()])}
-            >
-              Додати рядок
-            </Button>
-          </div>
-          {partsQuery.isError ? (
-            <p className="mt-2 text-muted-foreground">
-              {partsQuery.error.message || "Не вдалося завантажити довідник деталей."}
+              printRouteSheets(list)
+            }}
+          >
+            <Printer aria-hidden="true" />
+            Друк{selected.size ? ` (${selected.size})` : ""}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => {
+              const list = chosen()
+              if (!list.length) {
+                toast.error("Немає що експортувати")
+                return
+              }
+              downloadCsv(list)
+              toast.success("CSV скачано")
+            }}
+          >
+            <Download aria-hidden="true" />
+            CSV
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={!selected.size}
+            onClick={() => {
+              if (arming === "bulk") void remove(new Set(selected))
+              else arm("bulk")
+            }}
+          >
+            <Trash2 aria-hidden="true" />
+            {arming === "bulk" && selected.size
+              ? `Точно видалити ${selected.size}?`
+              : `Видалити${selected.size ? ` (${selected.size})` : ""}`}
+          </Button>
+        </div>
+
+        {adding ? (
+          <div className="bg-card rounded-md border p-3">
+            <p>
+              <b>Вставте рядки з Excel</b> — назва, кількість, проєкт. Нижче з’явиться таблиця, у
+              ній можна правити будь-яку клітинку. Цеховий підпис на кшталт{" "}
+              <span className="font-mono">FST1-10-04_Труба {"{X}"}</span> зіставляється з кодом у
+              довіднику. Маршрут береться з довідника.
             </p>
-          ) : (
-            <OrderDraftTable
-              rows={rows}
-              loading={partsQuery.isLoading}
-              onChange={setDrafts}
-              onPasteRows={(text, rowIndex) => {
-                const pasted = draftsFromPaste(text)
-                if (!pasted.length) return
-                setDrafts((current) => {
-                  const next = [...current]
-                  next.splice(rowIndex, 1, ...pasted)
-                  return next.length ? next : [emptyDraft()]
+            <Textarea
+              className="mt-2 min-h-28 font-mono"
+              aria-label="Рядки з Excel"
+              placeholder={"FST1-10-04_Труба {X}\t1\t2026 FST1- НРК Терміт"}
+              value={paste}
+              onChange={(event) => applyPaste(event.target.value)}
+            />
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() =>
+                  applyPaste(
+                    "Втулка В-10; 12; 2026 451R; ст 45\nКільце К-22; 4; 2026 451R; ст 40Х; так",
+                  )
+                }
+              >
+                Приклад
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setDrafts((current) => [...current, emptyDraft()])}
+              >
+                Додати рядок
+              </Button>
+            </div>
+            {partsQuery.isError ? (
+              <p className="text-muted-foreground mt-2">
+                {partsQuery.error.message || "Не вдалося завантажити довідник деталей."}
+              </p>
+            ) : (
+              <OrderDraftTable
+                rows={rows}
+                loading={partsQuery.isLoading}
+                onChange={setDrafts}
+                onPasteRows={(text, rowIndex) => {
+                  const pasted = draftsFromPaste(text)
+                  if (!pasted.length) return
+                  setDrafts((current) => {
+                    const next = [...current]
+                    next.splice(rowIndex, 1, ...pasted)
+                    return next.length ? next : [emptyDraft()]
+                  })
+                }}
+              />
+            )}
+            <div className="mt-2 flex flex-wrap gap-2">
+              <Button
+                type="button"
+                className="bg-primary text-primary-foreground hover:bg-primary/90"
+                disabled={!validRows.length || createMutation.isPending}
+                onClick={() => {
+                  void createMutation
+                    .mutateAsync(
+                      validRows.map((row) => ({
+                        part_id: row.partId,
+                        quantity: Number(row.qty),
+                        project: row.project,
+                        material: row.material,
+                        hot: row.hot,
+                      })),
+                    )
+                    .then((created) => {
+                      setSelected(new Set(created.map((order) => String(order.id))))
+                      const leftover = drafts.filter((_, index) => rows[index]?.error)
+                      setDrafts(leftover.length ? leftover : [emptyDraft()])
+                      setPaste("")
+                      if (!leftover.length) setAdding(false)
+                      setFilter(0)
+                      setQuery("")
+                      toast.success(
+                        `Додано ${created.length}. Вони вибрані — натисніть «Запустити».`,
+                      )
+                    })
+                }}
+              >
+                {validRows.length ? `Додати ${validRows.length} дет.` : "Додати"}
+              </Button>
+              <Button type="button" variant="outline" onClick={() => setAdding(false)}>
+                Закрити
+              </Button>
+            </div>
+          </div>
+        ) : null}
+
+        <div className="flex flex-wrap items-center gap-2">
+          {FILTERS.map((item, index) => (
+            <Button
+              key={item.label}
+              type="button"
+              size="sm"
+              variant="outline"
+              className={cn(
+                filter === index &&
+                  "border-foreground bg-state-wait font-semibold text-state-wait-fg",
+              )}
+              onClick={() => setFilter(index)}
+            >
+              {item.label} {parts.filter((part) => item.match(part, now)).length}
+            </Button>
+          ))}
+          <Input
+            type="search"
+            className="max-w-xs"
+            placeholder="Пошук: назва, проєкт, виконавець"
+            aria-label="Пошук"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+          />
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Label className="font-normal">
+            <Checkbox
+              checked={shown.length > 0 && shown.every((part) => selected.has(part.id))}
+              onCheckedChange={(value) => {
+                setSelected((current) => {
+                  const next = new Set(current)
+                  shown.forEach((part) => {
+                    if (value === true) next.add(part.id)
+                    else next.delete(part.id)
+                  })
+                  return next
                 })
               }}
             />
-          )}
-          <div className="mt-2 flex flex-wrap gap-2">
-            <Button
-              type="button"
-              className="bg-[var(--task-go)] text-[var(--task-go-fg)] hover:bg-[var(--task-go)]/90"
-              disabled={!validRows.length || createMutation.isPending}
-              onClick={() => {
-                void createMutation
-                  .mutateAsync(
-                    validRows.map((row) => ({
-                      part_id: row.partId,
-                      quantity: Number(row.qty),
-                      project: row.project,
-                      material: row.material,
-                      hot: row.hot,
-                    })),
-                  )
-                  .then((created) => {
-                    setSelected(new Set(created.map((order) => String(order.id))))
-                    const leftover = drafts.filter((_, index) => rows[index]?.error)
-                    setDrafts(leftover.length ? leftover : [emptyDraft()])
-                    setPaste("")
-                    if (!leftover.length) setAdding(false)
-                    setFilter(0)
-                    setQuery("")
-                    toast.success(`Додано ${created.length}. Вони вибрані — натисніть «Запустити».`)
-                  })
-              }}
-            >
-              {validRows.length ? `Додати ${validRows.length} дет.` : "Додати"}
-            </Button>
-            <Button type="button" variant="outline" onClick={() => setAdding(false)}>
-              Закрити
-            </Button>
-          </div>
+            вибрати всі видимі
+          </Label>
         </div>
-      ) : null}
-
-      <div className="flex flex-wrap items-center gap-2">
-        {FILTERS.map((item, index) => (
-          <Button
-            key={item.label}
-            type="button"
-            size="sm"
-            variant="outline"
-            className={cn(
-              filter === index &&
-                "border-[var(--task-page-fg)] bg-[var(--task-wait)] font-semibold text-[var(--task-wait-fg)]",
-            )}
-            onClick={() => setFilter(index)}
-          >
-            {item.label} {parts.filter((part) => item.match(part, now)).length}
-          </Button>
-        ))}
-        <Input
-          type="search"
-          className="max-w-xs"
-          placeholder="Пошук: назва, проєкт, виконавець"
-          aria-label="Пошук"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-        />
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
-        <Label className="font-normal">
-          <Checkbox
-            checked={shown.length > 0 && shown.every((part) => selected.has(part.id))}
-            onCheckedChange={(value) => {
-              setSelected((current) => {
-                const next = new Set(current)
-                shown.forEach((part) => {
-                  if (value === true) next.add(part.id)
-                  else next.delete(part.id)
-                })
-                return next
-              })
-            }}
-          />
-          вибрати всі видимі
-        </Label>
-      </div>
-
-      <div className="grid gap-1">
+      <div className="grid min-w-0 gap-1">
         {ordersQuery.isLoading ? (
           <Skeleton className="h-24 w-full" />
         ) : ordersQuery.isError ? (
-          <p className="text-muted-foreground">{ordersQuery.error.message || "Не вдалося завантажити завдання."}</p>
+          <p className="text-muted-foreground">
+            {ordersQuery.error.message || "Не вдалося завантажити завдання."}
+          </p>
         ) : shown.length ? (
           shown.map((part) => (
             <TaskCard
@@ -591,7 +627,9 @@ export function OrdersPage({ token, page }: PageProps) {
               }}
               onToggleHot={() => hotMutation.mutate({ id: part.orderId, hot: !part.hot })}
               onLaunch={() =>
-                void launchMutation.mutateAsync([part.orderId]).then(() => toast.success("Запущено"))
+                void launchMutation
+                  .mutateAsync([part.orderId])
+                  .then(() => toast.success("Запущено"))
               }
               onScrap={() => {
                 setForms((state) => ({
@@ -639,7 +677,9 @@ export function OrdersPage({ token, page }: PageProps) {
                 }
                 if (part.status !== "in_progress") {
                   setOpen((currentOpen) =>
-                    currentOpen?.id === part.id && currentOpen.step === index ? null : { id: part.id, step: index },
+                    currentOpen?.id === part.id && currentOpen.step === index
+                      ? null
+                      : { id: part.id, step: index },
                   )
                   return
                 }
@@ -665,7 +705,7 @@ export function OrdersPage({ token, page }: PageProps) {
                     return
                   }
                   if (step.apiStatus === "queued") {
-                    toast.error("Немає виконавця на цей крок.")
+                    toast.error("Немає виконавця на цю операцію.")
                     return
                   }
                 }
@@ -704,7 +744,7 @@ export function OrdersPage({ token, page }: PageProps) {
                 const qtyScrap = Number(values.qty_scrap)
                 const qtyIn = step.qtyIn ?? part.qtyCurrent
                 if (qtyScrap < 0 || qtyScrap > qtyIn) {
-                  toast.error("Вкажіть кількість браку в межах кількості кроку.")
+                  toast.error("Вкажіть кількість браку в межах кількості операції.")
                   return
                 }
                 if (qtyScrap > 0 && !values.why) {
@@ -726,7 +766,7 @@ export function OrdersPage({ token, page }: PageProps) {
                 const qtyScrap = Number(values.qty_scrap)
                 const qtyIn = current.qtyIn ?? part.qtyCurrent
                 if (qtyScrap < 1 || qtyScrap > qtyIn) {
-                  toast.error("Вкажіть кількість браку в межах кількості кроку.")
+                  toast.error("Вкажіть кількість браку в межах кількості операції.")
                   return
                 }
                 void finishMutation
@@ -741,16 +781,20 @@ export function OrdersPage({ token, page }: PageProps) {
               onTransferSave={(to) => {
                 const current = part.steps.find((step) => step.status < 2)
                 if (!current) return
-                void assignMutation.mutateAsync({ stepId: current.id, userId: Number(to) }).then(() => {
-                  setForms((state) => ({ ...state, [part.id]: null }))
-                  toast.success("Передано. Новий виконавець має натиснути «взяти».")
-                })
+                void assignMutation
+                  .mutateAsync({ stepId: current.id, userId: Number(to) })
+                  .then(() => {
+                    setForms((state) => ({ ...state, [part.id]: null }))
+                    toast.success("Передано. Новий виконавець має натиснути «взяти».")
+                  })
               }}
               onCloseForm={() => setForms((state) => ({ ...state, [part.id]: null }))}
             />
           ))
         ) : (
-          <p className="text-muted-foreground">Тут порожньо. Натисніть «Додати деталі» або змініть фільтр.</p>
+          <p className="text-muted-foreground">
+            Тут порожньо. Натисніть «Додати деталі» або змініть фільтр.
+          </p>
         )}
       </div>
     </div>

@@ -6,13 +6,8 @@ import { z } from "zod"
 
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
-import {
-  Form,
-  FormControl,
-  FormField,
-  FormItem,
-  FormMessage,
-} from "@/components/ui/form"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { Form, FormControl, FormField, FormItem, FormMessage } from "@/components/ui/form"
 import { Input } from "@/components/ui/input"
 import {
   Select,
@@ -30,7 +25,13 @@ import {
   stepMinutes,
   stepOverNorm,
 } from "@/tasks/time"
-import { SCRAP_REASONS, VISIBLE_STEPS, type ScrapReason, type TaskPart, type TaskStep } from "@/tasks/types"
+import {
+  SCRAP_REASONS,
+  VISIBLE_STEPS,
+  type ScrapReason,
+  type TaskPart,
+  type TaskStep,
+} from "@/tasks/types"
 
 const scrapSchema = z
   .object({
@@ -38,7 +39,10 @@ const scrapSchema = z
     why: z.string(),
   })
   .superRefine((values, ctx) => {
-    if (Number(values.qty_scrap) > 0 && !(SCRAP_REASONS as readonly string[]).includes(values.why)) {
+    if (
+      Number(values.qty_scrap) > 0 &&
+      !(SCRAP_REASONS as readonly string[]).includes(values.why)
+    ) {
       ctx.addIssue({ code: "custom", path: ["why"], message: "Вкажіть причину браку." })
     }
   })
@@ -77,15 +81,13 @@ export type TransferCandidate = {
 }
 
 function stepTone(step: TaskStep, now: number, finishedCard: boolean) {
-  if (step.broken) return "bg-[var(--task-break)] text-[var(--task-break-fg)]"
-  if (stepOverNorm(step, now)) return "bg-[var(--task-bad)] text-[var(--task-bad-fg)]"
+  if (step.broken) return "bg-state-break text-state-break-fg"
+  if (stepOverNorm(step, now)) return "bg-state-bad text-state-bad-fg"
   if (step.status === 2) {
-    return finishedCard
-      ? "bg-card text-[var(--task-done-fg)]"
-      : "bg-[var(--task-done)] text-[var(--task-done-fg)]"
+    return finishedCard ? "bg-card text-state-done-fg" : "bg-state-done text-state-done-fg"
   }
-  if (step.status === 1) return "bg-[var(--task-work)] text-[var(--task-work-fg)]"
-  return "bg-[var(--task-wait)] text-[var(--task-wait-fg)]"
+  if (step.status === 1) return "bg-state-work text-state-work-fg"
+  return "bg-state-wait text-state-wait-fg"
 }
 
 function stepLines(step: TaskStep, current: boolean, now: number) {
@@ -96,7 +98,11 @@ function stepLines(step: TaskStep, current: boolean, now: number) {
   if (current) {
     return {
       top: step.worker,
-      sub: step.status ? `${minutes}/${step.norm} хв` : step.apiStatus === "queued" ? "без виконавця" : "взяти",
+      sub: step.status
+        ? `${minutes}/${step.norm} хв`
+        : step.apiStatus === "queued"
+          ? "без виконавця"
+          : "взяти",
       mark: step.status ? ("done" as const) : ("play" as const),
     }
   }
@@ -214,11 +220,11 @@ export function TaskCard({
   return (
     <article
       className={cn(
-        "tasks-card rounded-md border border-[var(--task-line)] bg-card px-2 py-1.5",
-        part.hot && "border-[3px] border-[var(--task-hot)]",
-        finished && "bg-[var(--task-done)]",
-        finished && !part.hot && "border-[var(--task-done-fg)]",
-        selected && "bg-[var(--task-sel)] text-[var(--task-sel-fg)]",
+        "tasks-card bg-card w-full min-w-0 rounded-none border border-border border-l-4 px-2 py-[5px]",
+        part.hot && "border-[3px] border-state-hot",
+        finished && "bg-state-done",
+        finished && !part.hot && "border-state-done-fg",
+        selected && "bg-state-sel text-state-sel-fg",
       )}
     >
       <div className="flex flex-wrap items-center gap-2">
@@ -230,7 +236,7 @@ export function TaskCard({
         <b className="min-w-36 flex-1">
           {part.name} · {cardQtyLabel(part)}
         </b>
-        <span className={cn("text-muted-foreground", finished && "text-[var(--task-done-fg)]")}>
+        <span className={cn("text-muted-foreground", finished && "text-state-done-fg")}>
           {part.project} · {part.material}
         </span>
         <Button
@@ -238,7 +244,7 @@ export function TaskCard({
           size="sm"
           variant="outline"
           aria-pressed={part.hot}
-          className={cn(part.hot && "border-[var(--task-hot)] text-[var(--task-hot)]")}
+          className={cn(part.hot && "border-state-hot text-state-hot")}
           onClick={onToggleHot}
         >
           <Flame aria-hidden="true" />
@@ -248,7 +254,7 @@ export function TaskCard({
           <Button
             type="button"
             size="sm"
-            className="bg-[var(--task-go)] text-[var(--task-go-fg)] hover:bg-[var(--task-go)]/90"
+            className="bg-primary text-primary-foreground hover:bg-primary/90"
             onClick={onLaunch}
           >
             <Play aria-hidden="true" />
@@ -290,7 +296,7 @@ export function TaskCard({
             type="button"
             size="sm"
             variant="outline"
-            className={cn(armingCancel && "bg-[var(--task-bad)] text-[var(--task-bad-fg)]")}
+            className={cn(armingCancel && "bg-state-bad text-state-bad-fg")}
             onClick={onCancel}
           >
             <CircleX aria-hidden="true" />
@@ -301,7 +307,7 @@ export function TaskCard({
           type="button"
           size="sm"
           variant="outline"
-          className={cn(arming && "bg-[var(--task-bad)] text-[var(--task-bad-fg)]")}
+          className={cn(arming && "bg-state-bad text-state-bad-fg")}
           onClick={onDelete}
         >
           <Trash2 aria-hidden="true" />
@@ -309,13 +315,18 @@ export function TaskCard({
         </Button>
       </div>
 
-      <div className={cn("mt-1 flex min-w-0 gap-0.5 overflow-x-auto", expanded && "flex-wrap overflow-x-visible")}>
+      <div
+        className={cn(
+          "mt-1 flex min-w-0 gap-0.5 overflow-x-auto",
+          expanded && "flex-wrap overflow-x-visible",
+        )}
+      >
         {hiddenLeft > 0 ? (
           <Button
             type="button"
             variant="secondary"
             className="h-9 w-10 shrink-0 rounded-sm px-1 font-semibold"
-            aria-label={`Показати всі ${count} кроків`}
+            aria-label={`Показати всі ${count} операцій`}
             onClick={onToggleWide}
           >
             ‹ +{hiddenLeft}
@@ -325,31 +336,39 @@ export function TaskCard({
           if (index < from || index >= to) return null
           const isCurrent = index === current && part.status === "in_progress"
           const lines = stepLines(item, isCurrent, now)
+          const hint = `${index + 1}. ${item.worker}, ${stepMinutes(item, now)} хв, ${part.name}`
           return (
-            <Button
-              key={`${part.id}-${item.id}`}
-              type="button"
-              variant="ghost"
-              title={`${index + 1}. ${item.worker}, норма ${item.norm} хв`}
-              aria-label={`Крок ${index + 1}: ${item.worker}`}
-              aria-current={isCurrent ? "step" : undefined}
-              className={cn(
-                "tasks-step h-9 min-w-0 flex-col items-stretch gap-0 rounded-none px-2 text-left text-xs leading-tight hover:opacity-90",
-                expanded ? "basis-[calc(20%-2px)]" : "flex-1",
-                stepTone(item, now, finished),
-                isCurrent && "font-semibold shadow-[inset_0_-2px_currentColor]",
-                index === 0 ? "tasks-step-first" : "",
-              )}
-              onClick={() => onStep(index)}
-            >
-              <span className="flex min-w-0 items-center gap-1 truncate">
-                {lines.mark === "break" ? <Wrench aria-hidden="true" className="size-3 shrink-0" /> : null}
-                {lines.mark === "play" ? <Play aria-hidden="true" className="size-3 shrink-0" /> : null}
-                {lines.mark === "done" ? <span aria-hidden="true">✓</span> : null}
-                <span className="truncate">{lines.top}</span>
-              </span>
-              <span className="block truncate">{lines.sub}</span>
-            </Button>
+            <Tooltip key={`${part.id}-${item.id}`}>
+              <TooltipTrigger asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  aria-label={`Операція ${index + 1}: ${item.worker}`}
+                  aria-current={isCurrent ? "step" : undefined}
+                  className={cn(
+                    "tasks-step h-9 min-w-0 flex-col items-stretch gap-0 rounded-none px-2 text-left text-xs leading-tight hover:bg-chart-hover",
+                    expanded ? "basis-[calc(20%-2px)]" : "flex-1",
+                    stepTone(item, now, finished),
+                    isCurrent && "font-semibold shadow-[inset_0_-2px_currentColor]",
+                    index === 0 ? "tasks-step-first" : "",
+                  )}
+                  onClick={() => onStep(index)}
+                >
+                  <span className="flex min-w-0 items-center gap-1 truncate">
+                    {lines.mark === "break" ? (
+                      <Wrench aria-hidden="true" className="size-3 shrink-0" />
+                    ) : null}
+                    {lines.mark === "play" ? (
+                      <Play aria-hidden="true" className="size-3 shrink-0" />
+                    ) : null}
+                    {lines.mark === "done" ? <span aria-hidden="true">✓</span> : null}
+                    <span className="truncate">{lines.top}</span>
+                  </span>
+                  <span className="block truncate">{lines.sub}</span>
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>{hint}</TooltipContent>
+            </Tooltip>
           )
         })}
         {hiddenRight > 0 ? (
@@ -357,7 +376,7 @@ export function TaskCard({
             type="button"
             variant="secondary"
             className="h-9 w-10 shrink-0 rounded-sm px-1 font-semibold"
-            aria-label={`Показати всі ${count} кроків`}
+            aria-label={`Показати всі ${count} операцій`}
             onClick={onToggleWide}
           >
             › +{hiddenRight}
@@ -366,25 +385,32 @@ export function TaskCard({
       </div>
 
       {count > VISIBLE_STEPS ? (
-        <Button type="button" variant="link" className="h-auto px-0 text-muted-foreground" onClick={onToggleWide}>
+        <Button
+          type="button"
+          variant="link"
+          className="text-muted-foreground h-auto px-0"
+          onClick={onToggleWide}
+        >
           {expanded
             ? "Згорнути"
-            : `Крок ${(current < 0 ? count : current + 1)} з ${count} · показати всі`}
+            : `Операція ${current < 0 ? count : current + 1} з ${count} · показати всі`}
         </Button>
       ) : null}
 
       <div className="mt-1 flex flex-wrap gap-2 text-sm">
         {!part.launched ? <span className="text-muted-foreground">Не запущено</span> : null}
-        {part.status === "paused" ? <span className="text-muted-foreground">Призупинено</span> : null}
+        {part.status === "paused" ? (
+          <span className="text-muted-foreground">Призупинено</span>
+        ) : null}
         {step?.broken ? (
-          <span className="text-[var(--task-break-fg)]">Поломка: {step.worker}</span>
+          <span className="text-state-break-fg">Поломка: {step.worker}</span>
         ) : null}
         {part.scrap.map((item, index) => (
-          <span key={`${item.worker}-${index}`} className="text-[var(--task-bad-fg)]">
+          <span key={`${item.worker}-${index}`} className="text-state-bad-fg">
             Брак {item.qty} шт: {item.worker} ({item.why})
           </span>
         ))}
-        {finished ? <span className="text-[var(--task-done-fg)]">Готово</span> : null}
+        {finished ? <span className="text-state-done-fg">Готово</span> : null}
         {inspected && openStep != null ? (
           <span className="text-muted-foreground">
             {openStep + 1}. {inspected.worker} · {inspected.operation} · норма {inspected.norm} хв ·{" "}
@@ -404,7 +430,7 @@ export function TaskCard({
         ) : null}
         {lastHandoff ? (
           <span className="text-muted-foreground">
-            Крок {lastHandoff.step + 1}: {lastHandoff.from} → {lastHandoff.to}
+            Операція {lastHandoff.step + 1}: {lastHandoff.from} → {lastHandoff.to}
           </span>
         ) : null}
       </div>
@@ -429,7 +455,11 @@ export function TaskCard({
                     </FormControl>
                     <SelectContent>
                       {candidates.map((person) => (
-                        <SelectItem key={person.id} value={String(person.id)} disabled={!person.canAssign}>
+                        <SelectItem
+                          key={person.id}
+                          value={String(person.id)}
+                          disabled={!person.canAssign}
+                        >
                           {person.name}
                           {person.canAssign ? "" : " · відсутній"}
                         </SelectItem>
@@ -463,7 +493,13 @@ export function TaskCard({
               render={({ field }) => (
                 <FormItem>
                   <FormControl>
-                    <Input {...field} type="number" min={1} className="w-20" aria-label="Кількість браку" />
+                    <Input
+                      {...field}
+                      type="number"
+                      min={1}
+                      className="w-20"
+                      aria-label="Кількість браку"
+                    />
                   </FormControl>
                   <FormMessage />
                 </FormItem>
@@ -508,14 +544,20 @@ export function TaskCard({
             className="mt-1 flex flex-wrap items-end gap-2"
             onSubmit={correctForm.handleSubmit(onCorrectSave)}
           >
-            <span className="pb-1">Виправити брак кроку {form.stepIndex + 1}</span>
+            <span className="pb-1">Виправити брак операції {form.stepIndex + 1}</span>
             <FormField
               control={correctForm.control}
               name="qty_scrap"
               render={({ field }) => (
                 <FormItem>
                   <FormControl>
-                    <Input {...field} type="number" min={0} className="w-20" aria-label="Кількість браку" />
+                    <Input
+                      {...field}
+                      type="number"
+                      min={0}
+                      className="w-20"
+                      aria-label="Кількість браку"
+                    />
                   </FormControl>
                   <FormMessage />
                 </FormItem>

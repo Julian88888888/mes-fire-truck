@@ -209,13 +209,16 @@ def read_xlsx_bytes(
         if part_raw is None and op_raw is None:
             continue
         where = f"Рядок {index}"
-        if part_raw is None or op_raw is None:
+        source = "" if part_raw is None else str(part_raw).strip()
+        op_name = "" if op_raw is None else str(op_raw).strip()
+        if not source:
             errors.append(f"{where}: порожня деталь або операція.")
             continue
-        source = str(part_raw).strip()
-        op_name = str(op_raw).strip()
-        if not source or not op_name:
-            errors.append(f"{where}: порожня деталь або операція.")
+        drawing, name = split_part(source)
+        if source not in variants:
+            variants[source] = {"drawing": drawing, "name": name, "source": source}
+        if not op_name:
+            rows += 1
             continue
         try:
             complexity = parse_complexity(complexity_raw, where)
@@ -223,9 +226,6 @@ def read_xlsx_bytes(
         except CatalogImportError as exc:
             errors.append(str(exc))
             continue
-        drawing, name = split_part(source)
-        if source not in variants:
-            variants[source] = {"drawing": drawing, "name": name, "source": source}
         steps_by_source[source].append(
             {
                 "operation_name": op_name,

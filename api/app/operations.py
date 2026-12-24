@@ -135,7 +135,7 @@ async def list_operations(
 async def create_operation(
     payload: OperationCreate,
     session: AsyncSession = Depends(get_session),
-    _: User = Depends(require_route("operations.create")),
+    current: User = Depends(require_route("operations.create")),
 ) -> OperationOut:
     name = _clean_name(payload.name)
     operation = Operation(
@@ -146,6 +146,15 @@ async def create_operation(
     )
     session.add(operation)
     try:
+        await session.flush()
+        record_audit(
+            session,
+            actor_id=current.id,
+            entity_type="operation",
+            entity_id=operation.id,
+            action="created",
+            new_value=operation.name,
+        )
         await session.commit()
     except IntegrityError:
         await session.rollback()
@@ -159,12 +168,47 @@ async def update_operation(
     operation_id: int,
     payload: OperationUpdate,
     session: AsyncSession = Depends(get_session),
-    _: User = Depends(require_route("operations.update")),
+    current: User = Depends(require_route("operations.update")),
 ) -> OperationOut:
     operation = await _operation_or_404(session, operation_id)
-    operation.name = _clean_name(payload.name)
-    operation.description = payload.description.strip()
-    operation.is_active = payload.is_active
+    next_name = _clean_name(payload.name)
+    next_description = payload.description.strip()
+    if operation.name != next_name:
+        record_audit(
+            session,
+            actor_id=current.id,
+            entity_type="operation",
+            entity_id=operation.id,
+            action="updated",
+            field="name",
+            old_value=operation.name,
+            new_value=next_name,
+        )
+        operation.name = next_name
+    if operation.description != next_description:
+        record_audit(
+            session,
+            actor_id=current.id,
+            entity_type="operation",
+            entity_id=operation.id,
+            action="updated",
+            field="description",
+            old_value=operation.description,
+            new_value=next_description,
+        )
+        operation.description = next_description
+    if operation.is_active != payload.is_active:
+        record_audit(
+            session,
+            actor_id=current.id,
+            entity_type="operation",
+            entity_id=operation.id,
+            action="updated",
+            field="status",
+            old_value="активна" if operation.is_active else "вимкнена",
+            new_value="активна" if payload.is_active else "вимкнена",
+        )
+        operation.is_active = payload.is_active
     _touch(operation)
     try:
         await session.commit()
@@ -179,7 +223,7 @@ async def update_operation(
 async def delete_operation(
     operation_id: int,
     session: AsyncSession = Depends(get_session),
-    _: User = Depends(require_route("operations.delete")),
+    current: User = Depends(require_route("operations.delete")),
 ) -> None:
     operation = await _operation_or_404(session, operation_id)
     if not operation.is_active:
@@ -194,6 +238,16 @@ async def delete_operation(
         )
     operation.is_active = False
     _touch(operation)
+    record_audit(
+        session,
+        actor_id=current.id,
+        entity_type="operation",
+        entity_id=operation.id,
+        action="updated",
+        field="status",
+        old_value="активна",
+        new_value="вимкнена",
+    )
     await session.commit()
 
 

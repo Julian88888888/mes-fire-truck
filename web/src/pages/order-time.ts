@@ -84,23 +84,28 @@ export function formatWorkMinutes(start: string | null | undefined, end: string 
 export function orderSpanEnd(
   status: string,
   steps: { started_at: string | null; finished_at: string | null }[],
+  now = Date.now(),
 ) {
   const ends = steps.map((step) => step.finished_at).filter((value): value is string => Boolean(value))
-  return status === "done" || status === "cancelled" ? (ends.sort().at(-1) ?? null) : new Date().toISOString()
+  return status === "done" || status === "cancelled"
+    ? (ends.sort().at(-1) ?? null)
+    : new Date(now).toISOString()
 }
 
 export function orderSpanMinutes(
   createdAt: string,
   status: string,
   steps: { started_at: string | null; finished_at: string | null }[],
+  now = Date.now(),
 ) {
-  return minutesBetween(createdAt, orderSpanEnd(status, steps))
+  return minutesBetween(createdAt, orderSpanEnd(status, steps, now))
 }
 
 export function formatOrderSpan(
   createdAt: string,
   status: string,
   steps: { started_at: string | null; finished_at: string | null }[],
+  now = Date.now(),
 ) {
-  return formatWorkMinutes(createdAt, orderSpanEnd(status, steps))
+  return formatWorkMinutes(createdAt, orderSpanEnd(status, steps, now))
 }

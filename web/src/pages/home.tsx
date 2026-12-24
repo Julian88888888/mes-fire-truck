@@ -39,7 +39,7 @@ const blocks: Record<string, Block[]> = {
 
 export function HomePage({ page }: PageProps) {
   return (
-    <div className="mx-auto flex w-full max-w-6xl flex-col gap-8 px-6 py-10">
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 py-4 sm:px-6">
       <PageHeading title={page.title} />
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {(blocks[page.id] ?? []).map((block) =>

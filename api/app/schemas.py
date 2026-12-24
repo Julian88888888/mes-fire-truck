@@ -152,6 +152,50 @@ class PartRouteStepOut(BaseModel):
     complexity: int | None
 
 
+class PartsImportRouteStepDiff(BaseModel):
+    kind: Literal["same", "added", "removed", "changed", "moved"]
+    step_no: int | None = None
+    operation_name: str
+    norm_before: str | None = None
+    norm_after: str | None = None
+    complexity_before: int | None = None
+    complexity_after: int | None = None
+
+
+class PartsImportRouteDiff(BaseModel):
+    summary: str
+    steps: list[PartsImportRouteStepDiff]
+
+
+class PartsImportPartItem(BaseModel):
+    code: str
+    name: str
+    part_id: int | None = None
+    note: str = ""
+    route_diff: PartsImportRouteDiff | None = None
+
+
+class PartsImportErrorItem(BaseModel):
+    message: str
+    kind: str = ""
+    code: str | None = None
+    holder_part_id: int | None = None
+    holder_code: str | None = None
+    holder_name: str | None = None
+
+
+class PartsImportRunOut(BaseModel):
+    id: int
+    created_at: datetime
+    actor_id: int | None
+    filename: str
+    mode: str
+    reactivate: bool
+    inserted: int
+    updated_parts: int
+    new_operations: int
+
+
 class PartsImportOut(BaseModel):
     rows: int
     parts: int
@@ -167,6 +211,15 @@ class PartsImportOut(BaseModel):
     errors: list[str]
     inserted: int = 0
     updated: int = 0
+    complexity_null: int = 0
+    norm_zero: int = 0
+    new_part_items: list[PartsImportPartItem] = []
+    updated_part_items: list[PartsImportPartItem] = []
+    renamed_part_items: list[PartsImportPartItem] = []
+    absent_part_items: list[PartsImportPartItem] = []
+    warning_items: list[PartsImportPartItem] = []
+    error_items: list[PartsImportErrorItem] = []
+    preview_token: str = ""
 
 
 class OrderCreateItem(BaseModel):
@@ -302,3 +355,21 @@ class AuditEventOut(BaseModel):
     field: str
     old_value: str | None
     new_value: str | None
+
+
+class AccountingHistoryOut(BaseModel):
+    id: str
+    created_at: datetime
+    kind: Literal["order", "step", "user", "part", "operation", "import"]
+    action: str
+    title: str
+    detail: str
+    actor_name: str | None
+    order_id: int | None = None
+    order_number: str | None = None
+    part_id: int | None = None
+    part_code: str | None = None
+    part_name: str | None = None
+    user_id: int | None = None
+    user_name: str | None = None
+    operation_id: int | None = None

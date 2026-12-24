@@ -79,6 +79,7 @@ def clean_users() -> None:
         connection.execute("TRUNCATE orders RESTART IDENTITY CASCADE")
         connection.execute("TRUNCATE parts RESTART IDENTITY CASCADE")
         connection.execute("TRUNCATE audit_events RESTART IDENTITY CASCADE")
+        connection.execute("TRUNCATE parts_import_runs RESTART IDENTITY CASCADE")
         connection.execute("SELECT setval('orders_number_seq', 1, false)")
         _reset_operations(connection)
 
