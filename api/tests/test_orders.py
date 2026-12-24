@@ -270,7 +270,7 @@ async def test_finish_requires_matching_quantities(client, admin) -> None:
         json={"qty_good": 4, "qty_scrap": 0},
     )
     assert early.status_code == 422
-    assert early.json()["detail"] == "Спочатку візьміть крок у роботу."
+    assert early.json()["detail"] == "Спочатку візьміть операцію в роботу."
     await take_step(client, admin, order["steps"][0]["id"])
     bad = await client.post(
         f"/api/order-steps/{order['steps'][0]['id']}/finish",
@@ -278,7 +278,7 @@ async def test_finish_requires_matching_quantities(client, admin) -> None:
         json={"qty_good": 3, "qty_scrap": 0},
     )
     assert bad.status_code == 422
-    assert bad.json()["detail"] == "Придатні й брак разом мають дорівнювати кількості кроку."
+    assert bad.json()["detail"] == "Придатні й брак разом мають дорівнювати кількості операції."
     missing_reason = await client.post(
         f"/api/order-steps/{order['steps'][0]['id']}/finish",
         headers=admin,
@@ -458,7 +458,7 @@ async def test_admin_takes_step_before_finish(client, admin) -> None:
         json={"qty_good": 3, "qty_scrap": 0},
     )
     assert early.status_code == 422
-    assert early.json()["detail"] == "Спочатку візьміть крок у роботу."
+    assert early.json()["detail"] == "Спочатку візьміть операцію в роботу."
     taken = await take_step(client, admin, step_id)
     assert taken["status"] == "in_progress"
     assert taken["started_at"] is not None
@@ -1388,13 +1388,13 @@ async def test_executor_cannot_start_a_second_step(client, admin) -> None:
         headers=headers,
     )
     assert blocked.status_code == 422
-    assert blocked.json()["detail"] == "Спочатку завершіть крок, який уже в роботі."
+    assert blocked.json()["detail"] == "Спочатку завершіть операцію, яка уже в роботі."
     admin_blocked = await client.post(
         f"/api/order-steps/{second['steps'][0]['id']}/start",
         headers=admin,
     )
     assert admin_blocked.status_code == 422
-    assert admin_blocked.json()["detail"] == "Спочатку завершіть крок, який уже в роботі."
+    assert admin_blocked.json()["detail"] == "Спочатку завершіть операцію, яка уже в роботі."
     finished = await client.post(
         f"/api/order-steps/{first['steps'][0]['id']}/finish",
         headers=headers,
@@ -1470,7 +1470,7 @@ async def test_pause_lets_executor_start_another_step(client, admin) -> None:
         json={"status": "in_progress"},
     )
     assert blocked_resume.status_code == 422
-    assert blocked_resume.json()["detail"] == "У людини вже є інший крок у роботі."
+    assert blocked_resume.json()["detail"] == "У людини вже є інша операція у роботі."
 
 
 @pytest.mark.asyncio
@@ -1518,7 +1518,7 @@ async def test_cannot_assign_in_progress_step_to_busy_person(client, admin) -> N
         json={"user_id": second_assignee},
     )
     assert blocked.status_code == 422
-    assert blocked.json()["detail"] == "У людини вже є крок у роботі."
+    assert blocked.json()["detail"] == "У людини вже є операція у роботі."
     still = await client.get(f"/api/orders/{first['id']}", headers=admin)
     assert still.json()["steps"][0]["assignee_id"] == first_assignee
     assert still.json()["steps"][0]["status"] == "in_progress"
@@ -1642,7 +1642,7 @@ async def test_breakdown_stops_finish_until_repair(client, admin) -> None:
         json={"qty_good": 3, "qty_scrap": 0},
     )
     assert blocked.status_code == 422
-    assert blocked.json()["detail"] == "Спочатку полагодьте крок."
+    assert blocked.json()["detail"] == "Спочатку полагодьте операцію."
     repaired = await client.post(f"/api/order-steps/{step_id}/repair", headers=admin)
     assert repaired.status_code == 200
     assert repaired.json()["steps"][0]["broken"] is False

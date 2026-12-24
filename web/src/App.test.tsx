@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event"
 import { beforeEach, expect, test, vi } from "vitest"
 
 import { queryClient } from "@/api/query-client"
+import { formatWhen } from "./pages/order-time"
 
 import App from "./App"
 
@@ -70,7 +71,7 @@ const accountingPage = {
   id: "accounting",
   path: "/accounting",
   title: "Облік",
-  routes: ["orders.list", "orders.load", "orders.read"],
+  routes: ["accounting.history", "orders.list", "orders.load", "orders.read"],
 }
 
 const overviewPage = {
@@ -84,7 +85,13 @@ const importPage = {
   id: "parts-import",
   path: "/parts-import",
   title: "Імпорт",
-  routes: ["parts.import", "parts.import.preview"],
+  routes: [
+    "parts.import",
+    "parts.import.export",
+    "parts.import.history",
+    "parts.import.preview",
+    "parts.import.template",
+  ],
 }
 
 const adminPages = [
@@ -362,7 +369,11 @@ test("admin changes the status of an existing person and the row stays", async (
     if (url.endsWith("/api/roles")) return new Response(JSON.stringify(roles))
     if (init?.method === "PATCH") {
       const body = JSON.parse(String(init.body)) as { status: "active" | "disabled" }
-      current = { ...current, status: body.status, absence: body.status === "disabled" ? "none" : current.absence }
+      current = {
+        ...current,
+        status: body.status,
+        absence: body.status === "disabled" ? "none" : current.absence,
+      }
       return new Response(JSON.stringify(current))
     }
     return new Response(JSON.stringify([current, admin]))
@@ -374,7 +385,9 @@ test("admin changes the status of an existing person and the row stays", async (
   await user.click(await screen.findByRole("option", { name: "Вимкнений" }))
 
   const row = () => screen.getByRole("row", { name: /Коваленко/ })
-  expect(within(row()).getByRole("combobox", { name: "Стан Коваленко" })).toHaveTextContent("Вимкнений")
+  expect(within(row()).getByRole("combobox", { name: "Стан Коваленко" })).toHaveTextContent(
+    "Вимкнений",
+  )
   expect(within(row()).getByText("Виконавець")).toBeInTheDocument()
   expect(screen.getByRole("row", { name: /Тест/ })).toBeInTheDocument()
 
@@ -413,7 +426,9 @@ test("admin corrects a typed name and phone", async () => {
       }
       expect(body.phone).toBe("+380509998877")
       expect(body.qualification_level).toBe(2)
-      return new Response(JSON.stringify({ ...other, surname: "Петренко", name: body.name, phone: body.phone }))
+      return new Response(
+        JSON.stringify({ ...other, surname: "Петренко", name: body.name, phone: body.phone }),
+      )
     }
     return new Response(JSON.stringify([other, admin]))
   })
@@ -504,7 +519,9 @@ test("admin sets vacation and changes the role of an active person", async () =>
   await user.click(screen.getByRole("combobox", { name: "Роль Коваленко" }))
   await user.click(await screen.findByRole("option", { name: "Технолог" }))
 
-  expect(screen.getByRole("combobox", { name: "Відсутність Коваленко" })).toHaveTextContent("Відпустка")
+  expect(screen.getByRole("combobox", { name: "Відсутність Коваленко" })).toHaveTextContent(
+    "Відпустка",
+  )
   expect(screen.getByRole("combobox", { name: "Роль Коваленко" })).toHaveTextContent("Технолог")
   expect(screen.getByText("Коваленко")).toBeInTheDocument()
   expect(screen.getAllByText("Активний").length).toBeGreaterThan(0)
@@ -536,9 +553,12 @@ test("admin registers an executor together with an operation", async () => {
       const body = JSON.parse(String(init.body))
       expect(body.role_id).toBe(4)
       expect(body.qualification_level).toBe(3)
-      return new Response(JSON.stringify({ ...executorPerson, surname: body.surname, name: body.name }), {
-        status: 201,
-      })
+      return new Response(
+        JSON.stringify({ ...executorPerson, surname: body.surname, name: body.name }),
+        {
+          status: 201,
+        },
+      )
     }
     if (url.endsWith("/api/users/2/operations") && init?.method === "PUT") {
       expect(JSON.parse(String(init.body))).toEqual([{ operation_id: 2 }])
@@ -561,9 +581,11 @@ test("admin registers an executor together with an operation", async () => {
   await user.click(screen.getByRole("button", { name: "Додати вибрані" }))
   expect(await screen.findByRole("button", { name: "Прибрати Балансування" })).toBeInTheDocument()
   expect(screen.queryByRole("combobox", { name: "Рівень Балансування" })).not.toBeInTheDocument()
+  const invalidate = vi.spyOn(queryClient, "invalidateQueries")
   await user.click(screen.getByRole("button", { name: "Зареєструвати" }))
 
   expect(await screen.findByText("000001")).toBeInTheDocument()
+  expect(invalidate).toHaveBeenCalledWith({ queryKey: ["accounting-history"] })
 })
 
 test("operation search chips can be removed and empty query shows a message", async () => {
@@ -617,10 +639,9 @@ test("admin registration hides operations unless the role is executor", async ()
       const body = JSON.parse(String(init.body))
       expect(body.role_id).toBe(1)
       expect(body.qualification_level).toBeUndefined()
-      return new Response(
-        JSON.stringify({ ...executorPerson, role_id: 1, role_name: "Адмін" }),
-        { status: 201 },
-      )
+      return new Response(JSON.stringify({ ...executorPerson, role_id: 1, role_name: "Адмін" }), {
+        status: 201,
+      })
     }
     if (init?.method === "PUT") throw new Error("операції не записують")
     if (url.endsWith("/api/users")) return new Response(JSON.stringify([admin]))
@@ -674,8 +695,12 @@ test("admin replaces an executor's operations from the person form", async () =>
   await user.click((await screen.findAllByRole("link", { name: "Люди" }))[0])
   await user.click(await screen.findByRole("button", { name: "Редагувати Коваленко" }))
   const dialog = await screen.findByRole("dialog")
-  expect(await within(dialog).findByRole("button", { name: "Прибрати Балансування" })).toBeInTheDocument()
-  expect(within(dialog).queryByRole("combobox", { name: "Рівень Балансування" })).not.toBeInTheDocument()
+  expect(
+    await within(dialog).findByRole("button", { name: "Прибрати Балансування" }),
+  ).toBeInTheDocument()
+  expect(
+    within(dialog).queryByRole("combobox", { name: "Рівень Балансування" }),
+  ).not.toBeInTheDocument()
   await user.click(within(dialog).getByRole("combobox", { name: "Рівень кваліфікації" }))
   await user.click(await screen.findByRole("option", { name: "4" }))
   await user.click(within(dialog).getByRole("button", { name: "Зберегти" }))
@@ -689,7 +714,11 @@ test("manager edits executor operations and cannot register a person", async () 
     const url = String(input)
     if (url.endsWith("/api/auth/login")) {
       return new Response(
-        JSON.stringify({ token: "token", user: { ...admin, role_name: "Менеджер" }, pages: managerPages }),
+        JSON.stringify({
+          token: "token",
+          user: { ...admin, role_name: "Менеджер" },
+          pages: managerPages,
+        }),
       )
     }
     if (url.endsWith("/api/roles")) return new Response(JSON.stringify(roles))
@@ -718,7 +747,9 @@ test("manager edits executor operations and cannot register a person", async () 
   expect(screen.queryByRole("button", { name: "Зареєструвати" })).not.toBeInTheDocument()
   await user.click(await screen.findByRole("button", { name: "Редагувати Коваленко" }))
   const dialog = await screen.findByRole("dialog")
-  expect(await within(dialog).findByRole("button", { name: "Прибрати Балансування" })).toBeInTheDocument()
+  expect(
+    await within(dialog).findByRole("button", { name: "Прибрати Балансування" }),
+  ).toBeInTheDocument()
   await user.click(within(dialog).getByRole("button", { name: "Зберегти" }))
   await waitFor(() => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
@@ -731,7 +762,11 @@ test("manager sees an assigned disabled operation when editing a person", async 
     const url = String(input)
     if (url.endsWith("/api/auth/login")) {
       return new Response(
-        JSON.stringify({ token: "token", user: { ...admin, role_name: "Менеджер" }, pages: managerPages }),
+        JSON.stringify({
+          token: "token",
+          user: { ...admin, role_name: "Менеджер" },
+          pages: managerPages,
+        }),
       )
     }
     if (url.endsWith("/api/roles")) return new Response(JSON.stringify(roles))
@@ -777,7 +812,9 @@ test("editing a person shows an error when the operations catalog fails", async 
       return new Response(JSON.stringify({ detail: "Немає доступу." }), { status: 403 })
     }
     if (url.endsWith("/api/users/2/operations")) {
-      return new Response(JSON.stringify([{ operation_id: 2, code: "002", name: "Балансування", is_active: true }]))
+      return new Response(
+        JSON.stringify([{ operation_id: 2, code: "002", name: "Балансування", is_active: true }]),
+      )
     }
     if (url.endsWith("/api/users")) return new Response(JSON.stringify([executorPerson]))
     return new Response("[]")
@@ -789,7 +826,9 @@ test("editing a person shows an error when the operations catalog fails", async 
   await user.click(await screen.findByRole("button", { name: "Редагувати Коваленко" }))
   const dialog = await screen.findByRole("dialog")
   expect(await within(dialog).findByRole("alert")).toHaveTextContent("Немає доступу.")
-  expect(within(dialog).queryByRole("button", { name: "Прибрати Балансування" })).not.toBeInTheDocument()
+  expect(
+    within(dialog).queryByRole("button", { name: "Прибрати Балансування" }),
+  ).not.toBeInTheDocument()
   expect(within(dialog).queryByText(/вимкнена/)).not.toBeInTheDocument()
 })
 
@@ -831,7 +870,9 @@ test("changing an executor to another role keeps operations in place", async () 
   await user.click(await screen.findByRole("combobox", { name: "Роль Коваленко" }))
   await user.click(await screen.findByRole("option", { name: "Технолог" }))
 
-  expect(await screen.findByRole("combobox", { name: "Роль Коваленко" })).toHaveTextContent("Технолог")
+  expect(await screen.findByRole("combobox", { name: "Роль Коваленко" })).toHaveTextContent(
+    "Технолог",
+  )
   expect(calls).toEqual(["patch"])
 })
 
@@ -946,7 +987,8 @@ test("history dialog keeps the later person's response", async () => {
         ]),
       )
     }
-    if (url.endsWith("/api/users")) return new Response(JSON.stringify([executorPerson, other, admin]))
+    if (url.endsWith("/api/users"))
+      return new Response(JSON.stringify([executorPerson, other, admin]))
     return new Response("[]")
   })
 
@@ -978,7 +1020,11 @@ test("manager home links to people and keeps later modules closed", async () => 
     const url = String(input)
     if (url.endsWith("/api/auth/login")) {
       return new Response(
-        JSON.stringify({ token: "token", user: { ...admin, role_name: "Менеджер" }, pages: managerPages }),
+        JSON.stringify({
+          token: "token",
+          user: { ...admin, role_name: "Менеджер" },
+          pages: managerPages,
+        }),
       )
     }
     if (url.endsWith("/api/roles")) return new Response(JSON.stringify(roles))
@@ -1124,7 +1170,11 @@ test("admin creates a part and opens history", async () => {
       return new Response(JSON.stringify({ token: "token", user: admin, pages: adminPages }))
     }
     if (url.includes("/api/parts") && init?.method === "POST") {
-      const body = JSON.parse(String(init.body)) as { code: string; name: string; description?: string }
+      const body = JSON.parse(String(init.body)) as {
+        code: string
+        name: string
+        description?: string
+      }
       const created = {
         id: 1,
         code: body.code,
@@ -1177,7 +1227,7 @@ test("admin creates a part and opens history", async () => {
   await user.click(screen.getByRole("button", { name: "Зберегти" }))
   expect(await screen.findByRole("heading", { name: "Маршрут деталі" })).toBeInTheDocument()
   expect(screen.getByText("164-00-00-04 — Болт")).toBeInTheDocument()
-  expect(screen.getAllByText(/Кроків: 0/).length).toBeGreaterThan(0)
+  expect(screen.getAllByText(/Операцій: 0/).length).toBeGreaterThan(0)
   expect(screen.getByText(/Складність: не вказано/)).toBeInTheDocument()
   await user.click(screen.getByRole("button", { name: "Закрити" }))
   expect(screen.queryByRole("heading", { name: "Маршрут деталі" })).not.toBeInTheDocument()
@@ -1255,11 +1305,11 @@ test("admin opens a part route as labeled step cards", async () => {
   expect(screen.queryByRole("button", { name: "Прибрати" })).not.toBeInTheDocument()
   expect(screen.queryByRole("button", { name: "Зберегти маршрут" })).not.toBeInTheDocument()
   await user.click(screen.getByRole("button", { name: "Редагувати маршрут" }))
-  expect(screen.getByLabelText("Операція кроку 1")).toBeInTheDocument()
-  expect(screen.getByLabelText("Операція кроку 2")).toBeInTheDocument()
-  expect(screen.getByLabelText("Норма кроку 1")).toHaveValue("0.5")
-  expect(screen.getByLabelText("Норма кроку 2")).toHaveValue("5.3")
-  expect(screen.getByLabelText("Складність кроку 2")).toBeInTheDocument()
+  expect(screen.getByLabelText("Операція 1")).toBeInTheDocument()
+  expect(screen.getByLabelText("Операція 2")).toBeInTheDocument()
+  expect(screen.getByLabelText("Норма операції 1")).toHaveValue("0.5")
+  expect(screen.getByLabelText("Норма операції 2")).toHaveValue("5.3")
+  expect(screen.getByLabelText("Складність операції 2")).toBeInTheDocument()
   expect(screen.getAllByRole("button", { name: "Прибрати" })).toHaveLength(2)
   expect(screen.getByRole("button", { name: "Зберегти маршрут" })).toBeInTheDocument()
   await user.click(screen.getByRole("button", { name: "Скасувати" }))
@@ -1304,7 +1354,7 @@ test("admin sees a route load error instead of an empty route", async () => {
   await user.click(row!)
   expect(await screen.findByRole("heading", { name: "Маршрут деталі" })).toBeInTheDocument()
   expect(await screen.findByText("Немає доступу.")).toBeInTheDocument()
-  expect(screen.queryByText("Кроків ще немає.")).not.toBeInTheDocument()
+  expect(screen.queryByText("Операцій ще немає.")).not.toBeInTheDocument()
   expect(screen.queryByRole("button", { name: "Редагувати маршрут" })).not.toBeInTheDocument()
 })
 
@@ -1383,9 +1433,9 @@ test("admin sees a readable route history instead of clipped JSON", async () => 
   await user.click(await screen.findByRole("button", { name: "Дії 164-00-03-01" }))
   await user.click(screen.getByRole("menuitem", { name: "Історія" }))
   expect(await screen.findByText("Історія 164-00-03-01")).toBeInTheDocument()
-  expect(screen.getByText("Маршрут: немає кроків → Маршрут змінено")).toBeInTheDocument()
+  expect(screen.getByText("Маршрут: немає операцій → Маршрут змінено")).toBeInTheDocument()
   expect(
-    screen.getByText("Маршрут: немає кроків → 1. 002 · 0.5 хв; 2. 002 · 5.3 хв, скл. 2"),
+    screen.getByText("Маршрут: немає операцій → 1. 002 · 0.5 хв; 2. 002 · 5.3 хв, скл. 2"),
   ).toBeInTheDocument()
   expect(screen.queryByText(/\{"step_no"/)).not.toBeInTheDocument()
 })
@@ -1465,10 +1515,12 @@ test("admin adds an operation from the catalog", async () => {
   await user.type(screen.getByLabelText("Назва"), "Маркування")
   expect(screen.queryByLabelText("Код")).not.toBeInTheDocument()
   expect(screen.queryByLabelText("Складність")).not.toBeInTheDocument()
+  const invalidate = vi.spyOn(queryClient, "invalidateQueries")
   await user.click(screen.getByRole("button", { name: "Зберегти" }))
 
   expect(await screen.findByText("Маркування")).toBeInTheDocument()
   expect(screen.getByText("115")).toBeInTheDocument()
+  expect(invalidate).toHaveBeenCalledWith({ queryKey: ["accounting-history"] })
 })
 
 test("admin turns an operation off", async () => {
@@ -1489,7 +1541,9 @@ test("admin turns an operation off", async () => {
 
   render(<App />)
   await enterAsAdmin(user)
-  await user.click(await screen.findAllByRole("link", { name: "Операції" }).then((links) => links[0]))
+  await user.click(
+    await screen.findAllByRole("link", { name: "Операції" }).then((links) => links[0]),
+  )
   await user.click(await screen.findByRole("button", { name: "Видалити Балансування" }))
   await user.click(screen.getByRole("button", { name: "Видалити" }))
 
@@ -1556,8 +1610,12 @@ test("admin assigns an operation", async () => {
 
   render(<App />)
   await enterAsAdmin(user)
-  await user.click(await screen.findAllByRole("link", { name: "Виконавці" }).then((links) => links[0]))
-  expect(await screen.findByRole("columnheader", { name: "Рівень кваліфікації" })).toBeInTheDocument()
+  await user.click(
+    await screen.findAllByRole("link", { name: "Виконавці" }).then((links) => links[0]),
+  )
+  expect(
+    await screen.findByRole("columnheader", { name: "Рівень кваліфікації" }),
+  ).toBeInTheDocument()
   expect(screen.getByRole("cell", { name: "4" })).toBeInTheDocument()
   expect(screen.getByText("Операцій немає.")).toBeInTheDocument()
   expect(screen.getByRole("tab", { name: "Усі" })).toBeInTheDocument()
@@ -1565,11 +1623,15 @@ test("admin assigns an operation", async () => {
   const panel = await screen.findByRole("dialog")
   expect(within(panel).getByRole("heading", { name: "Операції виконавця" })).toBeInTheDocument()
   expect(await within(panel).findByText("Рівень кваліфікації: 4")).toBeInTheDocument()
-  expect(within(panel).queryByRole("combobox", { name: "Рівень Балансування" })).not.toBeInTheDocument()
+  expect(
+    within(panel).queryByRole("combobox", { name: "Рівень Балансування" }),
+  ).not.toBeInTheDocument()
   await user.click(await within(panel).findByRole("combobox", { name: "Операції" }))
   await user.click(await screen.findByRole("option", { name: /Балансування/ }))
   await user.click(screen.getByRole("button", { name: "Додати вибрані" }))
-  expect(await within(panel).findByRole("button", { name: "Прибрати Балансування" })).toBeInTheDocument()
+  expect(
+    await within(panel).findByRole("button", { name: "Прибрати Балансування" }),
+  ).toBeInTheDocument()
   await user.click(within(panel).getByRole("button", { name: "Зберегти" }))
 
   expect(await screen.findByText("Призначення збережено.")).toBeInTheDocument()
@@ -1626,15 +1688,21 @@ test("admin adds several operations to an executor at once", async () => {
 
   render(<App />)
   await enterAsAdmin(user)
-  await user.click(await screen.findAllByRole("link", { name: "Виконавці" }).then((links) => links[0]))
+  await user.click(
+    await screen.findAllByRole("link", { name: "Виконавці" }).then((links) => links[0]),
+  )
   await user.click(await screen.findByRole("cell", { name: "Коваленко" }))
   const panel = await screen.findByRole("dialog")
   await user.click(await within(panel).findByRole("combobox", { name: "Операції" }))
   await user.click(await screen.findByRole("option", { name: /Зачищення/ }))
   await user.click(screen.getByRole("option", { name: /Розмітка/ }))
-  expect(within(panel).queryByRole("button", { name: "Прибрати Зачищення" })).not.toBeInTheDocument()
+  expect(
+    within(panel).queryByRole("button", { name: "Прибрати Зачищення" }),
+  ).not.toBeInTheDocument()
   await user.click(screen.getByRole("button", { name: "Додати вибрані" }))
-  expect(await within(panel).findByRole("button", { name: "Прибрати Зачищення" })).toBeInTheDocument()
+  expect(
+    await within(panel).findByRole("button", { name: "Прибрати Зачищення" }),
+  ).toBeInTheDocument()
   expect(within(panel).getByRole("button", { name: "Прибрати Розмітка" })).toBeInTheDocument()
   await user.click(within(panel).getByRole("button", { name: "Зберегти" }))
   expect((await screen.findAllByText("Призначення збережено.")).length).toBeGreaterThan(0)
@@ -1689,14 +1757,18 @@ test("admin pastes an operation list and adds the ones that exist", async () => 
 
   render(<App />)
   await enterAsAdmin(user)
-  await user.click(await screen.findAllByRole("link", { name: "Виконавці" }).then((links) => links[0]))
+  await user.click(
+    await screen.findAllByRole("link", { name: "Виконавці" }).then((links) => links[0]),
+  )
   await user.click(await screen.findByRole("cell", { name: "Коваленко" }))
   const panel = await screen.findByRole("dialog")
   fireEvent.change(await within(panel).findByLabelText("Список операцій"), {
     target: { value: "Зачищення, Розмітка, різьбонарізування" },
   })
   await user.click(within(panel).getByRole("button", { name: "Додати зі списку" }))
-  expect(await within(panel).findByRole("button", { name: "Прибрати Зачищення" })).toBeInTheDocument()
+  expect(
+    await within(panel).findByRole("button", { name: "Прибрати Зачищення" }),
+  ).toBeInTheDocument()
   expect(within(panel).getByRole("button", { name: "Прибрати Розмітка" })).toBeInTheDocument()
   expect(within(panel).getByText("Додано 2. Не знайдено: різьбонарізування.")).toBeInTheDocument()
   await user.click(within(panel).getByRole("button", { name: "Зберегти" }))
@@ -1748,14 +1820,18 @@ test("admin searches and filters executors", async () => {
 
   render(<App />)
   await enterAsAdmin(user)
-  await user.click(await screen.findAllByRole("link", { name: "Виконавці" }).then((links) => links[0]))
+  await user.click(
+    await screen.findAllByRole("link", { name: "Виконавці" }).then((links) => links[0]),
+  )
   expect(await screen.findByText("Коваленко")).toBeInTheDocument()
   await user.type(screen.getByLabelText("Пошук виконавців"), "Бойко")
   expect(await screen.findByText("Бойко")).toBeInTheDocument()
   expect(screen.queryByText("Коваленко")).not.toBeInTheDocument()
-  expect(requests.some((url) => url.includes("q=%D0%91%D0%BE%D0%B9%D0%BA%D0%BE") || url.includes("q=Бойко"))).toBe(
-    true,
-  )
+  expect(
+    requests.some(
+      (url) => url.includes("q=%D0%91%D0%BE%D0%B9%D0%BA%D0%BE") || url.includes("q=Бойко"),
+    ),
+  ).toBe(true)
   await user.clear(screen.getByLabelText("Пошук виконавців"))
   await user.click(screen.getByRole("combobox", { name: "Фільтр за рівнем кваліфікації" }))
   await user.click(await screen.findByRole("option", { name: "4" }))
@@ -1799,13 +1875,17 @@ test("admin selects all visible operations in the combobox", async () => {
 
   render(<App />)
   await enterAsAdmin(user)
-  await user.click(await screen.findAllByRole("link", { name: "Виконавці" }).then((links) => links[0]))
+  await user.click(
+    await screen.findAllByRole("link", { name: "Виконавці" }).then((links) => links[0]),
+  )
   await user.click(await screen.findByRole("cell", { name: "Коваленко" }))
   const panel = await screen.findByRole("dialog")
   await user.click(await within(panel).findByRole("combobox", { name: "Операції" }))
   await user.click(screen.getByRole("button", { name: "Вибрати всі" }))
   await user.click(screen.getByRole("button", { name: "Додати вибрані" }))
-  expect(await within(panel).findByRole("button", { name: "Прибрати Балансування" })).toBeInTheDocument()
+  expect(
+    await within(panel).findByRole("button", { name: "Прибрати Балансування" }),
+  ).toBeInTheDocument()
   expect(within(panel).getByRole("button", { name: "Прибрати Зачищення" })).toBeInTheDocument()
   expect(within(panel).getByRole("button", { name: "Прибрати Розмітка" })).toBeInTheDocument()
 })
@@ -1845,7 +1925,9 @@ test("admin pages through many executors", async () => {
 
   render(<App />)
   await enterAsAdmin(user)
-  await user.click(await screen.findAllByRole("link", { name: "Виконавці" }).then((links) => links[0]))
+  await user.click(
+    await screen.findAllByRole("link", { name: "Виконавці" }).then((links) => links[0]),
+  )
   expect(await screen.findByText("Виконавець 01")).toBeInTheDocument()
   expect(screen.queryByText("Виконавець 21")).not.toBeInTheDocument()
   expect(screen.getByText("Сторінка 1 з 2")).toBeInTheDocument()
@@ -1880,10 +1962,14 @@ test("admin assignments without operations returns to the previous page after sa
             }
           : person,
       )
-      return new Response(JSON.stringify(people.find((person) => person.id === 21)?.operations ?? []))
+      return new Response(
+        JSON.stringify(people.find((person) => person.id === 21)?.operations ?? []),
+      )
     }
     if (url.includes("/api/users/21/operations")) {
-      return new Response(JSON.stringify(people.find((person) => person.id === 21)?.operations ?? []))
+      return new Response(
+        JSON.stringify(people.find((person) => person.id === 21)?.operations ?? []),
+      )
     }
     if (url.includes("/api/executors")) {
       const parsed = new URL(url, "http://local.test")
@@ -1908,7 +1994,9 @@ test("admin assignments without operations returns to the previous page after sa
 
   render(<App />)
   await enterAsAdmin(user)
-  await user.click(await screen.findAllByRole("link", { name: "Виконавці" }).then((links) => links[0]))
+  await user.click(
+    await screen.findAllByRole("link", { name: "Виконавці" }).then((links) => links[0]),
+  )
   await user.click(await screen.findByRole("tab", { name: "Без операцій" }))
   expect(await screen.findByText("Виконавець 01")).toBeInTheDocument()
   expect(screen.getByText("Сторінка 1 з 2")).toBeInTheDocument()
@@ -1966,7 +2054,9 @@ test("admin paste of already assigned operations says nothing new was added", as
 
   render(<App />)
   await enterAsAdmin(user)
-  await user.click(await screen.findAllByRole("link", { name: "Виконавці" }).then((links) => links[0]))
+  await user.click(
+    await screen.findAllByRole("link", { name: "Виконавці" }).then((links) => links[0]),
+  )
   await user.click(await screen.findByRole("cell", { name: "Коваленко" }))
   const panel = await screen.findByRole("dialog")
   fireEvent.change(await within(panel).findByLabelText("Список операцій"), {
@@ -2017,7 +2107,9 @@ test("admin keeps or removes an assigned disabled operation", async () => {
 
   render(<App />)
   await enterAsAdmin(user)
-  await user.click(await screen.findAllByRole("link", { name: "Виконавці" }).then((links) => links[0]))
+  await user.click(
+    await screen.findAllByRole("link", { name: "Виконавці" }).then((links) => links[0]),
+  )
   expect(await screen.findByText("039 Крышка · вимкнена")).toBeInTheDocument()
   await user.click(await screen.findByRole("cell", { name: "Коваленко" }))
   const panel = await screen.findByRole("dialog")
@@ -2066,7 +2158,9 @@ test("admin sees an error when the operations catalog for the filter fails", asy
 
   render(<App />)
   await enterAsAdmin(user)
-  await user.click(await screen.findAllByRole("link", { name: "Виконавці" }).then((links) => links[0]))
+  await user.click(
+    await screen.findAllByRole("link", { name: "Виконавці" }).then((links) => links[0]),
+  )
   expect(await screen.findByText("Коваленко")).toBeInTheDocument()
   expect(await screen.findByText("Немає доступу.")).toBeInTheDocument()
 })
@@ -2102,7 +2196,9 @@ test("executor operations row is clickable and the main row stays in tab order",
 
   render(<App />)
   await enterAsAdmin(user)
-  await user.click(await screen.findAllByRole("link", { name: "Виконавці" }).then((links) => links[0]))
+  await user.click(
+    await screen.findAllByRole("link", { name: "Виконавці" }).then((links) => links[0]),
+  )
   const extra = (await screen.findByText("Операцій немає.")).closest("tr")
   const main = screen.getByRole("cell", { name: "Коваленко" }).closest("tr")
   expect(main).toHaveAttribute("tabindex", "0")
@@ -2257,7 +2353,8 @@ test("admin parts without route returns to the previous page after saving the la
       const offset = Number(parsed.searchParams.get("offset") ?? "0")
       const limit = Number(parsed.searchParams.get("limit") ?? "50")
       const hasRoute = parsed.searchParams.get("has_route")
-      const visible = hasRoute === "false" ? parts.filter((part) => part.route_step_count === 0) : parts
+      const visible =
+        hasRoute === "false" ? parts.filter((part) => part.route_step_count === 0) : parts
       return new Response(
         JSON.stringify({
           items: visible.slice(offset, offset + limit),
@@ -2285,8 +2382,8 @@ test("admin parts without route returns to the previous page after saving the la
   await user.click(row!)
   expect(await screen.findByRole("heading", { name: "Маршрут деталі" })).toBeInTheDocument()
   await user.click(screen.getByRole("button", { name: "Редагувати маршрут" }))
-  await user.click(screen.getByRole("button", { name: "Додати крок" }))
-  await user.click(screen.getByLabelText("Операція кроку 1"))
+  await user.click(screen.getByRole("button", { name: "Додати операцію" }))
+  await user.click(screen.getByLabelText("Операція 1"))
   await user.click(await screen.findByRole("option", { name: "Балансування" }))
   await user.click(screen.getByRole("button", { name: "Зберегти маршрут" }))
   expect(await screen.findByText("Маршрут збережено.")).toBeInTheDocument()
@@ -2407,6 +2504,10 @@ test("admin opens tasks with part cards and filters", async () => {
   expect(await screen.findByText("FPN30-146-06 Патрубок · 6 шт")).toBeInTheDocument()
   expect(screen.getByRole("button", { name: "Додати деталі" })).toBeInTheDocument()
   expect(screen.getByRole("button", { name: "Не запущені 1" })).toBeInTheDocument()
+  expect(document.querySelector("header")).toHaveClass("sticky")
+  expect(
+    screen.getByRole("heading", { name: "Завдання" }).closest("[data-slot=tasks-toolbar]"),
+  ).toHaveClass("sticky")
 })
 
 test("executor takes a step, then closes it after the work", async () => {
@@ -2505,10 +2606,17 @@ test("executor takes a step, then closes it after the work", async () => {
   await enterAsAdmin(user)
 
   expect(await screen.findByText("Н-0001 · 164-00-00-04 Болт")).toBeInTheDocument()
-  expect(screen.getByRole("button", { name: "Взяв у роботу" })).toBeInTheDocument()
+  expect(screen.getByRole("button", { name: "Взяв у роботу" })).toHaveClass("min-h-12")
+  expect(screen.getByRole("button", { name: "Взяв у роботу" })).toHaveClass("max-[481px]:h-[76px]")
   expect(screen.queryByRole("button", { name: "Зробив" })).not.toBeInTheDocument()
+  const invalidate = vi.spyOn(queryClient, "invalidateQueries")
   await user.click(screen.getByRole("button", { name: "Взяв у роботу" }))
   expect(await screen.findByText("У роботі")).toBeInTheDocument()
+  expect(invalidate).toHaveBeenCalledWith({ queryKey: ["accounting-all"] })
+  expect(invalidate).toHaveBeenCalledWith({ queryKey: ["accounting"] })
+  expect(invalidate).toHaveBeenCalledWith({ queryKey: ["accounting-history"] })
+  expect(document.querySelector("p.text-\\[40px\\]")).toHaveTextContent("хв")
+  expect(screen.getByRole("button", { name: "Зробив" })).toHaveClass("max-[481px]:h-[76px]")
   expect(screen.queryByRole("button", { name: "Взяв у роботу" })).not.toBeInTheDocument()
   await user.click(screen.getByRole("button", { name: "Зробив" }))
   expect(await screen.findByRole("heading", { name: "Зробив" })).toBeInTheDocument()
@@ -2750,7 +2858,9 @@ test("executor sees a breakdown and cannot finish the step", async () => {
 
   expect(await screen.findByText("Н-0001 · 164-00-00-04 Болт")).toBeInTheDocument()
   expect(screen.getByText("Поломка")).toBeInTheDocument()
-  expect(screen.getByText("Крок на поломці. Закрити його можна після ремонту на «Завданнях».")).toBeInTheDocument()
+  expect(
+    screen.getByText("Операція на поломці. Закрити її можна після ремонту на «Завданнях»."),
+  ).toBeInTheDocument()
   expect(screen.queryByRole("button", { name: "Зробив" })).not.toBeInTheDocument()
 })
 
@@ -2777,6 +2887,9 @@ test("admin opens accounting with filters and page controls", async () => {
         ]),
       )
     }
+    if (url.includes("/api/accounting/history")) {
+      return new Response(JSON.stringify([]))
+    }
     if (url.includes("/api/orders")) {
       const parsed = new URL(url, "http://local")
       const status = parsed.searchParams.get("status")
@@ -2794,12 +2907,18 @@ test("admin opens accounting with filters and page controls", async () => {
                 quantity: 40,
                 planned_on: "2026-12-21",
                 status: "done",
+                hot: false,
+                project: "Цех",
+                material: "ст 45",
                 qty_current: 38,
                 qty_scrap: 2,
                 qty_finished: 38,
                 current_step_no: null,
                 current_operation: null,
                 current_assignee: null,
+                last_handoff_step_no: null,
+                last_handoff_from: null,
+                last_handoff_to: null,
                 created_at: "2026-12-21T08:00:00+00:00",
                 steps: [
                   {
@@ -2816,7 +2935,7 @@ test("admin opens accounting with filters and page controls", async () => {
                     qty_in: 40,
                     qty_good: 38,
                     qty_scrap: 2,
-                    scrap_note: "",
+                    scrap_note: "Розмір",
                     planned_minutes: "400",
                     assignee_id: 8,
                     assignee_name: "Бахмач",
@@ -2839,17 +2958,52 @@ test("admin opens accounting with filters and page controls", async () => {
                 quantity: 12,
                 planned_on: "2026-12-21",
                 status: "in_progress",
+                hot: false,
+                project: "Цех",
+                material: "",
                 qty_current: 12,
                 qty_scrap: 0,
                 qty_finished: null,
                 current_step_no: 1,
                 current_operation: "002 Балансування",
                 current_assignee: "Бахмач",
+                last_handoff_step_no: null,
+                last_handoff_from: null,
+                last_handoff_to: null,
                 created_at: "2026-12-21T09:00:00+00:00",
-                steps: [],
+                steps: [
+                  {
+                    id: 21,
+                    order_id: 2,
+                    order_number: "Н-0002",
+                    part_code: "164-00-00-04",
+                    part_name: "Болт",
+                    step_no: 1,
+                    operation_id: 2,
+                    operation_code: "002",
+                    operation_name: "Балансування",
+                    norm_minutes: "10",
+                    qty_in: 12,
+                    qty_good: null,
+                    qty_scrap: null,
+                    scrap_note: "",
+                    planned_minutes: "120",
+                    assignee_id: 8,
+                    assignee_name: "Бахмач",
+                    status: "assigned",
+                    assigned_at: "2026-12-21T09:00:00+00:00",
+                    started_at: null,
+                    clock_started_at: null,
+                    finished_at: null,
+                    broken: false,
+                    spent_minutes: 0,
+                  },
+                ],
               },
             ]
-      return new Response(JSON.stringify({ items, total: items.length ? 51 : 0, limit: 50, offset: 0 }))
+      return new Response(
+        JSON.stringify({ items, total: items.length ? 51 : 0, limit: 50, offset: 0 }),
+      )
     }
     return new Response("[]")
   })
@@ -2859,16 +3013,29 @@ test("admin opens accounting with filters and page controls", async () => {
   await user.click(screen.getAllByRole("link", { name: "Облік" })[0])
 
   expect(await screen.findByRole("heading", { name: "Облік" })).toBeInTheDocument()
+  expect(await screen.findByRole("tab", { name: "Зведення" })).toBeInTheDocument()
+  expect(screen.getByRole("tab", { name: "Наряди" })).toBeInTheDocument()
+  expect(screen.getByRole("tab", { name: "Деталі" })).toBeInTheDocument()
+  expect(screen.getByRole("tab", { name: "Виконавці" })).toBeInTheDocument()
+  expect(screen.getByRole("tab", { name: "Проєкти" })).toBeInTheDocument()
+  expect(screen.getByRole("tab", { name: "Історія" })).toBeInTheDocument()
+  expect(await screen.findByText("Готовність відкритих")).toBeInTheDocument()
+  expect(screen.getAllByText("0%").length).toBeGreaterThan(0)
+
+  await user.click(screen.getByRole("tab", { name: "Наряди" }))
   expect(await screen.findByText("Н-0001")).toBeInTheDocument()
   expect(screen.getByText("Н-0002")).toBeInTheDocument()
-  expect(screen.getAllByText("164-00-00-04 · Болт")).toHaveLength(2)
+  expect(screen.getAllByText("164-00-00-04 · Болт").length).toBeGreaterThan(0)
   expect(screen.getByText("38 / 2")).toBeInTheDocument()
   expect(screen.getByText("12 / 0")).toBeInTheDocument()
   expect(screen.queryByText("null / 0")).not.toBeInTheDocument()
-  expect(screen.getByText("Взяв: 21.12.2026, 10:10:00")).toBeInTheDocument()
-  expect(screen.getByText("Передав: 21.12.2026, 11:10:00")).toBeInTheDocument()
-  expect(screen.getByText("Робота: 60 хв")).toBeInTheDocument()
-  expect(screen.getByText("У нормі")).toBeInTheDocument()
+  await user.click(screen.getByText("Н-0001"))
+  const orderSheet = await screen.findByRole("dialog")
+  expect(orderSheet).toHaveTextContent("Н-0001")
+  expect(orderSheet).toHaveTextContent("Балансування")
+  expect(orderSheet).toHaveTextContent("факт 60 хв")
+  expect(orderSheet).toHaveTextContent("у нормі")
+  await user.click(screen.getByRole("button", { name: "Закрити" }))
   expect(screen.getByRole("link", { name: "На наступну сторінку" })).toBeInTheDocument()
 
   await user.click(screen.getByRole("combobox", { name: "Фільтр стану" }))
@@ -2939,7 +3106,8 @@ test("admin opens compact overview with load bars", async () => {
       const parsed = new URL(url, "http://local")
       const status = parsed.searchParams.get("status")
       const unassigned = parsed.searchParams.get("unassigned")
-      const total = unassigned === "true" ? 3 : status === "paused" ? 1 : status === "in_progress" ? 5 : 6
+      const total =
+        unassigned === "true" ? 3 : status === "paused" ? 1 : status === "in_progress" ? 5 : 6
       return new Response(JSON.stringify({ items: [], total, limit: 1, offset: 0 }))
     }
     return new Response("[]")
@@ -2962,9 +3130,11 @@ test("admin opens compact overview with load bars", async () => {
   expect(screen.getByText("Понад 960").closest("[data-slot=card]")).toHaveTextContent("1")
   expect(screen.getByText("Цех зараз")).toBeInTheDocument()
   expect(screen.queryByText("Маршрути довідника")).not.toBeInTheDocument()
-  expect(screen.queryByRole("img", { name: "Маршрути довідника: 8 з маршрутом, 2 без маршруту" })).not.toBeInTheDocument()
-  expect(await screen.findByRole("img", { name: "Бахмач: 120 з 960 хв" })).toBeInTheDocument()
-  expect(screen.getByRole("img", { name: "Прийма: 1100 з 960 хв" })).toBeInTheDocument()
+  expect(
+    screen.queryByRole("img", { name: "Маршрути довідника: 8 з маршрутом, 2 без маршруту" }),
+  ).not.toBeInTheDocument()
+  expect(await screen.findByRole("img", { name: "Бахмач: 120 хв, 1 операція, 12,5%" })).toBeInTheDocument()
+  expect(screen.getByRole("img", { name: "Прийма: 1100 хв, 4 операції, 114,6%" })).toBeInTheDocument()
   expect(screen.getByText("Відпустка")).toBeInTheDocument()
   expect(screen.getByText("Понад ліміт")).toBeInTheDocument()
 
@@ -3039,11 +3209,13 @@ test("overview counters refresh after a catalog route is saved", async () => {
   expect(await screen.findByRole("cell", { name: "P-007" })).toBeInTheDocument()
   await user.click(screen.getByRole("cell", { name: "P-007" }).closest("tr")!)
   await user.click(screen.getByRole("button", { name: "Редагувати маршрут" }))
-  await user.click(screen.getByRole("button", { name: "Додати крок" }))
-  await user.click(screen.getByLabelText("Операція кроку 1"))
+  await user.click(screen.getByRole("button", { name: "Додати операцію" }))
+  await user.click(screen.getByLabelText("Операція 1"))
   await user.click(await screen.findByRole("option", { name: "Балансування" }))
+  const invalidate = vi.spyOn(queryClient, "invalidateQueries")
   await user.click(screen.getByRole("button", { name: "Зберегти маршрут" }))
   expect((await screen.findAllByText("Маршрут збережено.")).length).toBeGreaterThan(0)
+  expect(invalidate).toHaveBeenCalledWith({ queryKey: ["accounting-history"] })
   await user.click(screen.getByRole("button", { name: "Закрити" }))
 
   await user.click(screen.getAllByRole("link", { name: "Огляд" })[0])
@@ -3079,6 +3251,15 @@ test("parts route select shows operations created by import", async () => {
     errors: [],
     inserted: 0,
     updated: 0,
+    complexity_null: 0,
+    norm_zero: 0,
+    new_part_items: [],
+    updated_part_items: [],
+    renamed_part_items: [],
+    absent_part_items: [],
+    warning_items: [],
+    error_items: [],
+    preview_token: "preview-token",
   }
   let operations = [sampleOperation]
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
@@ -3110,8 +3291,8 @@ test("parts route select shows operations created by import", async () => {
   expect(await screen.findByRole("cell", { name: "P-007" })).toBeInTheDocument()
   await user.click(screen.getByRole("cell", { name: "P-007" }).closest("tr")!)
   await user.click(screen.getByRole("button", { name: "Редагувати маршрут" }))
-  await user.click(screen.getByRole("button", { name: "Додати крок" }))
-  await user.click(screen.getByLabelText("Операція кроку 1"))
+  await user.click(screen.getByRole("button", { name: "Додати операцію" }))
+  await user.click(screen.getByLabelText("Операція 1"))
   expect(await screen.findByRole("option", { name: "Балансування" })).toBeInTheDocument()
   expect(screen.queryByRole("option", { name: "Нова операція" })).not.toBeInTheDocument()
   await user.keyboard("{Escape}")
@@ -3123,15 +3304,16 @@ test("parts route select shows operations created by import", async () => {
   })
   await user.upload(screen.getByLabelText("Файл Excel"), file)
   await user.click(screen.getByRole("button", { name: "Переглянути" }))
-  await user.click(await screen.findByRole("button", { name: "Оновити довідник" }))
+  await user.click(await screen.findByRole("button", { name: /Оновити довідник/ }))
+  await user.click(await screen.findByRole("button", { name: "Так, оновити" }))
   expect(await screen.findByText("Довідник оновлено: нових 0, змінених 1.")).toBeInTheDocument()
 
   await user.click(screen.getAllByRole("link", { name: "Деталі" })[0])
   expect(await screen.findByRole("cell", { name: "P-007" })).toBeInTheDocument()
   await user.click(screen.getByRole("cell", { name: "P-007" }).closest("tr")!)
   await user.click(screen.getByRole("button", { name: "Редагувати маршрут" }))
-  await user.click(screen.getByRole("button", { name: "Додати крок" }))
-  await user.click(screen.getByLabelText("Операція кроку 1"))
+  await user.click(screen.getByRole("button", { name: "Додати операцію" }))
+  await user.click(screen.getByLabelText("Операція 1"))
   expect(await screen.findByRole("option", { name: "Нова операція" })).toBeInTheDocument()
 })
 
@@ -3152,6 +3334,15 @@ test("assignments operation filter shows operations created by import", async ()
     errors: [],
     inserted: 0,
     updated: 0,
+    complexity_null: 0,
+    norm_zero: 0,
+    new_part_items: [],
+    updated_part_items: [],
+    renamed_part_items: [],
+    absent_part_items: [],
+    warning_items: [],
+    error_items: [],
+    preview_token: "preview-token",
   }
   let operations = [sampleOperation]
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
@@ -3178,7 +3369,9 @@ test("assignments operation filter shows operations created by import", async ()
 
   render(<App />)
   await enterAsAdmin(user)
-  await user.click(await screen.findAllByRole("link", { name: "Виконавці" }).then((links) => links[0]))
+  await user.click(
+    await screen.findAllByRole("link", { name: "Виконавці" }).then((links) => links[0]),
+  )
   expect(await screen.findByRole("heading", { name: "Виконавці" })).toBeInTheDocument()
   await user.click(screen.getByRole("combobox", { name: "Фільтр за операцією" }))
   expect(await screen.findByRole("option", { name: "002 — Балансування" })).toBeInTheDocument()
@@ -3191,12 +3384,15 @@ test("assignments operation filter shows operations created by import", async ()
   })
   await user.upload(screen.getByLabelText("Файл Excel"), file)
   await user.click(screen.getByRole("button", { name: "Переглянути" }))
-  await user.click(await screen.findByRole("button", { name: "Оновити довідник" }))
+  await user.click(await screen.findByRole("button", { name: /Оновити довідник/ }))
+  await user.click(await screen.findByRole("button", { name: "Так, оновити" }))
   expect(
     (await screen.findAllByText("Довідник оновлено: нових 0, змінених 1.")).length,
   ).toBeGreaterThan(0)
 
-  await user.click(await screen.findAllByRole("link", { name: "Виконавці" }).then((links) => links[0]))
+  await user.click(
+    await screen.findAllByRole("link", { name: "Виконавці" }).then((links) => links[0]),
+  )
   expect(await screen.findByRole("heading", { name: "Виконавці" })).toBeInTheDocument()
   await user.click(screen.getByRole("combobox", { name: "Фільтр за операцією" }))
   expect(await screen.findByRole("option", { name: "009 — Нова операція" })).toBeInTheDocument()
@@ -3219,6 +3415,75 @@ test("admin previews a catalog file and updates routes", async () => {
     errors: [],
     inserted: 0,
     updated: 0,
+    complexity_null: 1,
+    norm_zero: 1,
+    new_part_items: [
+      {
+        code: "NEW-01",
+        name: "Кронштейн",
+        part_id: null,
+        note: "нова деталь",
+        route_diff: {
+          summary: "Було 0 операцій, стане 1 операція.",
+          steps: [
+            {
+              kind: "added",
+              step_no: 1,
+              operation_name: "Відрізна",
+              norm_before: null,
+              norm_after: "2",
+              complexity_before: null,
+              complexity_after: 1,
+            },
+          ],
+        },
+      },
+    ],
+    updated_part_items: [
+      {
+        code: "P-007",
+        name: "Вал",
+        part_id: 7,
+        note: "оновлення",
+        route_diff: {
+          summary: "Було 1 операція, стане 1 операція.",
+          steps: [
+            {
+              kind: "changed",
+              step_no: 1,
+              operation_name: "Балансування",
+              norm_before: "1",
+              norm_after: "9",
+              complexity_before: 2,
+              complexity_after: 2,
+            },
+          ],
+        },
+      },
+    ],
+    renamed_part_items: [
+      {
+        code: "VAR-01·Шайба",
+        name: "Шайба",
+        part_id: 8,
+        note: "було VAR-01#2",
+        route_diff: { summary: "Було 1 операція, стане 1 операція.", steps: [] },
+      },
+    ],
+    absent_part_items: [
+      { code: "OLD-01", name: "Кришка", part_id: 9, note: "немає у файлі", route_diff: null },
+    ],
+    warning_items: [
+      {
+        code: "WRN-01",
+        name: "Ребро",
+        part_id: 10,
+        note: "нульова норма",
+        route_diff: { summary: "Було 1 операція, стане 1 операція.", steps: [] },
+      },
+    ],
+    error_items: [],
+    preview_token: "preview-token",
   }
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const url = String(input)
@@ -3242,6 +3507,13 @@ test("admin previews a catalog file and updates routes", async () => {
   await user.click(screen.getAllByRole("link", { name: "Імпорт" })[0])
 
   expect(await screen.findByRole("heading", { name: "Імпорт" })).toBeInTheDocument()
+  expect(screen.getByRole("button", { name: "Вивантажити довідник" })).toBeInTheDocument()
+  expect(screen.getByRole("button", { name: "Завантажити шаблон" })).toBeInTheDocument()
+  expect(screen.getByText("Журнал імпорту")).toBeInTheDocument()
+  expect(await screen.findByText("Ще не було успішного застосування.")).toBeInTheDocument()
+  expect(
+    screen.getByText("Перетягніть файл .xlsx до 5 МБ або оберіть його нижче."),
+  ).toBeInTheDocument()
   const file = new File(["xlsx"], "catalog.xlsx", {
     type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   })
@@ -3251,8 +3523,156 @@ test("admin previews a catalog file and updates routes", async () => {
   expect(await screen.findByText("Нових деталей")).toBeInTheDocument()
   expect(screen.getByText("Нових деталей").closest("div")).toHaveTextContent("1")
   expect(screen.getByText("Перейменованих кодів").closest("div")).toHaveTextContent("1")
-  await user.click(screen.getByRole("button", { name: "Оновити довідник" }))
+  expect(screen.getByText("Рядків у файлі").closest("div")).toHaveTextContent("2")
+  expect(screen.getByText("Операцій").closest("div")).toHaveTextContent("2")
+  expect(screen.getByText("Операцій маршрутів").closest("div")).toHaveTextContent("2")
+  expect(
+    screen.getByText(
+      "Відкриті завдання мають скопійований маршрут. Оновлення довідника їх не змінить.",
+    ),
+  ).toBeInTheDocument()
+  expect(screen.getByRole("tab", { name: "Змінені · 1" })).toBeInTheDocument()
+  expect(screen.getByText("1 → 9")).toBeInTheDocument()
+  await user.click(screen.getByRole("tab", { name: "Нові · 1" }))
+  expect(await screen.findByText("NEW-01")).toBeInTheDocument()
+  expect(screen.getByLabelText("Режим оновлення")).toBeInTheDocument()
+  expect(screen.getByLabelText("Увімкнути вимкнені деталі й операції")).toBeInTheDocument()
+  const invalidate = vi.spyOn(queryClient, "invalidateQueries")
+  await user.click(screen.getByRole("button", { name: /Оновити довідник/ }))
+  expect(await screen.findByRole("heading", { name: "Оновити довідник?" })).toBeInTheDocument()
+  await user.click(screen.getByRole("button", { name: "Так, оновити" }))
   expect(await screen.findByText("Довідник оновлено: нових 1, змінених 1.")).toBeInTheDocument()
+  expect(invalidate).toHaveBeenCalledWith({ queryKey: ["accounting-all"] })
+  expect(invalidate).toHaveBeenCalledWith({ queryKey: ["accounting"] })
+  expect(invalidate).toHaveBeenCalledWith({ queryKey: ["accounting-history"] })
+})
+
+test("import preview asks to review again after a stale token", async () => {
+  const user = userEvent.setup()
+  const preview = {
+    rows: 1,
+    parts: 1,
+    operations: 1,
+    steps: 1,
+    collapsed_routes: 0,
+    new_parts: 1,
+    updated_parts: 0,
+    unchanged_parts: 0,
+    renamed_parts: 0,
+    absent_parts: 0,
+    new_operations: 0,
+    errors: [],
+    inserted: 0,
+    updated: 0,
+    complexity_null: 0,
+    norm_zero: 0,
+    new_part_items: [],
+    updated_part_items: [],
+    renamed_part_items: [],
+    absent_part_items: [],
+    warning_items: [],
+    error_items: [],
+    preview_token: "preview-token",
+  }
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const url = String(input)
+    if (url.endsWith("/api/auth/login")) {
+      return new Response(JSON.stringify({ token: "token", user: admin, pages: adminPages }))
+    }
+    if (url.endsWith("/api/parts/import/preview") && init?.method === "POST") {
+      return new Response(JSON.stringify(preview))
+    }
+    if (url.endsWith("/api/parts/import") && init?.method === "POST") {
+      return new Response(
+        JSON.stringify({ detail: "Файл або довідник змінився. Перегляньте файл ще раз." }),
+        { status: 409 },
+      )
+    }
+    if (url.endsWith("/api/roles")) return new Response(JSON.stringify(roles))
+    if (url.endsWith("/api/users")) return new Response(JSON.stringify([admin]))
+    return new Response("[]")
+  })
+
+  render(<App />)
+  await enterAsAdmin(user)
+  await user.click(screen.getAllByRole("link", { name: "Імпорт" })[0])
+  const file = new File(["xlsx"], "catalog.xlsx", {
+    type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  })
+  await user.upload(screen.getByLabelText("Файл Excel"), file)
+  await user.click(screen.getByRole("button", { name: "Переглянути" }))
+  await user.click(await screen.findByRole("button", { name: /Оновити довідник/ }))
+  await user.click(await screen.findByRole("button", { name: "Так, оновити" }))
+  expect(
+    await screen.findByText("Файл або довідник змінився. Перегляньте файл ще раз."),
+  ).toBeInTheDocument()
+  expect(screen.queryByRole("button", { name: /Оновити довідник/ })).toBeDisabled()
+})
+
+test("import occupied code offers opening the holding part", async () => {
+  const user = userEvent.setup()
+  const preview = {
+    rows: 1,
+    parts: 1,
+    operations: 1,
+    steps: 1,
+    collapsed_routes: 0,
+    new_parts: 0,
+    updated_parts: 0,
+    unchanged_parts: 0,
+    renamed_parts: 0,
+    absent_parts: 0,
+    new_operations: 0,
+    errors: ["Код HOLD-01 уже є."],
+    inserted: 0,
+    updated: 0,
+    complexity_null: 0,
+    norm_zero: 0,
+    new_part_items: [],
+    updated_part_items: [],
+    renamed_part_items: [],
+    absent_part_items: [],
+    warning_items: [],
+    error_items: [
+      {
+        message: "Код HOLD-01 уже є.",
+        kind: "occupied_code",
+        code: "HOLD-01",
+        holder_part_id: 11,
+        holder_code: "HOLD-01",
+        holder_name: "Чужа",
+      },
+    ],
+    preview_token: "preview-token",
+  }
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const url = String(input)
+    if (url.endsWith("/api/auth/login")) {
+      return new Response(JSON.stringify({ token: "token", user: admin, pages: adminPages }))
+    }
+    if (url.endsWith("/api/parts/import/preview") && init?.method === "POST") {
+      return new Response(JSON.stringify(preview))
+    }
+    if (url.endsWith("/api/roles")) return new Response(JSON.stringify(roles))
+    if (url.endsWith("/api/users")) return new Response(JSON.stringify([admin]))
+    return new Response("[]")
+  })
+
+  render(<App />)
+  await enterAsAdmin(user)
+  await user.click(screen.getAllByRole("link", { name: "Імпорт" })[0])
+  const file = new File(["xlsx"], "catalog.xlsx", {
+    type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  })
+  await user.upload(screen.getByLabelText("Файл Excel"), file)
+  await user.click(screen.getByRole("button", { name: "Переглянути" }))
+  expect(
+    await screen.findByText("Код HOLD-01 уже тримає деталь HOLD-01 · Чужа."),
+  ).toBeInTheDocument()
+  expect(screen.getByRole("link", { name: "Відкрити деталь" })).toHaveAttribute(
+    "href",
+    "/parts?part=11&q=HOLD-01",
+  )
 })
 
 test("parts orders and accounting follow a changed url filter", async () => {
@@ -3333,12 +3753,18 @@ test("parts orders and accounting follow a changed url filter", async () => {
   await enterAsAdmin(user)
   await user.click(screen.getAllByRole("link", { name: "Деталі" })[0])
   expect(await screen.findByRole("heading", { name: "Деталі" })).toBeInTheDocument()
-  expect(screen.getByRole("tab", { name: "Будь-який маршрут" })).toHaveAttribute("aria-selected", "true")
+  expect(screen.getByRole("tab", { name: "Будь-який маршрут" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  )
   await act(async () => {
     window.history.pushState({}, "", "/parts?has_route=false")
     window.dispatchEvent(new PopStateEvent("popstate"))
   })
-  expect(await screen.findByRole("tab", { name: "Без маршруту" })).toHaveAttribute("aria-selected", "true")
+  expect(await screen.findByRole("tab", { name: "Без маршруту" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  )
 
   await user.click(screen.getAllByRole("link", { name: "Завдання" })[0])
   expect(await screen.findByRole("heading", { name: "Завдання" })).toBeInTheDocument()
@@ -3349,12 +3775,47 @@ test("parts orders and accounting follow a changed url filter", async () => {
 
   await user.click(screen.getAllByRole("link", { name: "Облік" })[0])
   expect(await screen.findByRole("heading", { name: "Облік" })).toBeInTheDocument()
+  await user.click(await screen.findByRole("tab", { name: "Наряди" }))
   expect(screen.getByRole("combobox", { name: "Фільтр стану" })).toHaveTextContent("Усі")
   await act(async () => {
     window.history.pushState({}, "", "/accounting?status=paused")
     window.dispatchEvent(new PopStateEvent("popstate"))
   })
-  expect(await screen.findByRole("combobox", { name: "Фільтр стану" })).toHaveTextContent("Призупинені")
+  expect(await screen.findByRole("combobox", { name: "Фільтр стану" })).toHaveTextContent(
+    "Призупинені",
+  )
+})
+
+test("parts page opens a part from the import query", async () => {
+  const user = userEvent.setup()
+  const part = {
+    id: 11,
+    code: "HOLD-01",
+    name: "Чужа",
+    description: "",
+    is_active: true,
+    route_step_count: 0,
+    max_complexity: null as number | null,
+    created_at: "2026-03-18T10:00:00Z",
+    updated_at: "2026-03-18T10:00:00Z",
+  }
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    const url = String(input)
+    if (url.endsWith("/api/auth/login")) {
+      return new Response(JSON.stringify({ token: "token", user: admin, pages: adminPages }))
+    }
+    if (url.match(/\/api\/parts\/11\/route/)) return new Response("[]")
+    if (url.includes("/api/parts")) {
+      return new Response(JSON.stringify({ items: [part], total: 1, limit: 50, offset: 0 }))
+    }
+    if (url.includes("/api/operations")) return new Response("[]")
+    return new Response("[]")
+  })
+
+  window.history.pushState({}, "", "/parts?part=11&q=HOLD-01")
+  render(<App />)
+  await enterAsAdmin(user)
+  expect(await screen.findByText("HOLD-01 — Чужа")).toBeInTheDocument()
 })
 
 test("overview shows dashes instead of skeletons when requests fail", async () => {
@@ -3377,9 +3838,54 @@ test("overview shows dashes instead of skeletons when requests fail", async () =
   render(<App />)
   await enterAsAdmin(user)
   await user.click(screen.getAllByRole("link", { name: "Огляд" })[0])
-  expect(await screen.findByText("Не вдалося завантажити огляд.", {}, { timeout: 4000 })).toBeInTheDocument()
+  expect(
+    await screen.findByText("Не вдалося завантажити огляд.", {}, { timeout: 4000 }),
+  ).toBeInTheDocument()
   expect(screen.getByRole("link", { name: "З маршрутом: —" })).toBeInTheDocument()
-  expect(screen.getByRole("link", { name: "З маршрутом: —" }).querySelector("[data-slot=skeleton]")).toBeNull()
-  expect(screen.getByText("Вільні").closest("[data-slot=card]")?.querySelector("[data-slot=skeleton]")).toBeNull()
+  expect(
+    screen.getByRole("link", { name: "З маршрутом: —" }).querySelector("[data-slot=skeleton]"),
+  ).toBeNull()
+  expect(
+    screen.getByText("Вільні").closest("[data-slot=card]")?.querySelector("[data-slot=skeleton]"),
+  ).toBeNull()
   expect(screen.getByText("Вільні").closest("[data-slot=card]")).toHaveTextContent("—")
+})
+
+test("import history shows Kyiv time", async () => {
+  const user = userEvent.setup()
+  const createdAt = "2026-12-23T14:50:11+00:00"
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    const url = String(input)
+    if (url.endsWith("/api/auth/login")) {
+      return new Response(
+        JSON.stringify({
+          token: "token",
+          user: admin,
+          pages: adminPages,
+        }),
+      )
+    }
+    if (url.endsWith("/api/parts/import/history")) {
+      return new Response(
+        JSON.stringify([
+          {
+            id: 1,
+            created_at: createdAt,
+            actor_id: 1,
+            filename: "catalog.xlsx",
+            mode: "all",
+            reactivate: false,
+            inserted: 1,
+            updated_parts: 0,
+            new_operations: 0,
+          },
+        ]),
+      )
+    }
+    return new Response("[]")
+  })
+  render(<App />)
+  await enterAsAdmin(user)
+  await user.click(screen.getAllByRole("link", { name: "Імпорт" })[0])
+  expect(await screen.findByText(formatWhen(createdAt))).toBeInTheDocument()
 })

@@ -147,6 +147,7 @@ export function AssignmentsPage({ token, page }: PageProps) {
       toast.success("Призначення збережено.")
       await syncExecutorsPage()
       await queryClient.invalidateQueries({ queryKey: ["executor-operations", person?.id] })
+      await queryClient.invalidateQueries({ queryKey: ["accounting-history"] })
     },
     onError: (error: Error) => {
       toast.error(error.message)
@@ -229,7 +230,7 @@ export function AssignmentsPage({ token, page }: PageProps) {
   )
 
   return (
-    <div className="mx-auto flex w-full max-w-6xl flex-col gap-8 px-6 py-10">
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 py-4 sm:px-6">
       <PageHeading title={page.title} />
       <div className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-3">

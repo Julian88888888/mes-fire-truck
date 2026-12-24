@@ -382,7 +382,7 @@ async def replace_part_route(
     operation_ids: set[int] = set()
     for item in payload:
         if item.step_no in seen_steps:
-            raise HTTPException(status_code=422, detail="Номер кроку вже є в маршруті.")
+            raise HTTPException(status_code=422, detail="Номер операції вже є в маршруті.")
         seen_steps.add(item.step_no)
         operation_ids.add(item.operation_id)
         if item.norm_minutes < Decimal("0"):

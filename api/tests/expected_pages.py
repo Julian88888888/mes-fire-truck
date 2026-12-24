@@ -75,6 +75,7 @@ ADMIN_PAGES = [
         "path": "/accounting",
         "title": "Облік",
         "routes": [
+            "accounting.history",
             "orders.list",
             "orders.load",
             "orders.read",
@@ -96,7 +97,10 @@ ADMIN_PAGES = [
         "title": "Імпорт",
         "routes": [
             "parts.import",
+            "parts.import.export",
+            "parts.import.history",
             "parts.import.preview",
+            "parts.import.template",
         ],
     },
 ]

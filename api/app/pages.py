@@ -43,6 +43,7 @@ _ORDER_ROUTES = frozenset(
 )
 _ACCOUNTING_ROUTES = frozenset(
     {
+        "accounting.history",
         "orders.list",
         "orders.read",
         "orders.load",
@@ -71,6 +72,9 @@ _PART_IMPORT_ROUTES = frozenset(
     {
         "parts.import.preview",
         "parts.import",
+        "parts.import.export",
+        "parts.import.history",
+        "parts.import.template",
     }
 )
 _PEOPLE_ADMIN = frozenset(

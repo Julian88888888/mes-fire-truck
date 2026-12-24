@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useState } from "react"
 
+import { queryClient } from "@/api/query-client"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
@@ -122,6 +123,7 @@ export function OperationsPage({ token, page }: PageProps) {
       return
     }
     closeForm()
+    await queryClient.invalidateQueries({ queryKey: ["accounting-history"] })
     await reload()
   }
 
@@ -137,13 +139,14 @@ export function OperationsPage({ token, page }: PageProps) {
       return
     }
     setRemoving(null)
+    await queryClient.invalidateQueries({ queryKey: ["accounting-history"] })
     await reload()
   }
 
   const formOpen = creating || editing !== null
 
   return (
-    <div className="mx-auto flex w-full max-w-6xl flex-col gap-8 px-6 py-10">
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 py-4 sm:px-6">
       <PageHeading title={page.title} />
       <div className="flex flex-wrap items-end gap-3">
         <div className="grid min-w-56 gap-2">

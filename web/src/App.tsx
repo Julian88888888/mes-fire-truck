@@ -127,7 +127,7 @@ function Login({ onEnter }: { onEnter: (token: string, user: Person, pages: AppP
   return (
     <main className="mx-auto flex min-h-svh max-w-md flex-col justify-center gap-6 px-6 py-16">
       <div className="grid gap-2">
-        <h1 className="font-heading text-2xl font-medium tracking-tight">Вхід</h1>
+        <h1 className="font-heading text-[18px] font-medium tracking-tight">Вхід</h1>
         <p className="text-sm text-muted-foreground">Введіть код працівника.</p>
       </div>
       <Card>

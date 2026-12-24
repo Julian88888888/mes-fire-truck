@@ -63,7 +63,7 @@ export function OrderDraftTable({
           {rows.map((row, index) => (
             <TableRow
               key={index}
-              className={cn("hover:bg-transparent", row.hot && "bg-[var(--task-sel)] text-[var(--task-sel-fg)]")}
+              className={cn("hover:bg-transparent", row.hot && "bg-state-sel text-state-sel-fg")}
             >
               <TableCell className="border border-border bg-muted/60 p-0 text-center text-muted-foreground">
                 {index + 1}
@@ -115,7 +115,7 @@ export function OrderDraftTable({
               <TableCell
                 className={cn(
                   "border border-border px-2",
-                  row.error ? "text-[var(--task-bad-fg)]" : "text-[var(--task-done-fg)]",
+                  row.error ? "text-state-bad-fg" : "text-state-done-fg",
                 )}
               >
                 {loading && (row.name || row.qty)

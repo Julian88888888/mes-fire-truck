@@ -6,9 +6,11 @@ import type { components } from "@/api/schema"
 import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
 import type { PageProps } from "@/types"
 
+import { formatChartPercent, stepsWord } from "./chart-format"
 import { PageHeading } from "./heading"
 
 type PartList = components["schemas"]["PartListOut"]
@@ -63,7 +65,7 @@ function KpiLink({
 }) {
   return (
     <Link to={to} aria-label={`${label}: ${value}`} className="block h-full">
-      <Card size="sm" className="h-full transition-colors hover:bg-muted/50">
+      <Card size="sm" className="h-full transition-colors hover:bg-chart-hover">
         <CardHeader>
           <CardTitle className="text-muted-foreground">{label}</CardTitle>
           <CardDescription>{hint}</CardDescription>
@@ -167,7 +169,7 @@ export function OverviewPage({ token, page }: PageProps) {
   ].some((query) => query.isError)
 
   return (
-    <div className="mx-auto flex w-full max-w-6xl flex-col gap-5 px-6 py-6">
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 py-4 sm:px-6">
       <PageHeading title={page.title} />
       {failed ? <p className="text-sm text-destructive">Не вдалося завантажити огляд.</p> : null}
 
@@ -176,7 +178,7 @@ export function OverviewPage({ token, page }: PageProps) {
           to="/parts?has_route=true"
           label="З маршрутом"
           value={countText(withRoute)}
-          hint="Активні деталі з кроками"
+          hint="Активні деталі з операціями"
           failed={withRouteQuery.isError}
         />
         <KpiLink
@@ -212,7 +214,7 @@ export function OverviewPage({ token, page }: PageProps) {
           to="/orders?unassigned=true"
           label="Без виконавця"
           value={countText(unassignedQuery.data)}
-          hint="Чекають людину на кроці"
+          hint="Чекають людину на операції"
           tone="danger"
           failed={unassignedQuery.isError}
         />
@@ -231,22 +233,24 @@ export function OverviewPage({ token, page }: PageProps) {
         />
       </div>
 
-      <Card size="sm">
+      <Card size="sm" className="chart-card">
         <CardHeader>
           <CardTitle>Цех зараз</CardTitle>
           <CardDescription>Середнє навантаження людей на роботі</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-4">
           <div className="flex items-end justify-between gap-3">
-            <p className="text-2xl font-medium tracking-tight">
-              {loadQuery.isSuccess ? `${Math.round(avgShare)}%` : "—"}
+            <p className="text-2xl font-medium tracking-tight tabular-nums">
+              {loadQuery.isSuccess ? formatChartPercent(avgShare) : "—"}
             </p>
             <p className="text-sm text-muted-foreground">
               {loadQuery.isSuccess ? `${formatMinutes(avgMinutes.toFixed(1))} з ${capacity} хв` : "—"}
             </p>
           </div>
-          <div className="h-2.5 overflow-hidden rounded-full bg-muted">
-            <div className="h-full bg-primary" style={{ width: `${loadQuery.isSuccess ? avgShare : 0}%` }} />
+          <div className="h-2.5 overflow-hidden rounded-[5px] bg-chart-empty">
+            {loadQuery.isSuccess && avgShare > 0 ? (
+              <div className="h-full rounded-[5px] bg-chart-fill" style={{ width: `${avgShare}%`, minWidth: 3 }} />
+            ) : null}
           </div>
           <div className="grid grid-cols-3 gap-2 text-sm">
             <div>
@@ -267,57 +271,63 @@ export function OverviewPage({ token, page }: PageProps) {
         </CardContent>
       </Card>
 
-      <Card size="sm">
+      <Card size="sm" className="chart-card">
         <CardHeader>
           <CardTitle>Завантаженість</CardTitle>
           <CardDescription>Відкриті хвилини відносно {capacity}. Спочатку найбільше навантаження.</CardDescription>
         </CardHeader>
         <CardContent>
           {loadRows.length === 0 ? (
-            <p className="text-sm text-muted-foreground">
-              {loadQuery.isSuccess ? "Виконавців немає." : "—"}
-            </p>
+            <p className="text-sm">{loadQuery.isSuccess ? "Даних немає" : "—"}</p>
           ) : (
-            <ul className="grid gap-2 md:grid-cols-2">
+            <ul className="grid gap-2">
               {loadRows.map((row) => {
                 const minutes = Number(row.open_minutes)
                 const over = minutes > row.capacity_minutes
-                const width = Math.min(
-                  100,
-                  row.capacity_minutes > 0 ? (minutes / row.capacity_minutes) * 100 : 0,
-                )
+                const width =
+                  row.capacity_minutes > 0 ? (minutes / row.capacity_minutes) * 100 : 0
                 const name = personName(row)
+                const hint = `${name}: ${formatMinutes(row.open_minutes)} хв, ${row.open_steps} ${stepsWord(row.open_steps)}, ${formatChartPercent(width)}`
                 return (
-                  <li
-                    key={row.id}
-                    className="grid grid-cols-[minmax(6rem,8.5rem)_1fr_auto] items-center gap-2 rounded-lg bg-muted/40 px-2 py-1.5 text-sm"
-                  >
-                    <span className="flex min-w-0 items-center gap-1 truncate">
-                      <span className="truncate font-medium">{name}</span>
-                      {row.absence !== "none" ? (
-                        <Badge variant="outline">{absenceLabel[row.absence]}</Badge>
-                      ) : null}
-                    </span>
-                    <div
-                      className="h-2 overflow-hidden rounded-full bg-background"
-                      role="img"
-                      aria-label={`${name}: ${formatMinutes(row.open_minutes)} з ${row.capacity_minutes} хв`}
-                    >
-                      <div
-                        className={cn("h-full rounded-full", over ? "bg-destructive" : "bg-primary")}
-                        style={{ width: `${width}%` }}
-                      />
-                    </div>
-                    <span
-                      className={cn(
-                        "flex items-center gap-1 whitespace-nowrap text-xs",
-                        over ? "text-destructive" : "text-muted-foreground",
-                      )}
-                    >
-                      {formatMinutes(row.open_minutes)} / {row.capacity_minutes}
-                      {over ? <span>Понад ліміт</span> : null}
-                    </span>
-                  </li>
+                  <Tooltip key={row.id}>
+                    <TooltipTrigger asChild>
+                      <li
+                        tabIndex={0}
+                        className="grid min-w-0 grid-cols-1 items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-chart-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none min-[481px]:grid-cols-[minmax(6rem,8.5rem)_minmax(0,1fr)_auto]"
+                      >
+                        <span className="flex min-w-0 items-center gap-1">
+                          <span className="break-words font-medium min-[481px]:truncate" title={name}>
+                            {name}
+                          </span>
+                          {row.absence !== "none" ? (
+                            <Badge variant="outline">{absenceLabel[row.absence]}</Badge>
+                          ) : null}
+                        </span>
+                        <div
+                          className="h-2.5 overflow-hidden rounded-[5px] bg-chart-empty"
+                          role="img"
+                          aria-label={hint}
+                        >
+                          {minutes > 0 ? (
+                            <div
+                              className={cn("h-full rounded-[5px]", over ? "bg-destructive" : "bg-chart-fill")}
+                              style={{ width: `${Math.min(100, width)}%`, minWidth: 3 }}
+                            />
+                          ) : null}
+                        </div>
+                        <span
+                          className={cn(
+                            "flex items-center gap-1 whitespace-nowrap text-xs tabular-nums text-foreground",
+                            over ? "text-destructive" : "",
+                          )}
+                        >
+                          {formatMinutes(row.open_minutes)} / {row.capacity_minutes}
+                          {over ? <span>Понад ліміт</span> : null}
+                        </span>
+                      </li>
+                    </TooltipTrigger>
+                    <TooltipContent>{hint}</TooltipContent>
+                  </Tooltip>
                 )
               })}
             </ul>
