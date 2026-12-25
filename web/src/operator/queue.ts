@@ -167,9 +167,15 @@ export function compactPeople(names: string[], keep = 2) {
   return `${clean.slice(0, keep).join(", ")} +${clean.length - keep}`
 }
 
-export function rowTeamNames(row: { taken_by_name: string | null; team: { surname: string }[] }) {
+export function rowTeamNames(row: {
+  taken_by_name: string | null
+  current_who?: string | null
+  team: { surname: string }[]
+}) {
   if (row.taken_by_name) return [row.taken_by_name]
-  return row.team.map((person) => person.surname).filter(Boolean)
+  const designated = row.team.map((person) => person.surname).filter(Boolean)
+  if (designated.length) return designated.slice(0, 1)
+  return row.current_who ? [row.current_who] : []
 }
 
 export function compactStatus(text: string) {

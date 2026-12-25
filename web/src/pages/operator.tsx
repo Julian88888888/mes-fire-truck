@@ -6,6 +6,7 @@ import { toast } from "sonner"
 import { z } from "zod"
 
 import { apiJson, authHeaders } from "@/api/client"
+import type { components } from "@/api/schema"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -71,6 +72,7 @@ const finishSchema = z
   })
 
 type FinishValues = z.infer<typeof finishSchema>
+type StepCandidate = components["schemas"]["StepCandidateOut"]
 
 function readSavedExecutor() {
   const raw = localStorage.getItem(OPERATOR_STORAGE_KEY)
@@ -355,8 +357,7 @@ export function OperatorPage({ token, page }: PageProps) {
                     row={row}
                     showHead={showHead}
                     tone={tone}
-                    executorId={selectedId ?? 0}
-                    executors={executors}
+                    token={token}
                     menuOpen={menuKey === key}
                     busy={Boolean(queueQuery.data?.executor.busy)}
                     pending={action.isPending}
@@ -390,12 +391,22 @@ export function OperatorPage({ token, page }: PageProps) {
                     }}
                     onLaunch={() =>
                       action.mutate(async () => {
-                        await apiJson("/api/orders/launch", {
-                          method: "POST",
-                          headers,
-                          body: JSON.stringify({ ids: [row.order_id] }),
-                        })
+                        const launched = await apiJson<components["schemas"]["OrderOut"][]>(
+                          "/api/orders/launch",
+                          {
+                            method: "POST",
+                            headers,
+                            body: JSON.stringify({ ids: [row.order_id] }),
+                          },
+                        )
                         setMenuKey(null)
+                        const order = launched[0]
+                        if (order?.status === "draft") {
+                          const note = order.dispatch_note || "Не вдалося розподілити виконавців."
+                          setMessage(note)
+                          toast.error(note)
+                          return
+                        }
                         setMessage(`Запущено: ${row.part_name}`)
                       })
                     }
@@ -586,8 +597,7 @@ function OperatorRows({
   row,
   showHead,
   tone,
-  executorId,
-  executors,
+  token,
   menuOpen,
   busy,
   pending,
@@ -610,8 +620,7 @@ function OperatorRows({
   row: GroupedRow
   showHead: boolean
   tone: string
-  executorId: number
-  executors: OperatorExecutor[]
+  token: string
   menuOpen: boolean
   busy: boolean
   pending: boolean
@@ -636,11 +645,28 @@ function OperatorRows({
   const teamText = compactPeople(teamNames)
   const statusText = compactStatus(row.statusText)
   const takeBlocked = busy || row.kind === "busy"
-  const receivers = executors.filter((person) => {
-    if (person.id === executorId || person.absence !== "none") return false
-    if (!person.operation_ids) return true
-    return person.operation_ids.includes(row.operation_id)
-  })
+  const [receivers, setReceivers] = useState<StepCandidate[]>([])
+  const [receiversReady, setReceiversReady] = useState(false)
+  const [receiversLoading, setReceiversLoading] = useState(false)
+  const [receiversFailed, setReceiversFailed] = useState(false)
+
+  async function loadReceivers() {
+    if (receiversReady || receiversLoading) return
+    setReceiversLoading(true)
+    setReceiversFailed(false)
+    try {
+      const people = await apiJson<StepCandidate[]>(`/api/order-steps/${row.step_id}/candidates`, {
+        headers: authHeaders(token),
+      })
+      setReceivers(people.filter((person) => person.absence === "none" && person.can_assign))
+      setReceiversReady(true)
+    } catch (error) {
+      setReceiversFailed(true)
+      toast.error(error instanceof Error ? error.message : "Не вдалося завантажити виконавців.")
+    } finally {
+      setReceiversLoading(false)
+    }
+  }
   return (
     <>
       {showHead ? (
@@ -654,6 +680,7 @@ function OperatorRows({
         className={cn(
           "operator-row",
           row.kind === "done" ? "operator-done" : `operator-${tone}`,
+          !row.launched && "operator-draft",
           row.hot && row.group !== 0 && "operator-hot",
           moving && "operator-moving",
           moved && "operator-moved",
@@ -756,7 +783,10 @@ function OperatorRows({
           <div className="operator-row-actions">
             {canGive ? (
               <Select
-                disabled={pending || receivers.length === 0}
+                disabled={pending || (receiversReady && receivers.length === 0)}
+                onOpenChange={(open) => {
+                  if (open) void loadReceivers()
+                }}
                 onValueChange={(value) => {
                   const person = receivers.find((item) => String(item.id) === value)
                   if (person) onHandoff(person.id, person.surname)
@@ -766,11 +796,19 @@ function OperatorRows({
                   <SelectValue placeholder="⇄ Передати…" />
                 </SelectTrigger>
                 <SelectContent>
-                  {receivers.map((person) => (
-                    <SelectItem key={person.id} value={String(person.id)}>
-                      {executorLabel(person)}
-                    </SelectItem>
-                  ))}
+                  {receiversLoading || (!receiversReady && !receiversFailed) ? (
+                    <p className="text-muted-foreground px-2 py-1.5 text-sm">Завантаження…</p>
+                  ) : receiversFailed ? (
+                    <p className="text-muted-foreground px-2 py-1.5 text-sm">
+                      Не вдалося завантажити. Закрийте список і відкрийте ще раз.
+                    </p>
+                  ) : (
+                    receivers.map((person) => (
+                      <SelectItem key={person.id} value={String(person.id)}>
+                        {executorLabel(person)}
+                      </SelectItem>
+                    ))
+                  )}
                 </SelectContent>
               </Select>
             ) : null}

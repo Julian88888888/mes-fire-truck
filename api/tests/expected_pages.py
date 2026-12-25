@@ -119,6 +119,7 @@ ADMIN_PAGES = [
         "path": "/parts-import",
         "title": "Імпорт",
         "routes": [
+            "operations.list",
             "parts.import",
             "parts.import.export",
             "parts.import.history",

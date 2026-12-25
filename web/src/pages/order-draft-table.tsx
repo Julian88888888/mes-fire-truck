@@ -45,7 +45,10 @@ export function OrderDraftTable({
   }
 
   return (
-    <div className="mt-2 overflow-hidden rounded-sm border border-border">
+    <div
+      data-slot="order-draft-table"
+      className="mt-2 max-w-full min-w-0 overflow-x-auto rounded-sm border border-border"
+    >
       <Table className="min-w-[52rem] border-collapse text-xs">
         <TableHeader>
           <TableRow className="bg-muted hover:bg-muted">

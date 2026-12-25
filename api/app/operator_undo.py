@@ -14,7 +14,6 @@ from app.models import (
     OrderStepAssignee,
     OrderStepExclusion,
     User,
-    UserOperation,
 )
 
 
@@ -42,6 +41,7 @@ def snapshot_order(order: Order) -> dict[str, object]:
         "last_handoff_step_no": order.last_handoff_step_no,
         "last_handoff_from": order.last_handoff_from,
         "last_handoff_to": order.last_handoff_to,
+        "dispatch_note": order.dispatch_note or "",
         "steps": [
             {
                 "id": step.id,
@@ -274,71 +274,31 @@ async def discard_stale_undo(session: AsyncSession, actor_id: int) -> None:
         await session.flush()
 
 
-async def _operation_pairs(
-    session: AsyncSession, user_ids: set[int]
-) -> set[tuple[int, int]]:
-    if not user_ids:
-        return set()
-    rows = await session.execute(
-        select(UserOperation.user_id, UserOperation.operation_id).where(
-            UserOperation.user_id.in_(user_ids)
-        )
-    )
-    return {(int(user_id), int(operation_id)) for user_id, operation_id in rows.all()}
-
-
-def _person_fits(person: User | None, operation_id: int, pairs: set[tuple[int, int]]) -> bool:
-    return (
-        person is not None
-        and person.status == "active"
-        and person.absence == "none"
-        and person.role.code == "executor"
-        and (person.id, operation_id) in pairs
-    )
-
-
 async def _drop_unfit_members(session: AsyncSession, order: Order) -> None:
-    from app.orders import fill_step_team, freeze_clock
+    from app.orders import _person_fits_step, _shop_people, fill_step_team, freeze_clock
 
-    user_ids = {row.user_id for step in order.steps for row in step.team}
-    user_ids.update(step.assignee_id for step in order.steps if step.assignee_id is not None)
-    pairs = await _operation_pairs(session, user_ids)
-    for step in order.steps:
+    shop = {person.id: person for person in await _shop_people(session)}
+    for step in sorted(order.steps, key=lambda row: row.step_no):
         if step.status not in {"waiting", "queued", "assigned", "in_progress"}:
             continue
-        for member in list(step.team):
-            person = member.user
-            if person is None:
-                person = await session.scalar(
-                    select(User).options(selectinload(User.role)).where(User.id == member.user_id)
-                )
-            if not _person_fits(person, step.operation_id, pairs):
-                step.team.remove(member)
-        if step.assignee_id is not None:
-            assignee = await session.scalar(
-                select(User).options(selectinload(User.role)).where(User.id == step.assignee_id)
-            )
-            team_ids = {row.user_id for row in step.team}
-            unfit = (
-                not _person_fits(assignee, step.operation_id, pairs)
-                or step.assignee_id not in team_ids
-            )
-            if unfit and step.status == "in_progress":
-                freeze_clock(step)
-                step.status = "assigned" if step.team else "queued"
-                step.assignee_id = None
-                step.assignee = None
-                step.started_at = None
-                step.broken = False
-        if not step.team and step.status in {"queued", "assigned"}:
-            step.status = "queued"
+        current = shop.get(step.assignee_id) if step.assignee_id is not None else None
+        fits = current is not None and _person_fits_step(current, order, step)
+        if step.status == "in_progress" and not fits:
+            freeze_clock(step)
+            step.status = "assigned"
             step.assignee_id = None
             step.assignee = None
-            step.assigned_at = None
+            step.started_at = None
+            step.broken = False
+            step.team.clear()
+        elif step.status != "in_progress" and not fits:
+            step.assignee_id = None
+            step.assignee = None
+            step.team.clear()
+        if order.status != "draft" and step.status in {"queued", "assigned", "waiting"}:
             await fill_step_team(session, step)
-        elif not step.team and step.status == "waiting":
-            await fill_step_team(session, step)
-            step.status = "waiting"
+            if step.status == "waiting":
+                step.status = "waiting"
 
 
 def _apply_step_snapshot(step: OrderStep, item: dict[str, object]) -> None:
@@ -385,6 +345,7 @@ async def _restore_order(session: AsyncSession, before: dict[str, object]) -> No
     order.last_handoff_step_no = before["last_handoff_step_no"]  # type: ignore[assignment]
     order.last_handoff_from = before["last_handoff_from"]  # type: ignore[assignment]
     order.last_handoff_to = before["last_handoff_to"]  # type: ignore[assignment]
+    order.dispatch_note = str(before.get("dispatch_note") or "")
     by_id = {step.id: step for step in order.steps}
     for item in before["steps"]:  # type: ignore[union-attr]
         step = by_id.get(int(item["id"]))
@@ -412,6 +373,7 @@ async def _recreate_order(session: AsyncSession, before: dict[str, object]) -> N
         last_handoff_step_no=before["last_handoff_step_no"],  # type: ignore[arg-type]
         last_handoff_from=before["last_handoff_from"],  # type: ignore[arg-type]
         last_handoff_to=before["last_handoff_to"],  # type: ignore[arg-type]
+        dispatch_note=str(before.get("dispatch_note") or ""),
         created_by=before.get("created_by"),  # type: ignore[arg-type]
     )
     if created_at is not None:

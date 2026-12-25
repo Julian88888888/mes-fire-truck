@@ -1,4 +1,5 @@
 import json
+import zipfile
 from io import BytesIO
 
 import openpyxl
@@ -40,6 +41,7 @@ def _import_form(
     reactivate: bool = False,
     selected: list[str] | None = None,
     preview_token: str | None = None,
+    overrides: list[dict[str, object]] | None = None,
 ) -> dict[str, str]:
     form = {
         "mode": mode,
@@ -48,6 +50,8 @@ def _import_form(
     }
     if preview_token is not None:
         form["preview_token"] = preview_token
+    if overrides is not None:
+        form["overrides"] = json.dumps(overrides)
     return form
 
 
@@ -59,12 +63,18 @@ async def _preview(
     mode: str = "all",
     reactivate: bool = False,
     selected: list[str] | None = None,
+    overrides: list[dict[str, object]] | None = None,
 ):
     return await client.post(
         "/api/parts/import/preview",
         headers=headers,
         files=_file(data),
-        data=_import_form(mode=mode, reactivate=reactivate, selected=selected),
+        data=_import_form(
+            mode=mode,
+            reactivate=reactivate,
+            selected=selected,
+            overrides=overrides,
+        ),
     )
 
 
@@ -77,6 +87,7 @@ async def _apply(
     reactivate: bool = False,
     selected: list[str] | None = None,
     preview_token: str | None = None,
+    overrides: list[dict[str, object]] | None = None,
 ):
     token = preview_token
     if token is None:
@@ -99,8 +110,69 @@ async def _apply(
             reactivate=reactivate,
             selected=selected,
             preview_token=token,
+            overrides=overrides,
         ),
     )
+
+
+def _xlsx_1c(
+    rows: list[tuple[object, ...]],
+    *,
+    capital_shared_strings: bool = False,
+) -> bytes:
+    book = openpyxl.Workbook()
+    sheet = book.active
+    sheet.title = "TDSheet"
+    headers = {
+        2: "РС",
+        20: "№ операції",
+        22: "Операція",
+        23: "Підрозділ",
+        25: "Норма часу Тшт на одиницю",
+        27: "Одиниця виміру норми часу",
+        34: "Норма часу на одиницю",
+        36: "Од.вим.",
+    }
+    if any(len(row) >= 9 for row in rows):
+        headers[37] = "Операци ТВ"
+    for column, title in headers.items():
+        sheet.cell(1, column, title)
+    for index, row in enumerate(rows, start=2):
+        part, step_no, operation, shop, norm, unit = row[:6]
+        sheet.cell(index, 2, part)
+        sheet.cell(index, 20, step_no)
+        sheet.cell(index, 22, operation)
+        sheet.cell(index, 23, shop)
+        sheet.cell(index, 25, norm)
+        sheet.cell(index, 27, unit)
+        if len(row) >= 8:
+            sheet.cell(index, 34, row[6])
+            sheet.cell(index, 36, row[7])
+        if len(row) >= 9:
+            sheet.cell(index, 37, row[8])
+    buffer = BytesIO()
+    book.save(buffer)
+    data = buffer.getvalue()
+    if not capital_shared_strings:
+        return data
+    source = zipfile.ZipFile(BytesIO(data))
+    rewritten = BytesIO()
+    with zipfile.ZipFile(rewritten, "w") as target:
+        for info in source.infolist():
+            payload = source.read(info.filename)
+            name = info.filename
+            if name == "xl/sharedStrings.xml":
+                name = "xl/SharedStrings.xml"
+            elif name == "[Content_Types].xml":
+                payload = payload.replace(b"sharedStrings.xml", b"SharedStrings.xml")
+            target.writestr(name, payload)
+    source.close()
+    return rewritten.getvalue()
+
+
+MECH = "204. Механічний цех"
+SFC = "207.Складально-фарбувальний цех"
+GALVAN = "205.2 Дільниця гальванопокриття"
 
 
 SAMPLE = [
@@ -326,6 +398,8 @@ async def test_import_requires_login(client) -> None:
     assert applied.status_code == 401
     history = await client.get("/api/parts/import/history")
     assert history.status_code == 401
+    detail = await client.get("/api/parts/import/history/1")
+    assert detail.status_code == 401
     exported = await client.get("/api/parts/import/export")
     assert exported.status_code == 401
     template = await client.get("/api/parts/import/template")
@@ -793,7 +867,8 @@ async def test_preview_counts_only_rows_in_mode_scope(client, admin) -> None:
     assert new_body["renamed_parts"] == 0
     assert [item["code"] for item in new_body["new_part_items"]] == ["IMP-00-00-03"]
     assert new_body["updated_part_items"] == []
-    assert new_body["warning_items"] == []
+    assert [item["code"] for item in new_body["warning_items"]] == ["IMP-00-00-03"]
+    assert "немає в спеціалізаціях" in new_body["warning_items"][0]["note"]
     assert new_body["new_operations"] == 1
 
     routes_only = await _preview(client, admin, _xlsx(mixed), mode="routes_only")
@@ -1067,3 +1142,825 @@ async def test_import_history_appears_only_after_successful_apply(client, admin)
     assert rows[0]["reactivate"] is False
     assert rows[0]["inserted"] == 2
     assert rows[0]["updated_parts"] == 0
+
+
+@pytest.mark.asyncio
+async def test_import_history_detail_lists_inserted_and_updated_parts(client, admin) -> None:
+    preview = await _preview(client, admin, _xlsx(SAMPLE))
+    assert preview.status_code == 200
+    empty = await client.get("/api/parts/import/history", headers=admin)
+    assert empty.json() == []
+
+    applied = await _apply(client, admin, _xlsx(SAMPLE))
+    assert applied.status_code == 200, applied.text
+    history = await client.get("/api/parts/import/history", headers=admin)
+    run_id = history.json()[0]["id"]
+    detail = await client.get(f"/api/parts/import/history/{run_id}", headers=admin)
+    assert detail.status_code == 200, detail.text
+    body = detail.json()
+    assert body["filename"] == "catalog.xlsx"
+    assert [item["code"] for item in body["inserted_items"]] == [
+        "IMP-00-00-01",
+        "IMP-00-00-02",
+    ]
+    assert {item["name"] for item in body["inserted_items"]} == {"Втулка", "Вал"}
+    assert all(item["part_id"] for item in body["inserted_items"])
+    assert body["updated_items"] == []
+
+    changed = [
+        ("IMP-00-00-01_Втулка", "Балансування", 9, 3),
+        ("IMP-00-00-02_Вал", "Відрізна", 2, None),
+    ]
+    second = await _apply(client, admin, _xlsx(changed))
+    assert second.status_code == 200, second.text
+    latest = (await client.get("/api/parts/import/history", headers=admin)).json()[0]
+    updated = await client.get(f"/api/parts/import/history/{latest['id']}", headers=admin)
+    assert updated.status_code == 200, updated.text
+    payload = updated.json()
+    assert payload["inserted_items"] == []
+    assert [item["code"] for item in payload["updated_items"]] == ["IMP-00-00-01"]
+    assert payload["updated_items"][0]["name"] == "Втулка"
+
+
+@pytest.mark.asyncio
+async def test_import_history_detail_keeps_only_selected_codes(client, admin) -> None:
+    data = _xlsx(
+        [
+            ("SEL-01_Втулка", "Відрізна", 2, 1),
+            ("SEL-02_Вал", "Токарна", 3, 2),
+        ]
+    )
+    applied = await _apply(client, admin, data, mode="selected", selected=["SEL-01"])
+    assert applied.status_code == 200, applied.text
+    run_id = (await client.get("/api/parts/import/history", headers=admin)).json()[0]["id"]
+    detail = await client.get(f"/api/parts/import/history/{run_id}", headers=admin)
+    assert [item["code"] for item in detail.json()["inserted_items"]] == ["SEL-01"]
+    assert detail.json()["updated_items"] == []
+
+
+@pytest.mark.asyncio
+async def test_import_history_detail_missing_run_is_404(client, admin) -> None:
+    missing = await client.get("/api/parts/import/history/999999", headers=admin)
+    assert missing.status_code == 404
+    assert missing.json()["detail"] == "Такого застосування немає."
+
+
+@pytest.mark.asyncio
+async def test_executor_cannot_read_import_history_detail(client, admin) -> None:
+    applied = await _apply(client, admin, _xlsx(SAMPLE))
+    assert applied.status_code == 200
+    run_id = (await client.get("/api/parts/import/history", headers=admin)).json()[0]["id"]
+    insert_user(
+        surname="Вик",
+        name="Онавець",
+        phone="+380501112245",
+        role_id=4,
+        employee_code="EXEC90",
+    )
+    headers = await login(client, "EXEC90")
+    denied = await client.get(f"/api/parts/import/history/{run_id}", headers=headers)
+    assert denied.status_code == 403
+    assert denied.json()["detail"] == "Немає доступу."
+
+
+@pytest.mark.asyncio
+async def test_preview_1c_keeps_mechanical_shop_and_reads_capital_shared_strings(
+    client, admin
+) -> None:
+    data = _xlsx_1c(
+        [
+            ("WASHER-01_Шайба", 1, "005_Пило-відрізна", MECH, 0.5, "хв"),
+            ("WASHER-01_Шайба", 2, "010_Зачищення", MECH, 12, "сек"),
+            ("WASHER-01_Шайба", 1, "030_Отримання покриттів", GALVAN, 0.1, "хв"),
+            ("BODY-01_Кузов", 1, "Комплектування", SFC, 1, "хв"),
+        ],
+        capital_shared_strings=True,
+    )
+    preview = await _preview(client, admin, data)
+    assert preview.status_code == 200, preview.text
+    body = preview.json()
+    assert body["errors"] == []
+    assert body["parts"] == 1
+    assert body["new_parts"] == 1
+    item = body["new_part_items"][0]
+    assert item["code"] == "WASHER-01"
+    assert item["name"] == "Шайба"
+    assert item["source"] == "WASHER-01_Шайба"
+    assert "інших цехів" in item["note"]
+    assert [step["operation_name"] for step in item["steps"]] == [
+        "Пило-відрізна",
+        "Зачищення",
+    ]
+    assert [step["step_no"] for step in item["steps"]] == [1, 2]
+    assert float(item["steps"][0]["norm_minutes"]) == 0.5
+    assert float(item["steps"][1]["norm_minutes"]) == 0.2
+    assert item["steps"][0]["complexity"] is None
+
+
+@pytest.mark.asyncio
+async def test_apply_1c_writes_only_mechanical_route(client, admin) -> None:
+    data = _xlsx_1c(
+        [
+            ("WASHER-01_Шайба", 1, "005_Пило-відрізна", MECH, 0.5, "хв"),
+            ("WASHER-01_Шайба", 2, "010_Зачищення", MECH, 12, "сек"),
+            ("WASHER-01_Шайба", 1, "030_Отримання покриттів", GALVAN, 0.1, "хв"),
+            ("BODY-01_Кузов", 1, "Комплектування", SFC, 1, "хв"),
+        ]
+    )
+    applied = await _apply(client, admin, data)
+    assert applied.status_code == 200, applied.text
+    listed = await client.get("/api/parts?q=WASHER-01", headers=admin)
+    assert listed.json()["total"] == 1
+    part_id = listed.json()["items"][0]["id"]
+    route = await client.get(f"/api/parts/{part_id}/route", headers=admin)
+    names = [row["operation_name"] for row in route.json()]
+    assert names == ["Пило-відрізна", "Зачищення"]
+    assert float(route.json()[1]["norm_minutes"]) == 0.2
+    missing = await client.get("/api/parts?q=BODY-01", headers=admin)
+    assert missing.json()["total"] == 0
+
+
+@pytest.mark.asyncio
+async def test_apply_uses_preview_overrides_for_name_and_route(client, admin) -> None:
+    data = _xlsx_1c(
+        [
+            ("WASHER-01_Шайба", 1, "005_Пило-відрізна", MECH, 0.5, "хв"),
+            ("WASHER-01_Шайба", 2, "010_Зачищення", MECH, 0.2, "хв"),
+        ]
+    )
+    preview = await _preview(client, admin, data)
+    assert preview.status_code == 200, preview.text
+    applied = await _apply(
+        client,
+        admin,
+        data,
+        preview_token=preview.json()["preview_token"],
+        overrides=[
+            {
+                "source": "WASHER-01_Шайба",
+                "code": "WASHER-01",
+                "name": "Шайба цехова",
+                "steps": [
+                    {
+                        "step_no": 1,
+                        "operation_name": "Пило-відрізна",
+                        "norm_minutes": "1.5",
+                        "complexity": 2,
+                    },
+                    {
+                        "step_no": 2,
+                        "operation_name": "Розмітка",
+                        "norm_minutes": "3",
+                        "complexity": None,
+                    },
+                ],
+            }
+        ],
+    )
+    assert applied.status_code == 200, applied.text
+    listed = await client.get("/api/parts?q=WASHER-01", headers=admin)
+    item = listed.json()["items"][0]
+    assert item["name"] == "Шайба цехова"
+    route = await client.get(f"/api/parts/{item['id']}/route", headers=admin)
+    names = [row["operation_name"] for row in route.json()]
+    assert names == ["Пило-відрізна", "Розмітка"]
+    assert float(route.json()[0]["norm_minutes"]) == 1.5
+    assert route.json()[0]["complexity"] == 2
+
+
+@pytest.mark.asyncio
+async def test_preview_1c_prefers_norm_per_unit_column(client, admin) -> None:
+    data = _xlsx_1c(
+        [
+            ("WASHER-01_Шайба", 1, "005_Пило-відрізна", MECH, 0.1, "сек", 6.3, "хв"),
+            ("WASHER-01_Шайба", 2, "010_Зачищення", MECH, 0.1, "сек", None, None),
+        ],
+    )
+    preview = await _preview(client, admin, data)
+    assert preview.status_code == 200, preview.text
+    item = preview.json()["new_part_items"][0]
+    assert item["steps"][0]["norm_minutes"] == "6.3"
+    assert item["steps"][1]["norm_minutes"] == "0.0017"
+
+
+@pytest.mark.asyncio
+async def test_preview_1c_rounds_fractional_seconds_to_catalog_scale(client, admin) -> None:
+    data = _xlsx_1c(
+        [("WASHER-01_Шайба", 1, "005_Пило-відрізна", MECH, 0.1, "сек")],
+    )
+    preview = await _preview(client, admin, data)
+    assert preview.status_code == 200, preview.text
+    item = preview.json()["new_part_items"][0]
+    assert item["steps"][0]["norm_minutes"] == "0.0017"
+
+
+@pytest.mark.asyncio
+async def test_catalog_sheet_import_still_works_after_1c_support(client, admin) -> None:
+    preview = await _preview(client, admin, _xlsx(SAMPLE))
+    assert preview.status_code == 200
+    assert preview.json()["new_parts"] == 2
+    applied = await _apply(client, admin, _xlsx(SAMPLE))
+    assert applied.status_code == 200
+    assert applied.json()["inserted"] == 2
+
+
+async def _executor_with_operations(client, admin, operations: list[str]) -> None:
+    insert_user(
+        surname="Різальник",
+        name="",
+        phone="+380501110077",
+        role_id=4,
+        employee_code="EXEC77",
+        qualification_level=2,
+    )
+    people = await client.get("/api/users", headers=admin)
+    person = next(row for row in people.json() if row["employee_code"] == "EXEC77")
+    catalog = {
+        row["name"]: row
+        for row in (
+            await client.get("/api/operations?active=all&sort=code&order=asc", headers=admin)
+        ).json()
+    }
+    saved = await client.put(
+        f"/api/users/{person['id']}/operations",
+        headers=admin,
+        json=[{"operation_id": catalog[name]["id"]} for name in operations],
+    )
+    assert saved.status_code == 200, saved.text
+
+
+@pytest.mark.asyncio
+async def test_preview_1c_uses_tv_operation_and_skips_empty_tv(client, admin) -> None:
+    data = _xlsx_1c(
+        [
+            (
+                "WASHER-01_Шайба",
+                1,
+                "005_Пило-відрізна",
+                MECH,
+                0.2,
+                "хв",
+                0.6,
+                "хв",
+                "005_Пило-відрізна",
+            ),
+            (
+                "WASHER-01_Шайба",
+                2,
+                "010_Зачищення",
+                MECH,
+                0.1,
+                "хв",
+                0.4,
+                "хв",
+                "010_Зачищення",
+            ),
+            (
+                "WASHER-01_Шайба",
+                3,
+                "015_Контроль",
+                MECH,
+                0.1,
+                "хв",
+                8.2,
+                "хв",
+                "020_Токарно-револьверна",
+            ),
+            (
+                "WASHER-01_Шайба",
+                4,
+                "020_Токарно-револьверна",
+                MECH,
+                1.3,
+                "хв",
+                None,
+                None,
+                None,
+            ),
+            ("WASHER-01_Шайба", 5, "025_Контроль", MECH, 0.1, "хв", None, None, None),
+            (
+                "WASHER-01_Шайба",
+                1,
+                "030_Отримання покриттів",
+                GALVAN,
+                0.1,
+                "хв",
+                3.2,
+                "хв",
+                "030_Отримання покриттів",
+            ),
+            (
+                "WASHER-01_Шайба",
+                None,
+                None,
+                None,
+                None,
+                None,
+                1.2,
+                "хв",
+                "Відрізна",
+            ),
+        ]
+    )
+    preview = await _preview(client, admin, data)
+    assert preview.status_code == 200, preview.text
+    item = preview.json()["new_part_items"][0]
+    assert [step["operation_name"] for step in item["steps"]] == [
+        "Пило-відрізна",
+        "Зачищення",
+        "Токарно-револьверна",
+    ]
+    assert [step["norm_minutes"] for step in item["steps"]] == ["0.6", "0.4", "8.2"]
+    assert "Контроль" not in [step["operation_name"] for step in item["steps"]]
+    assert "інших цехів" in item["note"]
+
+
+@pytest.mark.asyncio
+async def test_preview_flags_operations_missing_from_executor_skills(client, admin) -> None:
+    await _executor_with_operations(client, admin, ["Пило-відрізна"])
+    data = _xlsx_1c(
+        [
+            (
+                "BOLT-01_Болт",
+                1,
+                "Відрізна",
+                MECH,
+                0.1,
+                "хв",
+                0.3,
+                "хв",
+                "Пило-відрізна",
+            ),
+            (
+                "BOLT-01_Болт",
+                2,
+                "Токарна з ЧПК",
+                MECH,
+                0.1,
+                "хв",
+                4.4,
+                "хв",
+                "Токарна з ЧПК",
+            ),
+        ]
+    )
+    preview = await _preview(client, admin, data)
+    assert preview.status_code == 200, preview.text
+    body = preview.json()
+    assert body["unmatched_operations"] == 1
+    assert body["cnc_operations"] == 1
+    item = body["new_part_items"][0]
+    assert "немає в спеціалізаціях: Токарна з ЧПК" in item["note"]
+    assert "ЧПК: Токарна з ЧПК" in item["note"]
+    warning = next(row for row in body["warning_items"] if row["code"] == "BOLT-01")
+    assert "немає в спеціалізаціях: Токарна з ЧПК" in warning["note"]
+
+
+def _xlsx_1c_unit_norm_only(rows: list[tuple[object, ...]]) -> bytes:
+    book = openpyxl.Workbook()
+    sheet = book.active
+    sheet.title = "TDSheet"
+    headers = {
+        2: "РС",
+        20: "№ операції",
+        22: "Операція",
+        23: "Підрозділ",
+        34: "Норма часу на одиницю",
+        36: "Од.вим.",
+        37: "Операци ТВ",
+    }
+    for column, title in headers.items():
+        sheet.cell(1, column, title)
+    for index, row in enumerate(rows, start=2):
+        part, step_no, operation, shop, unit_norm, unit, tv = row
+        sheet.cell(index, 2, part)
+        sheet.cell(index, 20, step_no)
+        sheet.cell(index, 22, operation)
+        sheet.cell(index, 23, shop)
+        sheet.cell(index, 34, unit_norm)
+        sheet.cell(index, 36, unit)
+        sheet.cell(index, 37, tv)
+    buffer = BytesIO()
+    book.save(buffer)
+    return buffer.getvalue()
+
+
+@pytest.mark.asyncio
+async def test_preview_1c_accepts_unit_norm_without_piece_norm_column(client, admin) -> None:
+    data = _xlsx_1c_unit_norm_only(
+        [
+            ("WASHER-01_Шайба", 1, "Контроль", MECH, 0.6, "хв", "Пило-відрізна"),
+        ]
+    )
+    preview = await _preview(client, admin, data)
+    assert preview.status_code == 200, preview.text
+    body = preview.json()
+    assert body["errors"] == []
+    item = body["new_part_items"][0]
+    assert item["steps"][0]["operation_name"] == "Пило-відрізна"
+    assert float(item["steps"][0]["norm_minutes"]) == 0.6
+
+
+@pytest.mark.asyncio
+async def test_preview_1c_sorts_steps_by_number_and_keeps_unchanged_route(
+    client, admin
+) -> None:
+    first = _xlsx_1c(
+        [
+            ("SORT-01_Втулка", 1, "Відрізна", MECH, 2, "хв"),
+            ("SORT-01_Втулка", 2, "Токарна", MECH, 3, "хв"),
+        ]
+    )
+    applied = await _apply(client, admin, first)
+    assert applied.status_code == 200, applied.text
+    listed = await client.get("/api/parts?q=SORT-01", headers=admin)
+    part_id = listed.json()["items"][0]["id"]
+    before = await client.get(f"/api/parts/{part_id}/route", headers=admin)
+    before_ids = [row["id"] for row in before.json()]
+    data = _xlsx_1c(
+        [
+            ("SORT-01_Втулка", 2, "Токарна", MECH, 3, "хв"),
+            ("SORT-01_Втулка", 1, "Відрізна", MECH, 2, "хв"),
+        ]
+    )
+    preview = await _preview(client, admin, data)
+    assert preview.status_code == 200, preview.text
+    body = preview.json()
+    assert body["unchanged_parts"] == 1
+    assert body["updated_parts"] == 0
+    again = await _apply(client, admin, data, preview_token=body["preview_token"])
+    assert again.status_code == 200, again.text
+    after = await client.get(f"/api/parts/{part_id}/route", headers=admin)
+    assert [row["id"] for row in after.json()] == before_ids
+    assert [row["step_no"] for row in after.json()] == [1, 2]
+
+
+@pytest.mark.asyncio
+async def test_selected_mode_keeps_file_code_after_override(client, admin) -> None:
+    data = _xlsx(
+        [
+            ("SEL-01_Втулка", "Відрізна", 2, 1),
+            ("SEL-02_Вал", "Токарна", 3, 2),
+        ]
+    )
+    overrides = [
+        {
+            "source": "SEL-01_Втулка",
+            "code": "SEL-99",
+            "name": "Втулка",
+            "steps": [
+                {
+                    "step_no": 1,
+                    "operation_name": "Відрізна",
+                    "norm_minutes": "2",
+                    "complexity": 1,
+                }
+            ],
+        }
+    ]
+    preview = await _preview(
+        client,
+        admin,
+        data,
+        mode="selected",
+        selected=["SEL-01"],
+        overrides=overrides,
+    )
+    assert preview.status_code == 200, preview.text
+    body = preview.json()
+    assert body["errors"] == []
+    assert [item["code"] for item in body["new_part_items"]] == ["SEL-99"]
+    assert body["new_part_items"][0]["file_code"] == "SEL-01"
+    applied = await _apply(
+        client,
+        admin,
+        data,
+        mode="selected",
+        selected=["SEL-01"],
+        preview_token=body["preview_token"],
+        overrides=overrides,
+    )
+    assert applied.status_code == 200, applied.text
+    created = await client.get("/api/parts?q=SEL-99", headers=admin)
+    skipped = await client.get("/api/parts?q=SEL-02", headers=admin)
+    assert created.json()["total"] == 1
+    assert skipped.json()["total"] == 0
+
+
+@pytest.mark.asyncio
+async def test_override_code_keeps_existing_part_instead_of_creating_another(
+    client, admin
+) -> None:
+    first = await _apply(client, admin, _xlsx([("CHG-01_Втулка", "Відрізна", 2, 1)]))
+    assert first.status_code == 200, first.text
+    listed = await client.get("/api/parts?q=CHG-01", headers=admin)
+    part_id = listed.json()["items"][0]["id"]
+    overrides = [
+        {
+            "source": "CHG-01_Втулка",
+            "code": "CHG-99",
+            "name": "Втулка",
+            "steps": [
+                {
+                    "step_no": 1,
+                    "operation_name": "Відрізна",
+                    "norm_minutes": "2",
+                    "complexity": 1,
+                }
+            ],
+        }
+    ]
+    preview = await _preview(client, admin, _xlsx([("CHG-01_Втулка", "Відрізна", 2, 1)]), overrides=overrides)
+    assert preview.status_code == 200, preview.text
+    body = preview.json()
+    assert body["errors"] == []
+    assert body["new_parts"] == 0
+    assert body["renamed_parts"] == 1
+    assert body["updated_part_items"][0]["part_id"] == part_id
+    applied = await _apply(
+        client,
+        admin,
+        _xlsx([("CHG-01_Втулка", "Відрізна", 2, 1)]),
+        preview_token=body["preview_token"],
+        overrides=overrides,
+    )
+    assert applied.status_code == 200, applied.text
+    renamed = await client.get("/api/parts?q=CHG-99", headers=admin)
+    leftover = await client.get("/api/parts?q=CHG-01", headers=admin)
+    assert renamed.json()["total"] == 1
+    assert renamed.json()["items"][0]["id"] == part_id
+    assert leftover.json()["total"] == 0
+
+
+@pytest.mark.asyncio
+async def test_override_code_to_occupied_code_does_not_write_foreign_part(
+    client, admin
+) -> None:
+    first = await _apply(
+        client,
+        admin,
+        _xlsx(
+            [
+                ("OCC-01_Втулка", "Відрізна", 2, 1),
+                ("OCC-02_Вал", "Токарна", 3, 2),
+            ]
+        ),
+    )
+    assert first.status_code == 200, first.text
+    overrides = [
+        {
+            "source": "OCC-01_Втулка",
+            "code": "OCC-02",
+            "name": "Втулка",
+            "steps": [
+                {
+                    "step_no": 1,
+                    "operation_name": "Відрізна",
+                    "norm_minutes": "9",
+                    "complexity": 1,
+                }
+            ],
+        }
+    ]
+    preview = await _preview(
+        client,
+        admin,
+        _xlsx(
+            [
+                ("OCC-01_Втулка", "Відрізна", 2, 1),
+                ("OCC-02_Вал", "Токарна", 3, 2),
+            ]
+        ),
+        overrides=overrides,
+    )
+    assert preview.status_code == 200, preview.text
+    assert any(item["kind"] == "occupied_code" for item in preview.json()["error_items"])
+    applied = await _apply(
+        client,
+        admin,
+        _xlsx(
+            [
+                ("OCC-01_Втулка", "Відрізна", 2, 1),
+                ("OCC-02_Вал", "Токарна", 3, 2),
+            ]
+        ),
+        overrides=overrides,
+    )
+    assert applied.status_code == 422
+    holder = await client.get("/api/parts?q=OCC-02", headers=admin)
+    holder_id = holder.json()["items"][0]["id"]
+    route = await client.get(f"/api/parts/{holder_id}/route", headers=admin)
+    assert route.json()[0]["operation_name"] == "Токарна"
+    original = await client.get("/api/parts?q=OCC-01", headers=admin)
+    assert original.json()["total"] == 1
+
+
+@pytest.mark.asyncio
+async def test_preview_mode_scopes_route_and_norm_counters(client, admin) -> None:
+    applied = await _apply(client, admin, _xlsx(SAMPLE))
+    assert applied.status_code == 200
+    mixed = [
+        ("IMP-00-00-01_Втулка", "Балансування", 9, None),
+        ("IMP-00-00-03_Кришка", "Відрізна", None, 1),
+    ]
+    new_only = await _preview(client, admin, _xlsx(mixed), mode="new_only")
+    assert new_only.status_code == 200
+    body = new_only.json()
+    assert body["operations"] == 1
+    assert body["steps"] == 1
+    assert body["complexity_null"] == 0
+    assert body["norm_zero"] == 1
+    routes_only = await _preview(client, admin, _xlsx(mixed), mode="routes_only")
+    scoped = routes_only.json()
+    assert scoped["operations"] == 1
+    assert scoped["steps"] == 1
+    assert scoped["complexity_null"] == 1
+    assert scoped["norm_zero"] == 0
+
+
+@pytest.mark.asyncio
+async def test_preview_override_recounts_complexity_and_zero_norm(client, admin) -> None:
+    data = _xlsx([("CNT-01_Втулка", "Відрізна", None, None)])
+    preview = await _preview(client, admin, data)
+    assert preview.json()["complexity_null"] == 1
+    assert preview.json()["norm_zero"] == 1
+    edited = await _preview(
+        client,
+        admin,
+        data,
+        overrides=[
+            {
+                "source": "CNT-01_Втулка",
+                "code": "CNT-01",
+                "name": "Втулка",
+                "steps": [
+                    {
+                        "step_no": 1,
+                        "operation_name": "Відрізна",
+                        "norm_minutes": "4",
+                        "complexity": 2,
+                    }
+                ],
+            }
+        ],
+    )
+    assert edited.status_code == 200, edited.text
+    assert edited.json()["complexity_null"] == 0
+    assert edited.json()["norm_zero"] == 0
+
+
+@pytest.mark.asyncio
+async def test_preview_reactivate_counts_disabled_part_as_updated(client, admin) -> None:
+    part_id = await _create_part_with_route(
+        client,
+        admin,
+        code="REA-02",
+        name="Втулка",
+        steps=[("Відрізна", "2", 1)],
+    )
+    disabled = await client.put(
+        f"/api/parts/{part_id}",
+        headers=admin,
+        json={"code": "REA-02", "name": "Втулка", "description": "", "is_active": False},
+    )
+    assert disabled.status_code == 200
+    preview = await _preview(
+        client,
+        admin,
+        _xlsx([("REA-02_Втулка", "Відрізна", 2, 1)]),
+        reactivate=True,
+    )
+    assert preview.status_code == 200, preview.text
+    body = preview.json()
+    assert body["unchanged_parts"] == 0
+    assert body["updated_parts"] == 1
+    applied = await _apply(
+        client,
+        admin,
+        _xlsx([("REA-02_Втулка", "Відрізна", 2, 1)]),
+        reactivate=True,
+        preview_token=body["preview_token"],
+    )
+    assert applied.status_code == 200, applied.text
+    run_id = (await client.get("/api/parts/import/history", headers=admin)).json()[0]["id"]
+    detail = await client.get(f"/api/parts/import/history/{run_id}", headers=admin)
+    assert [item["code"] for item in detail.json()["updated_items"]] == ["REA-02"]
+
+
+@pytest.mark.asyncio
+async def test_preview_routes_only_ignores_name_only_change(client, admin) -> None:
+    await _create_part_with_route(
+        client,
+        admin,
+        code="RTE-03",
+        name="Втулка",
+        steps=[("Відрізна", "2", 1)],
+    )
+    preview = await _preview(
+        client,
+        admin,
+        _xlsx([("RTE-03_Інша назва", "Відрізна", 2, 1)]),
+        mode="routes_only",
+    )
+    assert preview.status_code == 200, preview.text
+    body = preview.json()
+    assert body["updated_parts"] == 0
+    assert body["unchanged_parts"] == 1
+    applied = await _apply(
+        client,
+        admin,
+        _xlsx([("RTE-03_Інша назва", "Відрізна", 2, 1)]),
+        mode="routes_only",
+        preview_token=body["preview_token"],
+    )
+    assert applied.status_code == 200, applied.text
+    run_id = (await client.get("/api/parts/import/history", headers=admin)).json()[0]["id"]
+    detail = await client.get(f"/api/parts/import/history/{run_id}", headers=admin)
+    assert detail.json()["updated_items"] == []
+    listed = await client.get("/api/parts?q=RTE-03", headers=admin)
+    assert listed.json()["items"][0]["name"] == "Втулка"
+
+
+@pytest.mark.asyncio
+async def test_preview_routes_only_ignores_code_and_name_overrides(client, admin) -> None:
+    await _create_part_with_route(
+        client,
+        admin,
+        code="RTE-04",
+        name="Втулка",
+        steps=[("Відрізна", "2", 1)],
+    )
+    data = _xlsx([("RTE-04_Втулка", "Токарна", 5, 2)])
+    overrides = [
+        {
+            "source": "RTE-04_Втулка",
+            "code": "RTE-99",
+            "name": "Інша назва",
+            "steps": [
+                {
+                    "step_no": 1,
+                    "operation_name": "Токарна",
+                    "norm_minutes": "5",
+                    "complexity": 2,
+                }
+            ],
+        }
+    ]
+    preview = await _preview(client, admin, data, mode="routes_only", overrides=overrides)
+    assert preview.status_code == 200, preview.text
+    body = preview.json()
+    assert body["errors"] == []
+    assert body["renamed_parts"] == 0
+    assert body["updated_part_items"][0]["code"] == "RTE-04"
+    assert body["updated_part_items"][0]["name"] == "Втулка"
+    applied = await _apply(
+        client,
+        admin,
+        data,
+        mode="routes_only",
+        preview_token=body["preview_token"],
+        overrides=overrides,
+    )
+    assert applied.status_code == 200, applied.text
+    listed = await client.get("/api/parts?q=RTE-04", headers=admin)
+    assert listed.json()["items"][0]["code"] == "RTE-04"
+    assert listed.json()["items"][0]["name"] == "Втулка"
+    missing = await client.get("/api/parts?q=RTE-99", headers=admin)
+    assert missing.json()["total"] == 0
+
+
+@pytest.mark.asyncio
+async def test_preview_override_recounts_collapsed_routes(client, admin) -> None:
+    data = _xlsx(
+        [
+            ("COL-01_Втулка", "Відрізна", 1, 1),
+            ("COL-01_Втулка", "Токарна", 2, 1),
+            ("COL-01_Втулка", "Відрізна", 1, 1),
+            ("COL-01_Втулка", "Токарна", 2, 1),
+        ]
+    )
+    preview = await _preview(client, admin, data)
+    assert preview.status_code == 200, preview.text
+    assert preview.json()["collapsed_routes"] == 1
+    edited = await _preview(
+        client,
+        admin,
+        data,
+        overrides=[
+            {
+                "source": "COL-01_Втулка",
+                "code": "COL-01",
+                "name": "Втулка",
+                "steps": [
+                    {
+                        "step_no": 1,
+                        "operation_name": "Відрізна",
+                        "norm_minutes": "3",
+                        "complexity": 1,
+                    }
+                ],
+            }
+        ],
+    )
+    assert edited.status_code == 200, edited.text
+    assert edited.json()["collapsed_routes"] == 0

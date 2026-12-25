@@ -724,6 +724,61 @@
         }
       }
     },
+    "/api/parts/import/history/{run_id}": {
+      "get": {
+        "summary": "Read Parts Import History",
+        "operationId": "read_parts_import_history_api_parts_import_history__run_id__get",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Run Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartsImportRunDetailOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/parts/import/template": {
       "get": {
         "summary": "Download Parts Import Template",
@@ -3354,6 +3409,11 @@
             "type": "string",
             "title": "Selected Codes",
             "default": "[]"
+          },
+          "overrides": {
+            "type": "string",
+            "title": "Overrides",
+            "default": "[]"
           }
         },
         "type": "object",
@@ -3383,6 +3443,11 @@
           "selected_codes": {
             "type": "string",
             "title": "Selected Codes",
+            "default": "[]"
+          },
+          "overrides": {
+            "type": "string",
+            "title": "Overrides",
             "default": "[]"
           }
         },
@@ -4329,6 +4394,19 @@
             ],
             "title": "Last Handoff To"
           },
+          "dispatch_note": {
+            "type": "string",
+            "title": "Dispatch Note",
+            "default": ""
+          },
+          "people_chain": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "People Chain",
+            "default": []
+          },
           "created_at": {
             "type": "string",
             "format": "date-time",
@@ -5034,6 +5112,16 @@
             "title": "Norm Zero",
             "default": 0
           },
+          "unmatched_operations": {
+            "type": "integer",
+            "title": "Unmatched Operations",
+            "default": 0
+          },
+          "cnc_operations": {
+            "type": "integer",
+            "title": "Cnc Operations",
+            "default": 0
+          },
           "new_part_items": {
             "items": {
               "$ref": "#/components/schemas/PartsImportPartItem"
@@ -5130,6 +5218,24 @@
             "type": "string",
             "title": "Note",
             "default": ""
+          },
+          "source": {
+            "type": "string",
+            "title": "Source",
+            "default": ""
+          },
+          "file_code": {
+            "type": "string",
+            "title": "File Code",
+            "default": ""
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/PartsImportStepOut"
+            },
+            "type": "array",
+            "title": "Steps",
+            "default": []
           },
           "route_diff": {
             "anyOf": [
@@ -5250,6 +5356,106 @@
         ],
         "title": "PartsImportRouteStepDiff"
       },
+      "PartsImportRunDetailOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "actor_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actor Id"
+          },
+          "filename": {
+            "type": "string",
+            "title": "Filename"
+          },
+          "mode": {
+            "type": "string",
+            "title": "Mode"
+          },
+          "reactivate": {
+            "type": "boolean",
+            "title": "Reactivate"
+          },
+          "inserted": {
+            "type": "integer",
+            "title": "Inserted"
+          },
+          "updated_parts": {
+            "type": "integer",
+            "title": "Updated Parts"
+          },
+          "new_operations": {
+            "type": "integer",
+            "title": "New Operations"
+          },
+          "inserted_items": {
+            "items": {
+              "$ref": "#/components/schemas/PartsImportRunItemOut"
+            },
+            "type": "array",
+            "title": "Inserted Items",
+            "default": []
+          },
+          "updated_items": {
+            "items": {
+              "$ref": "#/components/schemas/PartsImportRunItemOut"
+            },
+            "type": "array",
+            "title": "Updated Items",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "created_at",
+          "actor_id",
+          "filename",
+          "mode",
+          "reactivate",
+          "inserted",
+          "updated_parts",
+          "new_operations"
+        ],
+        "title": "PartsImportRunDetailOut"
+      },
+      "PartsImportRunItemOut": {
+        "properties": {
+          "part_id": {
+            "type": "integer",
+            "title": "Part Id"
+          },
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "part_id",
+          "code",
+          "name"
+        ],
+        "title": "PartsImportRunItemOut"
+      },
       "PartsImportRunOut": {
         "properties": {
           "id": {
@@ -5310,6 +5516,40 @@
           "new_operations"
         ],
         "title": "PartsImportRunOut"
+      },
+      "PartsImportStepOut": {
+        "properties": {
+          "step_no": {
+            "type": "integer",
+            "title": "Step No"
+          },
+          "operation_name": {
+            "type": "string",
+            "title": "Operation Name"
+          },
+          "norm_minutes": {
+            "type": "string",
+            "title": "Norm Minutes"
+          },
+          "complexity": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Complexity"
+          }
+        },
+        "type": "object",
+        "required": [
+          "step_no",
+          "operation_name",
+          "norm_minutes"
+        ],
+        "title": "PartsImportStepOut"
       },
       "RoleOut": {
         "properties": {

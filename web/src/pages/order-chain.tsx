@@ -1,6 +1,7 @@
 import type { components } from "@/api/schema"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
+import { groupConsecutive } from "@/tasks/chain"
 
 import { formatStepWork, stepWorkMinutes, stepWorkPace } from "./order-time"
 
@@ -14,6 +15,21 @@ export const stepStatusLabel = {
   done: "Закрито",
   skipped: "Пропущено",
 } as const
+
+function stepMinutesValue(step: OrderStep, now: number) {
+  if (stepWorkMinutes(step, now) > 0 || step.status === "in_progress" || step.status === "done") {
+    return stepWorkMinutes(step, now)
+  }
+  const planned = Number(step.planned_minutes)
+  return Number.isFinite(planned) ? planned : null
+}
+
+function groupMinutesLabel(steps: OrderStep[], now: number) {
+  const values = steps.map((step) => stepMinutesValue(step, now))
+  if (values.every((value) => value == null)) return "— хв"
+  const total = values.reduce<number>((sum, value) => sum + (value ?? 0), 0)
+  return `${total} хв`
+}
 
 export function chainTone(status: OrderStep["status"]) {
   if (status === "in_progress") return "working"
@@ -74,47 +90,58 @@ export function OrderChain({
     return <p className="text-sm text-muted-foreground">Операцій немає.</p>
   }
   const current = steps.find((step) => step.status === "in_progress" || step.status === "assigned")
+  const groups = groupConsecutive(steps, (step) => step.assignee_id)
   return (
     <ol
       aria-label="Ланцюжок"
       data-orientation="horizontal"
       className="flex min-w-0 gap-0.5 overflow-x-auto pb-1"
     >
-      {steps.map((step, index) => {
-        const isCurrent = current?.id === step.id
-        const team = (step.assignees ?? []).map((person) => person.surname).filter(Boolean).join(", ")
-        const worker = step.assignee_name || team || (step.status === "queued" ? "без виконавця" : "—")
-        const hint = `${step.step_no}. ${worker}, ${formatStepWork(step, now)}, ${step.part_name}`
+      {groups.map((group, groupIndex) => {
+        const focus =
+          group.items.find((step) => step.id === current?.id) ??
+          group.items.find((step) => step.status !== "done" && step.status !== "skipped") ??
+          group.items[group.items.length - 1]!
+        const isCurrent = current != null && group.items.some((step) => step.id === current.id)
+        const worker = focus.assignee_name || (focus.status === "queued" ? "без виконавця" : "—")
+        const hint = group.items
+          .map((step) => {
+            const name = step.assignee_name || (step.status === "queued" ? "без виконавця" : "—")
+            return `${step.step_no}. ${name}, ${formatStepWork(step, now)}, ${step.part_name}`
+          })
+          .join(" · ")
+        const minutesLabel = groupMinutesLabel(group.items, now)
         return (
-          <li key={step.id} className={cn("min-w-0", compact ? "flex-1" : "min-w-28 flex-1")}>
+          <li key={group.items[0]!.id} className={cn("min-w-0", compact ? "flex-1" : "min-w-28 flex-1")}>
             <Tooltip>
               <TooltipTrigger asChild>
                 <div
                   tabIndex={0}
-                  data-tone={chainTone(step.status)}
+                  data-tone={chainTone(focus.status)}
                   className={cn(
                     "tasks-step flex h-9 min-w-0 flex-col justify-center px-2 text-left text-xs leading-tight hover:bg-chart-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-                    index === 0 ? "tasks-step-first" : "",
-                    stepToneClass(step, now),
+                    groupIndex === 0 ? "tasks-step-first" : "",
+                    stepToneClass(focus, now),
                     isCurrent && "font-semibold shadow-[inset_0_-2px_currentColor]",
                   )}
                 >
-                  {onAssigneeClick && step.assignee_id != null && step.assignee_name ? (
+                  {onAssigneeClick && focus.assignee_id != null && focus.assignee_name ? (
                     <button
                       type="button"
                       className="truncate text-left"
-                      onClick={() => onAssigneeClick({ id: step.assignee_id as number, name: step.assignee_name as string })}
+                      onClick={() =>
+                        onAssigneeClick({
+                          id: focus.assignee_id as number,
+                          name: focus.assignee_name as string,
+                        })
+                      }
                     >
                       {worker}
                     </button>
                   ) : (
                     <span className="truncate">{worker}</span>
                   )}
-                  <span className="truncate">
-                    {stepWorkMinutes(step, now) > 0 || step.status === "in_progress" || step.status === "done"
-                      ? formatStepWork(step, now)
-                      : `${step.planned_minutes ?? "—"} хв`}
-                  </span>
+                  <span className="truncate">{minutesLabel}</span>
                 </div>
               </TooltipTrigger>
               <TooltipContent>{hint}</TooltipContent>

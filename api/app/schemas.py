@@ -168,11 +168,21 @@ class PartsImportRouteDiff(BaseModel):
     steps: list[PartsImportRouteStepDiff]
 
 
+class PartsImportStepOut(BaseModel):
+    step_no: int
+    operation_name: str
+    norm_minutes: str
+    complexity: int | None = None
+
+
 class PartsImportPartItem(BaseModel):
     code: str
     name: str
     part_id: int | None = None
     note: str = ""
+    source: str = ""
+    file_code: str = ""
+    steps: list[PartsImportStepOut] = []
     route_diff: PartsImportRouteDiff | None = None
 
 
@@ -185,6 +195,12 @@ class PartsImportErrorItem(BaseModel):
     holder_name: str | None = None
 
 
+class PartsImportRunItemOut(BaseModel):
+    part_id: int
+    code: str
+    name: str
+
+
 class PartsImportRunOut(BaseModel):
     id: int
     created_at: datetime
@@ -195,6 +211,11 @@ class PartsImportRunOut(BaseModel):
     inserted: int
     updated_parts: int
     new_operations: int
+
+
+class PartsImportRunDetailOut(PartsImportRunOut):
+    inserted_items: list[PartsImportRunItemOut] = []
+    updated_items: list[PartsImportRunItemOut] = []
 
 
 class PartsImportOut(BaseModel):
@@ -214,6 +235,8 @@ class PartsImportOut(BaseModel):
     updated: int = 0
     complexity_null: int = 0
     norm_zero: int = 0
+    unmatched_operations: int = 0
+    cnc_operations: int = 0
     new_part_items: list[PartsImportPartItem] = []
     updated_part_items: list[PartsImportPartItem] = []
     renamed_part_items: list[PartsImportPartItem] = []
@@ -295,6 +318,8 @@ class OrderOut(BaseModel):
     last_handoff_step_no: int | None
     last_handoff_from: str | None
     last_handoff_to: str | None
+    dispatch_note: str = ""
+    people_chain: list[str] = []
     created_at: datetime
     steps: list[OrderStepOut] = []
 
@@ -441,3 +466,4 @@ class AccountingHistoryOut(BaseModel):
     user_id: int | None = None
     user_name: str | None = None
     operation_id: int | None = None
+

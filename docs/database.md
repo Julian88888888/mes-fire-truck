@@ -1,0 +1,701 @@
+# База даних MES
+
+Схема PostgreSQL 18. Таблиці створює лише Alembic (`api/alembic/`), моделі — `api/app/models.py`. Цей документ описує **поточну** схему після ревізії `0027_parts_import_run_items`. Жива база `mes` і тестова `mes_test` мають ту саму структуру.
+
+Діаграми нижче — Mermaid ER. Їх малює GitHub і перегляд Markdown у редакторі. Повний розбір кожної таблиці йде після діаграм.
+
+Робоча база на сервері: [architecture.md → База на сервері](architecture.md#база-на-сервері). Зміна схеми: нова міграція, старі файли не правлять.
+
+## Що є в базі
+
+| Об’єкт | Роль |
+|---|---|
+| 14 робочих таблиць | дані продукту |
+| `alembic_version` | один рядок з номером останньої міграції |
+| `orders_number_seq` | лічильник номерів нарядів (`Н-0001`, `Н-0002` …) |
+| identity-послідовності | `id` таблиць з автономером (`roles_id_seq`, `users_id_seq` …) |
+
+Робочі таблиці за змістом:
+
+| Група | Таблиці |
+|---|---|
+| Люди і ролі | `roles`, `users`, `user_operations` |
+| Довідник | `operations`, `parts`, `part_route_steps` |
+| Наряди | `orders`, `order_steps`, `order_step_assignees`, `order_step_exclusions` |
+| Черга і скасування | `executor_queue_items`, `operator_undo` |
+| Журнали | `audit_events`, `parts_import_runs` |
+
+Верстатів у схемі немає. Паролів немає: вхід за `users.employee_code`.
+
+## Загальна карта зв’язків
+
+Суцільний зовнішній ключ є там, де таблиця вказує `FK`. Журнал `audit_events` тримає `entity_id` **без** FK: після видалення людини чи наряду історія лишається.
+
+```mermaid
+erDiagram
+    roles ||--o{ users : "role_id"
+    users ||--o{ user_operations : "user_id CASCADE"
+    operations ||--o{ user_operations : "operation_id"
+    parts ||--o{ part_route_steps : "part_id CASCADE"
+    operations ||--o{ part_route_steps : "operation_id"
+    parts ||--o{ orders : "part_id"
+    users |o--o{ orders : "created_by SET NULL"
+    orders ||--o{ order_steps : "order_id CASCADE"
+    operations ||--o{ order_steps : "operation_id"
+    users |o--o{ order_steps : "assignee_id SET NULL"
+    users |o--o{ order_steps : "finished_by SET NULL"
+    order_steps ||--o{ order_step_assignees : "step_id CASCADE"
+    users ||--o{ order_step_assignees : "user_id CASCADE"
+    order_steps ||--o{ order_step_exclusions : "step_id CASCADE"
+    users ||--o{ order_step_exclusions : "user_id CASCADE"
+    users ||--o{ executor_queue_items : "user_id CASCADE"
+    order_steps ||--o{ executor_queue_items : "step_id CASCADE"
+    users ||--o{ operator_undo : "actor_id CASCADE"
+    users |o--o{ audit_events : "actor_id SET NULL"
+    users |o--o{ parts_import_runs : "actor_id SET NULL"
+```
+
+Читання стрілок:
+
+| Позначка | Значення |
+|---|---|
+| `\|\|--o{` | один батько, багато дітей; у дитини FK обов’язковий |
+| `\|o--o{` | батько може бути порожнім (`NULL`) |
+| `CASCADE` | видалення батька прибирає дочірні рядки |
+| `SET NULL` | видалення батька лишає рядок, FK стає `NULL` |
+| без підпису дії | PostgreSQL `NO ACTION`: батька не видалити, поки є діти |
+
+## Люди, ролі і навички
+
+```mermaid
+erDiagram
+    roles {
+        int id PK
+        varchar code UK
+        varchar name UK
+    }
+    users {
+        int id PK
+        varchar surname
+        varchar name
+        varchar phone
+        varchar employee_code UK
+        int role_id FK
+        varchar status
+        varchar absence
+        int qualification_level
+    }
+    user_operations {
+        int user_id PK_FK
+        int operation_id PK_FK
+    }
+    operations {
+        int id PK
+        varchar code UK
+        varchar name
+        boolean is_active
+    }
+    roles ||--o{ users : "одна поточна роль"
+    users ||--o{ user_operations : "призначені операції"
+    operations ||--o{ user_operations : ""
+```
+
+Одна людина — одна роль (`users.role_id`). Код ролі стабільний (`admin`, `manager`, `technologist`, `executor`); назва лише напис. Навички — пари «людина + операція» в `user_operations`. Рівень кваліфікації лежить на людині (`qualification_level` 1–5), не на парі.
+
+## Довідник деталей і маршрутів
+
+```mermaid
+erDiagram
+    parts {
+        int id PK
+        varchar code UK
+        varchar name
+        boolean is_active
+    }
+    part_route_steps {
+        int id PK
+        int part_id FK
+        int step_no
+        int operation_id FK
+        numeric norm_minutes
+        int complexity
+    }
+    operations {
+        int id PK
+        varchar code UK
+        varchar name
+    }
+    parts ||--o{ part_route_steps : "маршрут деталі"
+    operations ||--o{ part_route_steps : "операція кроку"
+```
+
+Маршрут деталі — рядки `part_route_steps` з унікальним `(part_id, step_no)`. Норма в хвилинах і складність 1–5 живуть на кроці маршруту, не в картці операції. Назву операції в довіднику можна змінити: наряди тримають знімок `operation_code` і `operation_name` на момент копіювання.
+
+Два варіанти одного креслення — два рядки `parts` з різними `code`. Код унікальний.
+
+## Наряд, кроки, призначення, черга
+
+```mermaid
+erDiagram
+    parts ||--o{ orders : "part_id"
+    users |o--o{ orders : "created_by"
+    orders ||--o{ order_steps : "скопійований маршрут"
+    operations ||--o{ order_steps : "operation_id"
+    users |o--o{ order_steps : "assignee_id"
+    users |o--o{ order_steps : "finished_by"
+    order_steps ||--o{ order_step_assignees : "поточний виконавець"
+    users ||--o{ order_step_assignees : ""
+    order_steps ||--o{ order_step_exclusions : "зняті передачею"
+    users ||--o{ order_step_exclusions : ""
+    users ||--o{ executor_queue_items : "порядок черги"
+    order_steps ||--o{ executor_queue_items : ""
+    orders {
+        int id PK
+        varchar number UK
+        int part_id FK
+        int quantity
+        date planned_on
+        varchar status
+        boolean hot
+        varchar project
+        varchar material
+        int last_handoff_step_no
+        varchar last_handoff_from
+        varchar last_handoff_to
+        varchar dispatch_note
+        int created_by FK
+    }
+    order_steps {
+        int id PK
+        int order_id FK
+        int step_no
+        int operation_id FK
+        varchar operation_code
+        varchar operation_name
+        numeric norm_minutes
+        int qty_in
+        int qty_good
+        int qty_scrap
+        varchar scrap_note
+        numeric planned_minutes
+        int assignee_id FK
+        varchar status
+        boolean broken
+        int spent_minutes
+        int spent_seconds
+        timestamptz clock_started_at
+        int finished_by FK
+    }
+    order_step_assignees {
+        int step_id PK_FK
+        int user_id PK_FK
+    }
+    order_step_exclusions {
+        int step_id PK_FK
+        int user_id PK_FK
+    }
+    executor_queue_items {
+        int user_id PK_FK
+        int step_id PK_FK
+        int position
+    }
+```
+
+Потік даних наряду:
+
+1. Створюють `orders` на деталь `parts`. Маршрут копіюють у `order_steps` (номер кроку, операція, знімок коду й назви, норма).
+2. Чернетка має `status = draft`. Якщо розподілити маршрут не вдалося, причина лежить у `dispatch_note`.
+3. Після запуску на операцію ставлять одного виконавця: `order_steps.assignee_id` і той самий `user_id` у `order_step_assignees`.
+4. Передача всередині сім’ї робіт знімає людину в `order_step_exclusions`, щоб її знову не поставили на цей крок.
+5. Порядок робіт виконавця — `executor_queue_items.position`.
+6. Закриття пише `qty_good`, `qty_scrap`, `scrap_note`, `finished_by`, `finished_at` і накопичений час `spent_minutes` + `spent_seconds`.
+
+Наступна операція відкривається після закриття попередньої. Це правило застосунку; у схемі кроки лише впорядковані `step_no`.
+
+## Журнали
+
+```mermaid
+erDiagram
+    users |o--o{ audit_events : "actor_id SET NULL"
+    users |o--o{ parts_import_runs : "actor_id SET NULL"
+    users ||--o{ operator_undo : "actor_id CASCADE"
+    audit_events {
+        int id PK
+        timestamptz created_at
+        int actor_id FK
+        varchar entity_type
+        int entity_id
+        varchar action
+        varchar field
+        varchar old_value
+        varchar new_value
+    }
+    parts_import_runs {
+        int id PK
+        timestamptz created_at
+        int actor_id FK
+        varchar filename
+        varchar mode
+        boolean reactivate
+        int inserted
+        int updated_parts
+        int new_operations
+        jsonb inserted_items
+        jsonb updated_items
+    }
+    operator_undo {
+        int id PK
+        int actor_id FK
+        timestamptz created_at
+        varchar kind
+        text snapshot
+    }
+```
+
+`audit_events.entity_id` вказує на `users.id`, `parts.id`, `operations.id` або `orders.id` залежно від `entity_type`. Зовнішнього ключа немає: журнал переживає видалення рядка.
+
+`operator_undo` — стек знімків дій диспетчера. Скасування останньої дії порівнює поточний стан зі знімком `after`.
+
+## Усі зовнішні ключі
+
+| Звідки | Колонка | Куди | ON DELETE | Обов’язковий |
+|---|---|---|---|---|
+| `users` | `role_id` | `roles.id` | NO ACTION | так |
+| `user_operations` | `user_id` | `users.id` | CASCADE | так |
+| `user_operations` | `operation_id` | `operations.id` | NO ACTION | так |
+| `part_route_steps` | `part_id` | `parts.id` | CASCADE | так |
+| `part_route_steps` | `operation_id` | `operations.id` | NO ACTION | так |
+| `orders` | `part_id` | `parts.id` | NO ACTION | так |
+| `orders` | `created_by` | `users.id` | SET NULL | ні |
+| `order_steps` | `order_id` | `orders.id` | CASCADE | так |
+| `order_steps` | `operation_id` | `operations.id` | NO ACTION | так |
+| `order_steps` | `assignee_id` | `users.id` | SET NULL | ні |
+| `order_steps` | `finished_by` | `users.id` | SET NULL | ні |
+| `order_step_assignees` | `step_id` | `order_steps.id` | CASCADE | так |
+| `order_step_assignees` | `user_id` | `users.id` | CASCADE | так |
+| `order_step_exclusions` | `step_id` | `order_steps.id` | CASCADE | так |
+| `order_step_exclusions` | `user_id` | `users.id` | CASCADE | так |
+| `executor_queue_items` | `user_id` | `users.id` | CASCADE | так |
+| `executor_queue_items` | `step_id` | `order_steps.id` | CASCADE | так |
+| `operator_undo` | `actor_id` | `users.id` | CASCADE | так |
+| `audit_events` | `actor_id` | `users.id` | SET NULL | ні |
+| `parts_import_runs` | `actor_id` | `users.id` | SET NULL | ні |
+
+Наслідок `NO ACTION`: деталь з нарядами і операцію, що стоїть у маршруті чи в кроці наряду, база не видалить. Людину можна видалити: навички, черга, призначення й знімки скасування зникають каскадом; наряди й кроки лишаються з порожнім автором / виконавцем.
+
+---
+
+## Таблиці докладно
+
+Типи — як у PostgreSQL. `identity` означає `integer GENERATED BY DEFAULT AS IDENTITY`. Час — `timestamp with time zone`.
+
+### `roles` — довідник ролей
+
+Стартові чотири рядки сіє міграція `0001`, коди додає `0010` / `0011`.
+
+| Колонка | Тип | Null | Зміст |
+|---|---|---|---|
+| `id` | identity | ні | номер |
+| `code` | varchar(32) | ні | стабільний код для реєстру сторінок і доступу |
+| `name` | varchar(100) | ні | напис на екрані |
+
+| Обмеження | Правило |
+|---|---|
+| PK | `id` |
+| UNIQUE | `code`, `name` |
+
+Поточні рядки:
+
+| id | code | name |
+|---|---|---|
+| 1 | `admin` | Адмін |
+| 2 | `manager` | Менеджер |
+| 3 | `technologist` | Технолог |
+| 4 | `executor` | Виконавець |
+
+Зв’язки: одна роль → багато людей. Роль з людьми база не видалить.
+
+### `users` — люди
+
+| Колонка | Тип | Null | Типово | Зміст |
+|---|---|---|---|---|
+| `id` | identity | ні | | номер |
+| `surname` | varchar(200) | ні | | прізвище |
+| `name` | varchar(200) | ні | | ім’я; порожній рядок, якщо не вказали |
+| `phone` | varchar(32) | ні | | один номер `+380` і 9 цифр; **може повторюватися** |
+| `employee_code` | varchar(9) | ні | | код входу і сканування, унікальний і серед вимкнених |
+| `role_id` | integer | ні | | FK → `roles.id` |
+| `status` | varchar(16) | ні | | `active` або `disabled` |
+| `absence` | varchar(16) | ні | `none` | `none` на роботі, `vacation` відпустка, `sick` лікарняний |
+| `qualification_level` | integer | так | | 1–5 для виконавця; у інших ролей може лишатися зі старого призначення |
+
+| Обмеження | Правило |
+|---|---|
+| PK | `id` |
+| UNIQUE | `employee_code` |
+| CHECK `ck_users_status` | `status IN ('active', 'disabled')` |
+| CHECK `ck_users_absence` | `absence IN ('none', 'vacation', 'sick')` |
+| CHECK `ck_users_qualification_level` | `NULL` або 1…5 |
+| FK | `role_id` → `roles.id` |
+
+Індексів крім PK і унікального коду немає. Формат телефону й діапазон коду (6–9 символів) перевіряє API, не CHECK.
+
+Вимкнена людина лишається в таблиці. Відсутня людина входить у систему; розподіл її на нові кроки не ставить.
+
+### `operations` — довідник операцій
+
+Стартовий список назв сіє `0007`. Норму і складність з картки операції знято в `0008` / `0009`: вони живуть на кроці маршруту деталі.
+
+| Колонка | Тип | Null | Типово | Зміст |
+|---|---|---|---|---|
+| `id` | identity | ні | | номер |
+| `code` | varchar(32) | ні | | унікальний код (`001`, `002` …) |
+| `name` | varchar(200) | ні | | назва; унікальності в базі немає |
+| `description` | varchar(2000) | ні | `''` | опис |
+| `is_active` | boolean | ні | `true` | вимкнену операцію ховають зі списків призначення |
+| `created_at` | timestamptz | ні | `now()` | створення |
+| `updated_at` | timestamptz | ні | `now()` | остання зміна |
+
+| Обмеження | Правило |
+|---|---|
+| PK | `id` |
+| UNIQUE | `code` |
+
+Зв’язки: операцію призначають людям, ставлять у маршрут деталі й копіюють у крок наряду. Видалення блокують ці три посилання.
+
+### `user_operations` — які операції вміє людина
+
+Зв’язок багато-до-багатьох. Рівня навички на парі більше немає (знято в `0012`).
+
+| Колонка | Тип | Null | Зміст |
+|---|---|---|---|
+| `user_id` | integer | ні | FK → `users.id`, CASCADE |
+| `operation_id` | integer | ні | FK → `operations.id` |
+
+| Обмеження | Правило |
+|---|---|
+| PK | `(user_id, operation_id)` |
+
+Окремого індексу на `operation_id` немає: пошук «хто вміє цю операцію» йде по PK, який починається з `user_id`. Призначення роблять людині з роллю виконавця — це правило API.
+
+### `parts` — довідник деталей
+
+| Колонка | Тип | Null | Типово | Зміст |
+|---|---|---|---|---|
+| `id` | identity | ні | | номер |
+| `code` | varchar(64) | ні | | креслярський код; у другого варіанта того самого креслення — `креслення·назва` |
+| `name` | varchar(200) | ні | | назва |
+| `description` | varchar(2000) | ні | `''` | опис |
+| `is_active` | boolean | ні | `true` | вимкнену деталь не змінюють, доки знову не ввімкнуть |
+| `created_at` | timestamptz | ні | `now()` | створення |
+| `updated_at` | timestamptz | ні | `now()` | остання зміна |
+
+| Обмеження | Правило |
+|---|---|
+| PK | `id` |
+| UNIQUE | `code` |
+
+Видалення деталі: кроки маршруту зникнуть каскадом; наряд на цю деталь видалення зупинить.
+
+### `part_route_steps` — маршрут деталі
+
+| Колонка | Тип | Null | Зміст |
+|---|---|---|---|
+| `id` | identity | ні | номер рядка |
+| `part_id` | integer | ні | FK → `parts.id`, CASCADE |
+| `step_no` | integer | ні | номер у маршруті: 1, 2, 3… або 10, 20, 30… |
+| `operation_id` | integer | ні | FK → `operations.id` |
+| `norm_minutes` | numeric(12,4) | ні | норма, хвилини; 0 дозволено |
+| `complexity` | integer | так | складність 1–5 або порожньо |
+
+| Обмеження | Правило |
+|---|---|
+| PK | `id` |
+| UNIQUE | `(part_id, step_no)` — `uq_part_route_steps_part_step` |
+| CHECK | `step_no > 0` |
+| CHECK | `norm_minutes >= 0` |
+| CHECK | `complexity` порожня або 1…5 |
+| INDEX | `ix_part_route_steps_operation_id` |
+
+Однакова операція може стояти в маршруті кілька разів: унікальний лише номер кроку.
+
+### `orders` — наряди (завдання)
+
+Номер береться з `orders_number_seq`: `Н-` і щонайменше 4 цифри.
+
+| Колонка | Тип | Null | Типово | Зміст |
+|---|---|---|---|---|
+| `id` | identity | ні | | номер рядка |
+| `number` | varchar(16) | ні | | видимий номер, унікальний |
+| `part_id` | integer | ні | | FK → `parts.id` |
+| `quantity` | integer | ні | | кількість деталей, `> 0` |
+| `planned_on` | date | ні | | планова дата |
+| `status` | varchar(16) | ні | | стан наряду |
+| `hot` | boolean | ні | `false` | терміновість |
+| `project` | varchar(200) | ні | `''` | проєкт |
+| `material` | varchar(200) | ні | `''` | матеріал |
+| `last_handoff_step_no` | integer | так | | номер кроку останньої передачі |
+| `last_handoff_from` | varchar(200) | так | | прізвище, з кого передали |
+| `last_handoff_to` | varchar(200) | так | | прізвище, кому передали |
+| `dispatch_note` | varchar(500) | ні | `''` | чому чернетку не запустили; порожньо, якщо причини немає |
+| `created_by` | integer | так | | FK → `users.id`, SET NULL |
+| `created_at` | timestamptz | ні | `now()` | створення |
+
+| Обмеження | Правило |
+|---|---|
+| PK | `id` |
+| UNIQUE | `number` |
+| CHECK | `quantity > 0` |
+| CHECK `ck_orders_status` | `draft`, `in_progress`, `paused`, `done`, `cancelled` |
+| INDEX | `ix_orders_part_id`, `ix_orders_status` |
+
+Стани наряду:
+
+| Код | На екрані |
+|---|---|
+| `draft` | чернетка |
+| `in_progress` | у роботі |
+| `paused` | призупинено |
+| `done` | закрито |
+| `cancelled` | скасовано |
+
+Видалення наряду прибирає кроки, їхні призначення, виключення й рядки черги.
+
+### `order_steps` — операції наряду
+
+Маршрут копіюється з `part_route_steps` у момент створення. Подальша правка довідника вже запущені наряди не переписує.
+
+| Колонка | Тип | Null | Типово | Зміст |
+|---|---|---|---|---|
+| `id` | identity | ні | | номер рядка |
+| `order_id` | integer | ні | | FK → `orders.id`, CASCADE |
+| `step_no` | integer | ні | | номер кроку в наряді |
+| `operation_id` | integer | ні | | FK → `operations.id` |
+| `operation_code` | varchar(32) | ні | | знімок коду операції |
+| `operation_name` | varchar(200) | ні | | знімок назви операції |
+| `norm_minutes` | numeric(12,4) | ні | | норма з маршруту |
+| `qty_in` | integer | так | | скільки прийшло на крок |
+| `qty_good` | integer | так | | придатні після закриття |
+| `qty_scrap` | integer | так | | брак після закриття |
+| `scrap_note` | varchar(500) | ні | `''` | причина браку |
+| `planned_minutes` | numeric(12,4) | так | | план хвилин на цей крок з урахуванням кількості |
+| `assignee_id` | integer | так | | поточний виконавець, FK → `users.id`, SET NULL |
+| `status` | varchar(16) | ні | | стан кроку |
+| `assigned_at` | timestamptz | так | | коли призначили |
+| `started_at` | timestamptz | так | | коли взяли в роботу |
+| `clock_started_at` | timestamptz | так | | початок поточного робочого відрізка; порожньо на паузі й поломці |
+| `finished_at` | timestamptz | так | | коли закрили |
+| `broken` | boolean | ні | `false` | поломка: крок у роботі, закрити не можна |
+| `spent_minutes` | integer | ні | `0` | накопичені повні хвилини роботи |
+| `spent_seconds` | integer | ні | `0` | залишок секунд 0…59 |
+| `finished_by` | integer | так | | хто закрив, FK → `users.id`, SET NULL |
+
+| Обмеження | Правило |
+|---|---|
+| PK | `id` |
+| UNIQUE | `(order_id, step_no)` |
+| CHECK | `step_no > 0` |
+| CHECK | `norm_minutes >= 0` |
+| CHECK | `qty_in` / `qty_good` / `qty_scrap` порожні або `>= 0` |
+| CHECK | `status IN ('waiting', 'queued', 'assigned', 'in_progress', 'done', 'skipped')` |
+| CHECK | `spent_minutes >= 0` |
+| CHECK | `spent_seconds >= 0 AND spent_seconds < 60` |
+| INDEX | `order_id`, `assignee_id`, `status`, `operation_id` |
+
+Стани кроку:
+
+| Код | Зміст |
+|---|---|
+| `waiting` | чекає попередніх кроків |
+| `queued` | крок уже відкритий, виконавця ще немає |
+| `assigned` | призначено виконавця, ще не взято |
+| `in_progress` | у роботі |
+| `done` | закрито |
+| `skipped` | пропущено (наприклад, після повного браку попереднього кроку) |
+
+Час на картці: `spent_minutes` + `spent_seconds` плюс відрізок від `clock_started_at`, поки годинник іде. Пауза наряду зупиняє годинник і лишає вже накопичене.
+
+Правило «придатні + брак = кількість кроку» і обов’язкова причина браку перевіряє API. База лише не дає від’ємних кількостей.
+
+### `order_step_assignees` — призначений на крок
+
+Таблиця з’явилась як «команда кроку». Зараз застосунок тримає в ній того самого одного виконавця, що в `order_steps.assignee_id`.
+
+| Колонка | Тип | Null | Зміст |
+|---|---|---|---|
+| `step_id` | integer | ні | FK → `order_steps.id`, CASCADE |
+| `user_id` | integer | ні | FK → `users.id`, CASCADE |
+
+| Обмеження | Правило |
+|---|---|
+| PK | `(step_id, user_id)` |
+| INDEX | `ix_order_step_assignees_user_id` |
+
+Кілька людей на один крок схема дозволяє; поточний код пише не більше одного рядка на крок.
+
+### `order_step_exclusions` — кого зняли передачею
+
+Людина, з якої передали невзятий крок, більше не кандидат на цей самий крок.
+
+| Колонка | Тип | Null | Зміст |
+|---|---|---|---|
+| `step_id` | integer | ні | FK → `order_steps.id`, CASCADE |
+| `user_id` | integer | ні | FK → `users.id`, CASCADE |
+
+| Обмеження | Правило |
+|---|---|
+| PK | `(step_id, user_id)` |
+| INDEX | `ix_order_step_exclusions_user_id` |
+
+Сім’ї передачі (токарна ↔ токарна ЧПК; фрезерна ↔ фрезерна ЧПК ↔ електроерозія) рахує код `dispatch.py` за назвою операції. Окремої таблиці сімей немає.
+
+### `executor_queue_items` — порядок черги виконавця
+
+| Колонка | Тип | Null | Зміст |
+|---|---|---|---|
+| `user_id` | integer | ні | FK → `users.id`, CASCADE |
+| `step_id` | integer | ні | FK → `order_steps.id`, CASCADE |
+| `position` | integer | ні | місце в черзі, `>= 0` |
+
+| Обмеження | Правило |
+|---|---|
+| PK | `(user_id, step_id)` |
+| CHECK | `position >= 0` |
+
+Один крок теоретично може стояти в чергах кількох людей; поточне призначення — один виконавець, тож рядок черги зазвичай один на крок.
+
+### `operator_undo` — знімки для скасування дії диспетчера
+
+| Колонка | Тип | Null | Типово | Зміст |
+|---|---|---|---|---|
+| `id` | identity | ні | | номер; більший `id` — новіша дія |
+| `actor_id` | integer | ні | | хто зробив дію, FK → `users.id`, CASCADE |
+| `created_at` | timestamptz | ні | `now()` | час знімка |
+| `kind` | varchar(32) | ні | | тип дії |
+| `snapshot` | text | ні | | JSON: `before`, після дії ще `after` |
+
+| Обмеження | Правило |
+|---|---|
+| PK | `id` |
+| INDEX | `ix_operator_undo_actor_id` на `(actor_id, id)` |
+
+Коди `kind`, які пише застосунок:
+
+| kind | Дія |
+|---|---|
+| `create` | створення чернетки |
+| `delete` | видалення наряду |
+| `launch` | запуск |
+| `order` | зміна наряду (пауза, терміновість тощо) |
+| `assign` | призначення виконавця |
+| `start` | взяття в роботу |
+| `finish` | закриття кількостями |
+| `quantities` | виправлення кількостей закритого кроку |
+| `break` | поломка |
+| `repair` | зняття поломки |
+| `release` | зняття з роботи |
+| `handoff` | передача кроку |
+| `queue` | зміна порядку черги |
+
+База ці коди не обмежує CHECK. Скасування дозволене, лише якщо поточний стан ще збігається зі знімком.
+
+### `audit_events` — журнал змін
+
+| Колонка | Тип | Null | Типово | Зміст |
+|---|---|---|---|---|
+| `id` | identity | ні | | номер |
+| `created_at` | timestamptz | ні | `now()` | час події |
+| `actor_id` | integer | так | | хто змінив; після видалення людини стає `NULL` |
+| `entity_type` | varchar(32) | ні | | тип об’єкта |
+| `entity_id` | integer | ні | | номер об’єкта без FK |
+| `action` | varchar(16) | ні | | дія |
+| `field` | varchar(64) | ні | `''` | яке поле змінили; порожньо при створенні / видаленні |
+| `old_value` | varchar(2000) | так | | було |
+| `new_value` | varchar(2000) | так | | стало; довше 2000 символів API обрізає |
+
+| Обмеження | Правило |
+|---|---|
+| PK | `id` |
+| INDEX | `ix_audit_events_entity` на `(entity_type, entity_id, created_at)` |
+
+`entity_type` у коді: `user`, `part`, `operation`, `order`.
+
+`action` у записі: `created`, `updated`, `deleted`. Сторінка «Облік» збирає стрічку за 48 годин із цих рядків і з `parts_import_runs`: взяття кроку — `field = started`, закриття — `field = step` або `quantities`.
+
+Поля `field`, які пише застосунок:
+
+| Об’єкт | Поля |
+|---|---|
+| людина | `surname`, `name`, `phone`, `qualification_level`, `status`, `absence`, `role_id`, `operations` |
+| деталь | `code`, `name`, `description`, `status`, `route` |
+| операція | `name`, `description`, `status` |
+| наряд | `status`, `hot`, `assignee`, `started`, `step`, `quantities`, `broken`, `released` |
+
+Історію людини відкривають з картки, поки рядок існує. Після видалення подія в журналі лишається, картки вже немає.
+
+Сторінка «Облік» показує журнал за останні 48 годин. Сама таблиця рядки не чистить.
+
+### `parts_import_runs` — успішні застосування імпорту Excel
+
+Пишеться лише після підтвердженого застосування, не після перегляду.
+
+| Колонка | Тип | Null | Типово | Зміст |
+|---|---|---|---|---|
+| `id` | identity | ні | | номер |
+| `created_at` | timestamptz | ні | `now()` | час застосування |
+| `actor_id` | integer | так | | хто застосував, SET NULL |
+| `filename` | varchar(255) | ні | | ім’я файлу |
+| `mode` | varchar(32) | ні | | `all`, `new_only`, `routes_only`, `selected` |
+| `reactivate` | boolean | ні | `false` | чи вмикали вимкнені деталі й операції |
+| `inserted` | integer | ні | `0` | скільки деталей додано |
+| `updated_parts` | integer | ні | `0` | скільки деталей змінено |
+| `new_operations` | integer | ні | `0` | скільки нових операцій з’явилося в довіднику |
+| `inserted_items` | jsonb | ні | `[]` | деталі, які це застосування додало: `part_id`, `code`, `name` |
+| `updated_items` | jsonb | ні | `[]` | деталі, які це застосування змінило: `part_id`, `code`, `name` |
+
+| Обмеження | Правило |
+|---|---|
+| PK | `id` |
+| INDEX | `ix_parts_import_runs_created_at` |
+
+Режим застосування база CHECK не тримає: список режимів живе в `parts_import.py`.
+
+### `alembic_version` — службова
+
+Один рядок, колонка `version_num varchar(32)`, PK. Зараз: `0027_parts_import_run_items`. Продукт цю таблицю не читає; її веде Alembic при старті контейнера API.
+
+### `orders_number_seq` — послідовність номерів
+
+Окрема послідовність, не identity колонки `orders.id`. API бере `nextval('orders_number_seq')` і форматує `Н-0001`. Після видалення наряду номер не повертається в пул.
+
+---
+
+## Що перевіряє база, а що лише застосунок
+
+| Правило | Де тримається |
+|---|---|
+| Унікальний код людини, деталі, операції, номер наряду | UNIQUE у PostgreSQL |
+| Допустимі `status` / `absence` / складність / кількості `>= 0` | CHECK |
+| Телефон `+380` + 9 цифр, прізвище з великої, код 6–9 символів | API |
+| Одна поточна роль; операції призначають виконавцю | API |
+| Один виконавець на крок; взяти може лише призначений | API + `assignee_id` / `order_step_assignees` |
+| Придатні + брак = кількість; причина браку обов’язкова | API |
+| Наступний крок після закриття попереднього | API |
+| Сім’ї передачі операцій | `api/app/dispatch.py` |
+| Доступ до таблиць через HTTP | реєстр `api/app/pages.py` і `require_route`; у PostgreSQL окремих ролей застосунку немає |
+
+## Як схема росла
+
+| Ревізія | Що з’явилося |
+|---|---|
+| `0001` … `0006` | `roles`, `users`, прізвище, телефон, код працівника, відсутність |
+| `0007` … `0012` | `operations`, `user_operations`, коди ролей, кваліфікація на людині |
+| `0013` | `audit_events` |
+| `0014` … `0015` | `parts`, `part_route_steps`, складність на кроці маршруту |
+| `0016` … `0021` | `orders`, `order_steps`, чернетка, терміновість, поломка, облік часу |
+| `0022` | `parts_import_runs` |
+| `0023` … `0025` | призначення кроку, черга, `operator_undo`, виключення передачі |
+| `0026` | `orders.dispatch_note` |
+| `0027` | списки деталей у `parts_import_runs` |
+
+Після нової міграції оновіть цей файл: таблиці, колонки, ключі й діаграми мають збігатися з `alembic upgrade head`.

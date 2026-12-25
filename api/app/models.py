@@ -16,6 +16,7 @@ from sqlalchemy import (
     UniqueConstraint,
     func,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -129,6 +130,12 @@ class PartsImportRun(Base):
     inserted: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     updated_parts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     new_operations: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    inserted_items: Mapped[list[dict[str, object]]] = mapped_column(
+        JSONB, nullable=False, server_default="[]"
+    )
+    updated_items: Mapped[list[dict[str, object]]] = mapped_column(
+        JSONB, nullable=False, server_default="[]"
+    )
     actor: Mapped[User | None] = relationship(foreign_keys=[actor_id])
 
 
@@ -173,6 +180,7 @@ class Order(Base):
     last_handoff_step_no: Mapped[int | None] = mapped_column(Integer, nullable=True)
     last_handoff_from: Mapped[str | None] = mapped_column(String(200), nullable=True)
     last_handoff_to: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    dispatch_note: Mapped[str] = mapped_column(String(500), default="", server_default="")
     created_by: Mapped[int | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )

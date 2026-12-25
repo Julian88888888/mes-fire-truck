@@ -1,8 +1,11 @@
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
+import { zodResolver } from "@hookform/resolvers/zod"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { type ColumnDef } from "@tanstack/react-table"
+import { useFieldArray, useForm } from "react-hook-form"
 import { Link } from "react-router-dom"
 import { toast } from "sonner"
+import { z } from "zod"
 
 import { apiJson, authHeaders, readError } from "@/api/client"
 import type { components } from "@/api/schema"
@@ -19,8 +22,24 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import {
+  Form,
+  FormControl,
+  FormField,
+  FormItem,
+  FormLabel,
+  FormMessage,
+} from "@/components/ui/form"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import {
+  Pagination,
+  PaginationContent,
+  PaginationItem,
+  PaginationNext,
+  PaginationPrevious,
+} from "@/components/ui/pagination"
+import { ScrollArea } from "@/components/ui/scroll-area"
 import {
   Select,
   SelectContent,
@@ -28,6 +47,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet"
 import {
   Table,
   TableBody,
@@ -45,11 +71,21 @@ import { formatWhen } from "./order-time"
 
 type ImportResult = components["schemas"]["PartsImportOut"]
 type ImportRun = components["schemas"]["PartsImportRunOut"]
+type ImportRunDetail = components["schemas"]["PartsImportRunDetailOut"]
+type ImportRunItem = components["schemas"]["PartsImportRunItemOut"]
+type ImportStep = components["schemas"]["PartsImportStepOut"]
 type PartItem = components["schemas"]["PartsImportPartItem"]
 type ErrorItem = components["schemas"]["PartsImportErrorItem"]
 type RouteStep = components["schemas"]["PartsImportRouteStepDiff"]
+type Operation = components["schemas"]["OperationOut"]
 type TabId = "changed" | "added" | "renamed" | "missing" | "warnings"
 type ImportMode = "all" | "new_only" | "routes_only" | "selected"
+type PartOverride = {
+  source: string
+  code: string
+  name: string
+  steps: ImportStep[]
+}
 
 const TAB_LABEL: Record<TabId, string> = {
   changed: "Змінені",
@@ -79,7 +115,27 @@ type ImportOptions = {
   reactivate: boolean
   selectedCodes: string[]
   previewToken?: string
+  overrides?: PartOverride[]
 }
+
+const editSchema = z.object({
+  code: z.string().trim().min(1, "Вкажіть код."),
+  name: z.string().trim().min(1, "Вкажіть назву."),
+  steps: z.array(
+    z.object({
+      step_no: z.number().int().positive("Вкажіть номер операції."),
+      operation_name: z.string().trim().min(1, "Оберіть операцію."),
+      norm_minutes: z
+        .string()
+        .trim()
+        .min(1, "Вкажіть норму.")
+        .refine((value) => /^\d+(\.\d+)?$/.test(value), "Вкажіть число."),
+      complexity: z.enum(["", "1", "2", "3", "4", "5"]),
+    }),
+  ),
+})
+
+type EditValues = z.infer<typeof editSchema>
 
 async function sendCatalog(
   url: string,
@@ -92,6 +148,7 @@ async function sendCatalog(
   body.append("mode", options.mode)
   body.append("reactivate", options.reactivate ? "true" : "false")
   body.append("selected_codes", JSON.stringify(options.selectedCodes))
+  body.append("overrides", JSON.stringify(options.overrides ?? []))
   if (options.previewToken) {
     body.append("preview_token", options.previewToken)
   }
@@ -109,6 +166,26 @@ function Stat({ label, value }: { label: string; value: number }) {
       <p className="text-lg font-medium">{value}</p>
     </div>
   )
+}
+
+function itemSource(item: PartItem) {
+  return item.source || `${item.code}_${item.name}`
+}
+
+function itemFileCode(item: PartItem) {
+  return item.file_code || item.code
+}
+
+function itemSteps(item: PartItem): ImportStep[] {
+  if (item.steps?.length) return item.steps
+  return (item.route_diff?.steps ?? [])
+    .filter((step) => step.kind !== "removed")
+    .map((step, index) => ({
+      step_no: step.step_no ?? index + 1,
+      operation_name: step.operation_name,
+      norm_minutes: step.norm_after ?? "0",
+      complexity: step.complexity_after ?? null,
+    }))
 }
 
 function formatPair(
@@ -137,18 +214,18 @@ function applicableCodes(preview: ImportResult, mode: ImportMode): string[] {
       ...(preview.updated_part_items ?? []),
       ...(preview.renamed_part_items ?? []),
     ]) {
-      codes.add(item.code)
+      codes.add(itemFileCode(item))
     }
   }
   if (mode === "new_only") {
-    for (const item of preview.new_part_items ?? []) codes.add(item.code)
+    for (const item of preview.new_part_items ?? []) codes.add(itemFileCode(item))
   }
   if (mode === "routes_only") {
     for (const item of [
       ...(preview.updated_part_items ?? []),
       ...(preview.renamed_part_items ?? []),
     ]) {
-      codes.add(item.code)
+      codes.add(itemFileCode(item))
     }
   }
   return [...codes]
@@ -184,9 +261,405 @@ function partHref(partId: number | null | undefined, code: string | null | undef
 }
 
 const MAX_IMPORT_BYTES = 5 * 1024 * 1024
+const LIST_PAGE_SIZE = 20
+
+function matchesPartQuery(item: PartItem, query: string) {
+  const needle = query.trim().toLocaleLowerCase("uk")
+  if (!needle) return true
+  return [item.code, item.name, item.note]
+    .join(" ")
+    .toLocaleLowerCase("uk")
+    .includes(needle)
+}
+
+function matchesRunItem(item: ImportRunItem, query: string) {
+  const needle = query.trim().toLocaleLowerCase("uk")
+  if (!needle) return true
+  return [item.code, item.name].join(" ").toLocaleLowerCase("uk").includes(needle)
+}
+
+function RunItemList({
+  title,
+  items,
+  total,
+  empty,
+}: {
+  title: string
+  items: ImportRunItem[]
+  total: number
+  empty: string
+}) {
+  return (
+    <div className="flex flex-col gap-2">
+      <p className="font-medium">
+        {title} · {total}
+      </p>
+      {items.length === 0 ? (
+        <p className="text-muted-foreground text-sm">{empty}</p>
+      ) : (
+        <ul className="flex flex-col gap-1">
+          {items.map((item) => (
+            <li key={`${item.part_id}-${item.code}`}>
+              <Link
+                className="text-primary underline-offset-4 hover:underline"
+                to={partHref(item.part_id, item.code)}
+              >
+                {item.code} · {item.name}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}
+
+function HistoryRunBody({
+  detail,
+  query,
+  page,
+  onQuery,
+  onPage,
+}: {
+  detail: ImportRunDetail
+  query: string
+  page: number
+  onQuery: (value: string) => void
+  onPage: (value: number) => void
+}) {
+  const inserted = (detail.inserted_items ?? []).filter((item) => matchesRunItem(item, query))
+  const updated = (detail.updated_items ?? []).filter((item) => matchesRunItem(item, query))
+  const combined = [
+    ...inserted.map((item) => ({ kind: "inserted" as const, item })),
+    ...updated.map((item) => ({ kind: "updated" as const, item })),
+  ]
+  const pageCount = Math.max(1, Math.ceil(combined.length / LIST_PAGE_SIZE))
+  const safePage = Math.min(page, pageCount - 1)
+  const slice = combined.slice(safePage * LIST_PAGE_SIZE, safePage * LIST_PAGE_SIZE + LIST_PAGE_SIZE)
+  const pageInserted = slice.filter((row) => row.kind === "inserted").map((row) => row.item)
+  const pageUpdated = slice.filter((row) => row.kind === "updated").map((row) => row.item)
+  const showInserted = inserted.length > 0 || !(detail.inserted_items ?? []).length
+  const showUpdated = updated.length > 0 || !(detail.updated_items ?? []).length
+  const listsSaved =
+    (detail.inserted_items ?? []).length > 0 || (detail.updated_items ?? []).length > 0
+  const emptyApply = detail.inserted === 0 && detail.updated_parts === 0
+
+  return (
+    <>
+      <div className="flex flex-col gap-1">
+        <Label htmlFor="import-run-search">Пошук деталей застосування</Label>
+        <Input
+          id="import-run-search"
+          value={query}
+          onChange={(event) => onQuery(event.target.value)}
+        />
+      </div>
+      <ScrollArea className="h-[28rem] rounded-lg border border-border">
+        <div className="flex flex-col gap-4 p-3">
+          {combined.length === 0 ? (
+            <p className="text-muted-foreground text-sm">
+              {listsSaved
+                ? "Нічого не знайдено."
+                : emptyApply
+                  ? "Деталей не додано й не змінено."
+                  : "Для цього застосування список деталей не збережено."}
+            </p>
+          ) : (
+            <>
+              {showInserted && (pageInserted.length > 0 || inserted.length === 0) ? (
+                <RunItemList
+                  title="Нові"
+                  items={pageInserted}
+                  total={inserted.length}
+                  empty="Нових деталей у цьому застосуванні немає."
+                />
+              ) : null}
+              {showUpdated && (pageUpdated.length > 0 || updated.length === 0) ? (
+                <RunItemList
+                  title="Змінені"
+                  items={pageUpdated}
+                  total={updated.length}
+                  empty="Змінених деталей у цьому застосуванні немає."
+                />
+              ) : null}
+            </>
+          )}
+        </div>
+      </ScrollArea>
+      {combined.length > LIST_PAGE_SIZE ? (
+        <Pagination>
+          <PaginationContent>
+            <PaginationItem>
+              <PaginationPrevious
+                href="#"
+                text="Назад"
+                onClick={(event) => {
+                  event.preventDefault()
+                  onPage(Math.max(0, safePage - 1))
+                }}
+              />
+            </PaginationItem>
+            <PaginationItem>
+              <span className="text-muted-foreground px-2 text-sm">
+                {safePage * LIST_PAGE_SIZE + 1}–
+                {Math.min(combined.length, (safePage + 1) * LIST_PAGE_SIZE)} з {combined.length}
+              </span>
+            </PaginationItem>
+            <PaginationItem>
+              <PaginationNext
+                href="#"
+                text="Далі"
+                onClick={(event) => {
+                  event.preventDefault()
+                  onPage(Math.min(pageCount - 1, safePage + 1))
+                }}
+              />
+            </PaginationItem>
+          </PaginationContent>
+        </Pagination>
+      ) : null}
+    </>
+  )
+}
 
 function isCatalogFile(file: File) {
   return file.name.toLowerCase().endsWith(".xlsx") && file.size <= MAX_IMPORT_BYTES
+}
+
+function ImportPartEditor({
+  item,
+  operations,
+  busy,
+  lockIdentity,
+  onSave,
+}: {
+  item: PartItem
+  operations: Operation[]
+  busy: boolean
+  lockIdentity: boolean
+  onSave: (override: PartOverride) => void
+}) {
+  const form = useForm<EditValues>({
+    resolver: zodResolver(editSchema),
+    defaultValues: {
+      code: item.code,
+      name: item.name,
+      steps: itemSteps(item).map((step) => ({
+        step_no: step.step_no,
+        operation_name: step.operation_name,
+        norm_minutes: step.norm_minutes,
+        complexity: step.complexity ? (String(step.complexity) as EditValues["steps"][number]["complexity"]) : "",
+      })),
+    },
+  })
+  const fields = useFieldArray({ control: form.control, name: "steps" })
+  const names = useMemo(() => {
+    const next = new Set(operations.map((operation) => operation.name))
+    for (const step of itemSteps(item)) next.add(step.operation_name)
+    return [...next]
+  }, [item, operations])
+
+  useEffect(() => {
+    form.reset({
+      code: item.code,
+      name: item.name,
+      steps: itemSteps(item).map((step) => ({
+        step_no: step.step_no,
+        operation_name: step.operation_name,
+        norm_minutes: step.norm_minutes,
+        complexity: step.complexity
+          ? (String(step.complexity) as EditValues["steps"][number]["complexity"])
+          : "",
+      })),
+    })
+  }, [form, item])
+
+  return (
+    <Form {...form}>
+      <form
+        className="flex flex-col gap-3"
+        onSubmit={form.handleSubmit((values) => {
+          onSave({
+            source: itemSource(item),
+            code: lockIdentity ? item.code : values.code,
+            name: lockIdentity ? item.name : values.name,
+            steps: values.steps.map((step) => ({
+              step_no: step.step_no,
+              operation_name: step.operation_name,
+              norm_minutes: step.norm_minutes,
+              complexity: step.complexity ? Number(step.complexity) : null,
+            })),
+          })
+        })}
+      >
+        {lockIdentity ? null : (
+          <div className="grid gap-3 sm:grid-cols-2">
+            <FormField
+              control={form.control}
+              name="code"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Код</FormLabel>
+                  <FormControl>
+                    <Input aria-label="Код позиції" {...field} />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <FormField
+              control={form.control}
+              name="name"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Назва</FormLabel>
+                  <FormControl>
+                    <Input aria-label="Назва позиції" {...field} />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+          </div>
+        )}
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>№</TableHead>
+              <TableHead>Операція</TableHead>
+              <TableHead>Норма, хв</TableHead>
+              <TableHead>Складність</TableHead>
+              <TableHead />
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {fields.fields.map((field, index) => (
+              <TableRow key={field.id}>
+                <TableCell>
+                  <FormField
+                    control={form.control}
+                    name={`steps.${index}.step_no`}
+                    render={({ field: stepField }) => (
+                      <FormItem>
+                        <FormControl>
+                          <Input
+                            type="number"
+                            aria-label={`Номер операції ${index + 1}`}
+                            value={stepField.value}
+                            onChange={(event) => stepField.onChange(Number(event.target.value))}
+                          />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                </TableCell>
+                <TableCell>
+                  <FormField
+                    control={form.control}
+                    name={`steps.${index}.operation_name`}
+                    render={({ field: opField }) => (
+                      <FormItem>
+                        <Select value={opField.value} onValueChange={opField.onChange}>
+                          <FormControl>
+                            <SelectTrigger aria-label={`Операція ${index + 1}`}>
+                              <SelectValue placeholder="Оберіть операцію" />
+                            </SelectTrigger>
+                          </FormControl>
+                          <SelectContent>
+                            {names.map((name) => (
+                              <SelectItem key={name} value={name}>
+                                {name}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                </TableCell>
+                <TableCell>
+                  <FormField
+                    control={form.control}
+                    name={`steps.${index}.norm_minutes`}
+                    render={({ field: normField }) => (
+                      <FormItem>
+                        <FormControl>
+                          <Input aria-label={`Норма операції ${index + 1}`} {...normField} />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                </TableCell>
+                <TableCell>
+                  <FormField
+                    control={form.control}
+                    name={`steps.${index}.complexity`}
+                    render={({ field: complexityField }) => (
+                      <FormItem>
+                        <Select
+                          value={complexityField.value || "none"}
+                          onValueChange={(value) =>
+                            complexityField.onChange(value === "none" ? "" : value)
+                          }
+                        >
+                          <FormControl>
+                            <SelectTrigger aria-label={`Складність операції ${index + 1}`}>
+                              <SelectValue />
+                            </SelectTrigger>
+                          </FormControl>
+                          <SelectContent>
+                            <SelectItem value="none">—</SelectItem>
+                            {["1", "2", "3", "4", "5"].map((value) => (
+                              <SelectItem key={value} value={value}>
+                                {value}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                </TableCell>
+                <TableCell>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => fields.remove(index)}
+                  >
+                    Прибрати
+                  </Button>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() =>
+              fields.append({
+                step_no: (form.getValues("steps").at(-1)?.step_no ?? 0) + 1,
+                operation_name: names[0] ?? "",
+                norm_minutes: "0",
+                complexity: "",
+              })
+            }
+          >
+            Додати операцію
+          </Button>
+          <Button type="submit" disabled={busy}>
+            Зберегти правку
+          </Button>
+        </div>
+      </form>
+    </Form>
+  )
 }
 
 async function downloadXlsx(url: string, token: string, filename: string) {
@@ -209,15 +682,36 @@ export function PartsImportPage({ token, page }: PageProps) {
   const [preview, setPreview] = useState<ImportResult | null>(null)
   const [tab, setTab] = useState<TabId>("changed")
   const [selected, setSelected] = useState(0)
+  const [listQuery, setListQuery] = useState("")
+  const [listPage, setListPage] = useState(0)
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [mode, setMode] = useState<ImportMode>("all")
   const [reactivate, setReactivate] = useState(false)
   const [selectedCodes, setSelectedCodes] = useState<string[]>([])
+  const [overrides, setOverrides] = useState<PartOverride[]>([])
   const [dragging, setDragging] = useState(false)
+  const [historyRunId, setHistoryRunId] = useState<number | null>(null)
+  const [historyQueryText, setHistoryQueryText] = useState("")
+  const [historyPage, setHistoryPage] = useState(0)
   const historyQuery = useQuery({
     queryKey: ["parts-import-history"],
     queryFn: () =>
       apiJson<ImportRun[]>("/api/parts/import/history", { headers: authHeaders(token) }),
+  })
+  const historyDetailQuery = useQuery({
+    queryKey: ["parts-import-history", historyRunId],
+    enabled: historyRunId != null,
+    queryFn: () =>
+      apiJson<ImportRunDetail>(`/api/parts/import/history/${historyRunId}`, {
+        headers: authHeaders(token),
+      }),
+  })
+  const operationsQuery = useQuery({
+    queryKey: ["operations-active"],
+    queryFn: () =>
+      apiJson<Operation[]>("/api/operations?active=true&sort=name&order=asc", {
+        headers: authHeaders(token),
+      }),
   })
 
   function acceptFile(next: File | null) {
@@ -227,19 +721,25 @@ export function PartsImportPage({ token, page }: PageProps) {
     }
     setFile(next)
     setPreview(null)
+    setOverrides([])
   }
 
   const previewMutation = useMutation({
-    mutationFn: (chosen: File) =>
+    mutationFn: ({ chosen, nextOverrides }: { chosen: File; nextOverrides: PartOverride[] }) =>
       sendCatalog("/api/parts/import/preview", token, chosen, {
         mode,
         reactivate,
         selectedCodes: mode === "selected" ? selectedCodes : [],
+        overrides: nextOverrides,
       }),
-    onSuccess: (result) => {
+    onSuccess: (result, variables) => {
       setPreview(result)
-      setTab("changed")
-      setSelected(0)
+      if (!variables.nextOverrides.length) {
+        setTab("changed")
+        setSelected(0)
+        setListQuery("")
+        setListPage(0)
+      }
       if (mode !== "selected") {
         setSelectedCodes(applicableCodes(result, mode))
       }
@@ -260,6 +760,7 @@ export function PartsImportPage({ token, page }: PageProps) {
         reactivate,
         selectedCodes: mode === "selected" ? selectedCodes : [],
         previewToken: preview?.preview_token,
+        overrides,
       }),
     onSuccess: async (result) => {
       setPreview(result)
@@ -304,11 +805,22 @@ export function PartsImportPage({ token, page }: PageProps) {
     file && preview && preview.errors.length === 0 && preview.preview_token && !busy,
   )
   const items = useMemo(() => (preview ? tabItems(preview, tab) : []), [preview, tab])
-  const current = items[selected] ?? items[0] ?? null
+  const filteredItems = useMemo(
+    () => items.filter((item) => matchesPartQuery(item, listQuery)),
+    [items, listQuery],
+  )
+  const pageCount = Math.max(1, Math.ceil(filteredItems.length / LIST_PAGE_SIZE))
+  const safePage = Math.min(listPage, pageCount - 1)
+  const pageItems = filteredItems.slice(
+    safePage * LIST_PAGE_SIZE,
+    safePage * LIST_PAGE_SIZE + LIST_PAGE_SIZE,
+  )
+  const current = pageItems[selected] ?? pageItems[0] ?? null
   const errorItems = preview?.error_items ?? []
 
   function resetPreview() {
     setPreview(null)
+    setOverrides([])
   }
 
   function toggleCode(code: string, checked: boolean) {
@@ -317,6 +829,16 @@ export function PartsImportPage({ token, page }: PageProps) {
         ? [...new Set([...currentCodes, code])]
         : currentCodes.filter((item) => item !== code)
       return next
+    })
+    if (mode === "selected") resetPreview()
+  }
+
+  function selectVisibleCodes(checked: boolean) {
+    const visible = filteredItems.map((item) => itemFileCode(item))
+    setSelectedCodes((currentCodes) => {
+      if (checked) return [...new Set([...currentCodes, ...visible])]
+      const hide = new Set(visible)
+      return currentCodes.filter((code) => !hide.has(code))
     })
     if (mode === "selected") resetPreview()
   }
@@ -330,8 +852,10 @@ export function PartsImportPage({ token, page }: PageProps) {
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
           <p className="text-muted-foreground text-sm">
-            Аркуш «Довідник деталей»: нові деталі й операції додаються, наявні маршрути оновлюються.
-            Деталі, яких немає у файлі, лишаються в довіднику.
+            Аркуш «Довідник деталей» або файл 1С з маршрутами механічного цеху: нові деталі й
+            операції додаються, наявні маршрути оновлюються. З 1С беруться рядки з «Операци ТВ»,
+            перегляд звіряє їх зі спеціалізаціями виконавців. На перегляді можна виправити нові й
+            змінені позиції. Деталі, яких немає у файлі, лишаються в довіднику.
           </p>
           <div
             className={cn(
@@ -428,7 +952,7 @@ export function PartsImportPage({ token, page }: PageProps) {
               type="button"
               variant="outline"
               disabled={!file || busy}
-              onClick={() => file && previewMutation.mutate(file)}
+              onClick={() => file && previewMutation.mutate({ chosen: file, nextOverrides: [] })}
             >
               Переглянути
             </Button>
@@ -458,6 +982,8 @@ export function PartsImportPage({ token, page }: PageProps) {
               <Stat label="Операцій маршрутів" value={preview.steps} />
               <Stat label="Порожня складність" value={preview.complexity_null ?? 0} />
               <Stat label="Нульова норма" value={preview.norm_zero ?? 0} />
+              <Stat label="Немає в спеціалізаціях" value={preview.unmatched_operations ?? 0} />
+              <Stat label="Операцій з ЧПК" value={preview.cnc_operations ?? 0} />
             </div>
             {preview.errors.length > 0 ? (
               <div className="flex flex-col gap-3">
@@ -501,6 +1027,8 @@ export function PartsImportPage({ token, page }: PageProps) {
               onValueChange={(value) => {
                 setTab(value as TabId)
                 setSelected(0)
+                setListPage(0)
+                setListQuery("")
               }}
             >
               <TabsList className="flex h-auto w-full flex-wrap justify-start">
@@ -513,45 +1041,135 @@ export function PartsImportPage({ token, page }: PageProps) {
             </Tabs>
             <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
               <div className="border-border overflow-hidden rounded-lg border">
+                <div className="border-border flex flex-col gap-2 border-b px-3 py-2">
+                  <Input
+                    value={listQuery}
+                    onChange={(event) => {
+                      setListQuery(event.target.value)
+                      setListPage(0)
+                      setSelected(0)
+                    }}
+                    placeholder="Код або назва"
+                    aria-label="Пошук позицій"
+                  />
+                  {tab !== "missing" && filteredItems.length > 0 ? (
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => selectVisibleCodes(true)}
+                      >
+                        Вибрати всі
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => selectVisibleCodes(false)}
+                      >
+                        Зняти всі
+                      </Button>
+                    </div>
+                  ) : null}
+                </div>
                 {items.length === 0 ? (
                   <p className="text-muted-foreground px-3 py-4 text-sm">
                     У цьому списку порожньо.
                   </p>
+                ) : filteredItems.length === 0 ? (
+                  <p className="text-muted-foreground px-3 py-4 text-sm">
+                    За цим пошуком нічого немає.
+                  </p>
                 ) : (
-                  items.map((item, index) => (
-                    <div
-                      key={`${item.code}-${item.name}`}
-                      className={cn(
-                        "border-border flex items-start gap-2 border-b px-3 py-2 last:border-b-0",
-                        current?.code === item.code && current?.name === item.name
-                          ? "bg-muted"
-                          : "bg-background",
-                      )}
-                    >
-                      {tab !== "missing" ? (
-                        <Checkbox
-                          aria-label={`Вибрати ${item.code}`}
-                          checked={selectedCodes.includes(item.code)}
-                          onCheckedChange={(value) => toggleCode(item.code, value === true)}
-                        />
+                  <>
+                    <ScrollArea className="h-[28rem]">
+                      {pageItems.map((item, index) => (
+                        <div
+                          key={`${item.code}-${item.name}`}
+                          className={cn(
+                            "border-border flex items-start gap-2 border-b px-3 py-2 last:border-b-0",
+                            current?.code === item.code && current?.name === item.name
+                              ? "bg-muted"
+                              : "bg-background",
+                          )}
+                        >
+                          {tab !== "missing" ? (
+                            <Checkbox
+                              aria-label={`Вибрати ${itemFileCode(item)}`}
+                              checked={selectedCodes.includes(itemFileCode(item))}
+                              onCheckedChange={(value) =>
+                                toggleCode(itemFileCode(item), value === true)
+                              }
+                            />
+                          ) : null}
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            className="h-auto flex-1 flex-col items-start gap-0.5 px-0 py-0 text-left"
+                            onClick={() => setSelected(index)}
+                          >
+                            <span className="font-medium">{item.code}</span>
+                            <span>{item.name}</span>
+                            {item.note ? (
+                              <span className="text-muted-foreground text-xs">{item.note}</span>
+                            ) : null}
+                          </Button>
+                        </div>
+                      ))}
+                    </ScrollArea>
+                    <div className="border-border flex flex-col gap-2 border-t px-3 py-2">
+                      <p className="text-muted-foreground text-xs">
+                        {safePage * LIST_PAGE_SIZE + 1}–
+                        {Math.min((safePage + 1) * LIST_PAGE_SIZE, filteredItems.length)} з{" "}
+                        {filteredItems.length}
+                      </p>
+                      {pageCount > 1 ? (
+                        <Pagination>
+                          <PaginationContent>
+                            <PaginationItem>
+                              <PaginationPrevious
+                                href="#"
+                                text="Назад"
+                                aria-disabled={safePage === 0}
+                                className={
+                                  safePage === 0 ? "pointer-events-none opacity-50" : undefined
+                                }
+                                onClick={(event) => {
+                                  event.preventDefault()
+                                  if (safePage > 0) {
+                                    setListPage(safePage - 1)
+                                    setSelected(0)
+                                  }
+                                }}
+                              />
+                            </PaginationItem>
+                            <PaginationItem>
+                              <PaginationNext
+                                href="#"
+                                aria-disabled={safePage >= pageCount - 1}
+                                className={
+                                  safePage >= pageCount - 1
+                                    ? "pointer-events-none opacity-50"
+                                    : undefined
+                                }
+                                onClick={(event) => {
+                                  event.preventDefault()
+                                  if (safePage < pageCount - 1) {
+                                    setListPage(safePage + 1)
+                                    setSelected(0)
+                                  }
+                                }}
+                              />
+                            </PaginationItem>
+                          </PaginationContent>
+                        </Pagination>
                       ) : null}
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        className="h-auto flex-1 flex-col items-start gap-0.5 px-0 py-0 text-left"
-                        onClick={() => setSelected(index)}
-                      >
-                        <span className="font-medium">{item.code}</span>
-                        <span>{item.name}</span>
-                        {item.note ? (
-                          <span className="text-muted-foreground text-xs">{item.note}</span>
-                        ) : null}
-                      </Button>
                     </div>
-                  ))
+                  </>
                 )}
               </div>
-              <div className="border-border rounded-lg border p-4">
+              <div className="border-border rounded-lg border p-4 lg:sticky lg:top-4">
                 {current ? (
                   <div className="flex flex-col gap-3">
                     <div>
@@ -562,6 +1180,29 @@ export function PartsImportPage({ token, page }: PageProps) {
                         {current.route_diff?.summary ?? current.note}
                       </p>
                     </div>
+                    {tab === "changed" || tab === "added" ? (
+                      operationsQuery.isLoading ? (
+                        <p className="text-muted-foreground text-sm">Завантаження операцій…</p>
+                      ) : operationsQuery.isError ? (
+                        <p className="text-destructive text-sm">{operationsQuery.error.message}</p>
+                      ) : (
+                      <ImportPartEditor
+                        item={current}
+                        operations={operationsQuery.data ?? []}
+                        busy={busy}
+                        lockIdentity={mode === "routes_only"}
+                        onSave={(override) => {
+                          if (!file) return
+                          const next = [
+                            ...overrides.filter((item) => item.source !== override.source),
+                            override,
+                          ]
+                          setOverrides(next)
+                          previewMutation.mutate({ chosen: file, nextOverrides: next })
+                        }}
+                      />
+                      )
+                    ) : null}
                     {current.route_diff ? (
                       <Table>
                         <TableHeader>
@@ -627,10 +1268,61 @@ export function PartsImportPage({ token, page }: PageProps) {
           ) : (historyQuery.data ?? []).length === 0 ? (
             <p className="text-muted-foreground text-sm">Ще не було успішного застосування.</p>
           ) : (
-            <DataTable columns={HISTORY_COLUMNS} data={historyQuery.data ?? []} />
+            <DataTable
+              columns={HISTORY_COLUMNS}
+              data={historyQuery.data ?? []}
+              onRowClick={(row) => {
+                setHistoryRunId(row.original.id)
+                setHistoryQueryText("")
+                setHistoryPage(0)
+              }}
+            />
           )}
         </CardContent>
       </Card>
+      <Sheet
+        open={historyRunId != null}
+        onOpenChange={(open) => {
+          if (!open) {
+            setHistoryRunId(null)
+            setHistoryQueryText("")
+            setHistoryPage(0)
+          }
+        }}
+      >
+        <SheetContent
+          side="right"
+          className="flex h-full flex-col gap-0 data-[side=right]:w-full data-[side=right]:max-w-none data-[side=right]:sm:max-w-xl"
+          showCloseButton
+        >
+          <SheetHeader className="border-border shrink-0 border-b">
+            <SheetTitle>Застосування імпорту</SheetTitle>
+            <SheetDescription>
+              {historyDetailQuery.data
+                ? `${historyDetailQuery.data.filename} · ${formatWhen(historyDetailQuery.data.created_at)}`
+                : "Коди деталей, які цей файл додав або змінив."}
+            </SheetDescription>
+          </SheetHeader>
+          <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden p-4">
+            {historyDetailQuery.isLoading ? (
+              <p className="text-muted-foreground text-sm">Завантаження застосування…</p>
+            ) : historyDetailQuery.isError ? (
+              <p className="text-destructive text-sm">{historyDetailQuery.error.message}</p>
+            ) : historyDetailQuery.data ? (
+              <HistoryRunBody
+                detail={historyDetailQuery.data}
+                query={historyQueryText}
+                page={historyPage}
+                onQuery={(value) => {
+                  setHistoryQueryText(value)
+                  setHistoryPage(0)
+                }}
+                onPage={setHistoryPage}
+              />
+            ) : null}
+          </div>
+        </SheetContent>
+      </Sheet>
       <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
         <DialogContent>
           <DialogHeader>

@@ -90,6 +90,7 @@ _PART_ROUTES = frozenset(
 )
 _PART_IMPORT_ROUTES = frozenset(
     {
+        "operations.list",
         "parts.import.preview",
         "parts.import",
         "parts.import.export",

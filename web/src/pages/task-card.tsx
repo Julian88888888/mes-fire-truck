@@ -25,6 +25,7 @@ import {
   stepMinutes,
   stepOverNorm,
 } from "@/tasks/time"
+import { groupConsecutiveAssignees } from "@/tasks/chain"
 import {
   SCRAP_REASONS,
   VISIBLE_STEPS,
@@ -57,13 +58,8 @@ const transferSchema = z
     message: "Оберіть іншого виконавця.",
   })
 
-const takeSchema = z.object({
-  userId: z.string().min(1, "Оберіть виконавця."),
-})
-
 type ScrapValues = z.infer<typeof scrapSchema>
 type TransferValues = z.infer<typeof transferSchema>
-type TakeValues = z.infer<typeof takeSchema>
 
 type ScrapForm = {
   kind: "scrap"
@@ -84,27 +80,12 @@ type TransferForm = {
   to: string
 }
 
-type TakeForm = {
-  kind: "take"
-  userId: string
-}
-
-export type CardForm = ScrapForm | CorrectForm | TransferForm | TakeForm | null
+export type CardForm = ScrapForm | CorrectForm | TransferForm | null
 
 export type TransferCandidate = {
   id: number
   name: string
   canAssign: boolean
-}
-
-function stepTone(step: TaskStep, now: number, finishedCard: boolean) {
-  if (step.broken) return "bg-state-break text-state-break-fg"
-  if (stepOverNorm(step, now)) return "bg-state-bad text-state-bad-fg"
-  if (step.status === 2) {
-    return finishedCard ? "bg-card text-state-done-fg" : "bg-state-done text-state-done-fg"
-  }
-  if (step.status === 1) return "bg-state-work text-state-work-fg"
-  return "bg-state-wait text-state-wait-fg"
 }
 
 function stepLines(step: TaskStep, current: boolean, now: number) {
@@ -133,6 +114,34 @@ function stepLines(step: TaskStep, current: boolean, now: number) {
   return { top: step.worker, sub: `${step.norm} хв`, mark: null }
 }
 
+function groupTone(steps: TaskStep[], now: number, finishedCard: boolean) {
+  if (steps.some((step) => step.broken)) return "bg-state-break text-state-break-fg"
+  if (steps.some((step) => stepOverNorm(step, now))) return "bg-state-bad text-state-bad-fg"
+  if (steps.every((step) => step.status === 2)) {
+    return finishedCard ? "bg-card text-state-done-fg" : "bg-state-done text-state-done-fg"
+  }
+  if (steps.some((step) => step.status === 1)) return "bg-state-work text-state-work-fg"
+  return "bg-state-wait text-state-wait-fg"
+}
+
+function groupLines(steps: TaskStep[], currentIndex: number, indexes: number[], now: number) {
+  const currentAt = indexes.indexOf(currentIndex)
+  if (currentAt >= 0) {
+    const lines = stepLines(steps[currentAt]!, true, now)
+    return { ...lines, top: steps[0]!.worker }
+  }
+  if (steps.every((step) => step.status === 2)) {
+    const over = steps.reduce((sum, step) => sum + Math.max(0, step.accrued - step.norm), 0)
+    return {
+      top: steps[0]!.worker,
+      sub: over > 0 ? `+${over} хв` : "у нормі",
+      mark: "done" as const,
+    }
+  }
+  const norm = steps.reduce((sum, step) => sum + step.norm, 0)
+  return { top: steps[0]!.worker, sub: `${norm} хв`, mark: null }
+}
+
 export function TaskCard({
   part,
   now,
@@ -159,7 +168,6 @@ export function TaskCard({
   onScrapSave,
   onCorrect,
   onCorrectSave,
-  onTakeSave,
   onTransferSave,
   onCloseForm,
 }: {
@@ -188,7 +196,6 @@ export function TaskCard({
   onScrapSave: (values: ScrapValues) => void
   onCorrect: (index: number) => void
   onCorrectSave: (values: ScrapValues) => void
-  onTakeSave: (userId: string) => void
   onTransferSave: (from: string, to: string) => void
   onCloseForm: () => void
 }) {
@@ -197,11 +204,13 @@ export function TaskCard({
   const taken = Boolean(part.status === "in_progress" && step && step.apiStatus === "in_progress")
   const inWork = Boolean(taken && !step?.broken)
   const finished = partDone(part.steps) || part.status === "done"
-  const count = part.steps.length
+  const groups = groupConsecutiveAssignees(part.steps)
+  const count = groups.length
+  const currentGroup = groups.findIndex((group) => group.indexes.includes(current))
   const from =
     expanded || count <= VISIBLE_STEPS
       ? 0
-      : Math.max(0, Math.min((current < 0 ? count : current) - 2, count - VISIBLE_STEPS))
+      : Math.max(0, Math.min((currentGroup < 0 ? count : currentGroup) - 2, count - VISIBLE_STEPS))
   const to = expanded ? count : Math.min(count, from + VISIBLE_STEPS)
   const hiddenLeft = from
   const hiddenRight = count - to
@@ -219,10 +228,6 @@ export function TaskCard({
   const transferForm = useForm<TransferValues>({
     resolver: zodResolver(transferSchema),
     defaultValues: { from: "", to: "" },
-  })
-  const takeForm = useForm<TakeValues>({
-    resolver: zodResolver(takeSchema),
-    defaultValues: { userId: "" },
   })
   const transferFrom = useWatch({ control: transferForm.control, name: "from" })
   const transferTo = useWatch({ control: transferForm.control, name: "to" })
@@ -244,10 +249,7 @@ export function TaskCard({
     if (form?.kind === "transfer") {
       transferForm.reset({ from: form.from, to: form.to })
     }
-    if (form?.kind === "take") {
-      takeForm.reset({ userId: form.userId })
-    }
-  }, [form, scrapForm, correctForm, transferForm, takeForm])
+  }, [form, scrapForm, correctForm, transferForm])
 
   useEffect(() => {
     if (transferFrom && transferTo === transferFrom) {
@@ -262,6 +264,8 @@ export function TaskCard({
         part.hot && "border-[3px] border-state-hot",
         finished && "bg-state-done",
         finished && !part.hot && "border-state-done-fg",
+        !part.launched && !part.dispatchNote && "bg-state-break",
+        !part.launched && Boolean(part.dispatchNote) && "bg-state-bad",
         selected && "bg-state-sel text-state-sel-fg",
       )}
     >
@@ -370,33 +374,46 @@ export function TaskCard({
             type="button"
             variant="secondary"
             className="h-9 w-10 shrink-0 rounded-sm px-1 font-semibold"
-            aria-label={`Показати всі ${count} операцій`}
+            aria-label={`Показати всі ${part.steps.length} операцій`}
             onClick={onToggleWide}
           >
             ‹ +{hiddenLeft}
           </Button>
         ) : null}
-        {part.steps.map((item, index) => {
-          if (index < from || index >= to) return null
-          const isCurrent = index === current && part.status === "in_progress"
-          const lines = stepLines(item, isCurrent, now)
-          const hint = `${index + 1}. ${item.worker}, ${stepMinutes(item, now)} хв, ${part.name}`
+        {groups.map((group, groupIndex) => {
+          if (groupIndex < from || groupIndex >= to) return null
+          const first = group.indexes[0]!
+          const last = group.indexes[group.indexes.length - 1]!
+          const isCurrent = group.indexes.includes(current) && part.status === "in_progress"
+          const lines = groupLines(group.items, current, group.indexes, now)
+          const clickIndex = isCurrent ? current : first
+          const worker = group.items[0]!.worker
+          const hint = group.indexes
+            .map(
+              (index) =>
+                `${index + 1}. ${part.steps[index]!.worker}, ${stepMinutes(part.steps[index]!, now)} хв, ${part.name}`,
+            )
+            .join(" · ")
+          const label =
+            first === last
+              ? `Операція ${first + 1}: ${worker}`
+              : `Операції ${first + 1}–${last + 1}: ${worker}`
           return (
-            <Tooltip key={`${part.id}-${item.id}`}>
+            <Tooltip key={`${part.id}-${group.items[0]!.id}`}>
               <TooltipTrigger asChild>
                 <Button
                   type="button"
                   variant="ghost"
-                  aria-label={`Операція ${index + 1}: ${item.worker}`}
+                  aria-label={label}
                   aria-current={isCurrent ? "step" : undefined}
                   className={cn(
                     "tasks-step h-9 min-w-0 flex-col items-stretch gap-0 rounded-none px-2 text-left text-xs leading-tight hover:bg-chart-hover",
                     expanded ? "basis-[calc(20%-2px)]" : "flex-1",
-                    stepTone(item, now, finished),
+                    groupTone(group.items, now, finished),
                     isCurrent && "font-semibold shadow-[inset_0_-2px_currentColor]",
-                    index === 0 ? "tasks-step-first" : "",
+                    groupIndex === 0 ? "tasks-step-first" : "",
                   )}
-                  onClick={() => onStep(index)}
+                  onClick={() => onStep(clickIndex)}
                 >
                   <span className="flex min-w-0 items-center gap-1 truncate">
                     {lines.mark === "break" ? (
@@ -420,7 +437,7 @@ export function TaskCard({
             type="button"
             variant="secondary"
             className="h-9 w-10 shrink-0 rounded-sm px-1 font-semibold"
-            aria-label={`Показати всі ${count} операцій`}
+            aria-label={`Показати всі ${part.steps.length} операцій`}
             onClick={onToggleWide}
           >
             › +{hiddenRight}
@@ -437,12 +454,31 @@ export function TaskCard({
         >
           {expanded
             ? "Згорнути"
-            : `Операція ${current < 0 ? count : current + 1} з ${count} · показати всі`}
+            : `Операція ${current < 0 ? part.steps.length : current + 1} з ${part.steps.length} · показати всі`}
         </Button>
       ) : null}
 
       <div className="mt-1 flex flex-wrap gap-2 text-sm">
-        {!part.launched ? <span className="text-muted-foreground">Не запущено</span> : null}
+        {!part.launched ? (
+          <span
+            className={cn(
+              "font-medium",
+              selected
+                ? undefined
+                : part.dispatchNote
+                  ? "text-state-bad-fg"
+                  : "text-state-break-fg",
+            )}
+          >
+            Не запущено
+          </span>
+        ) : null}
+        {part.peopleChain.length ? (
+          <span className="text-muted-foreground">{part.peopleChain.join(", ")}</span>
+        ) : null}
+        {part.dispatchNote ? (
+          <span className="text-state-bad-fg">{part.dispatchNote}</span>
+        ) : null}
         {part.status === "paused" ? (
           <span className="text-muted-foreground">Призупинено</span>
         ) : null}
@@ -498,7 +534,17 @@ export function TaskCard({
                       </SelectTrigger>
                     </FormControl>
                     <SelectContent>
-                      {step.team.map((person) => (
+                      {(step.assigneeId != null
+                        ? [
+                            {
+                              id: step.assigneeId,
+                              name:
+                                step.team.find((person) => person.id === step.assigneeId)?.name ||
+                                step.worker,
+                            },
+                          ]
+                        : step.team.slice(0, 1)
+                      ).map((person) => (
                         <SelectItem key={person.id} value={String(person.id)}>
                           {person.name}
                         </SelectItem>
@@ -540,46 +586,6 @@ export function TaskCard({
             />
             <Button type="submit" size="sm">
               Передати
-            </Button>
-            <Button type="button" size="sm" variant="outline" onClick={onCloseForm}>
-              Закрити
-            </Button>
-          </form>
-        </Form>
-      ) : null}
-
-      {form?.kind === "take" && step ? (
-        <Form {...takeForm}>
-          <form
-            className="mt-1 flex flex-wrap items-center gap-2"
-            onSubmit={takeForm.handleSubmit((values) => onTakeSave(values.userId))}
-          >
-            <span>Хто бере</span>
-            <FormField
-              control={takeForm.control}
-              name="userId"
-              render={({ field }) => (
-                <FormItem>
-                  <Select value={field.value} onValueChange={field.onChange}>
-                    <FormControl>
-                      <SelectTrigger aria-label="Хто бере" className="w-56">
-                        <SelectValue placeholder="виконавець" />
-                      </SelectTrigger>
-                    </FormControl>
-                    <SelectContent>
-                      {step.team.map((person) => (
-                        <SelectItem key={person.id} value={String(person.id)}>
-                          {person.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-            <Button type="submit" size="sm">
-              Взяти
             </Button>
             <Button type="button" size="sm" variant="outline" onClick={onCloseForm}>
               Закрити

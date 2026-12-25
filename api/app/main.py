@@ -14,6 +14,7 @@ from app.accounting import router as accounting_router
 from app.audit import audit_text, record_audit
 from app.auth import get_session, issue_token, require_route, require_user
 from app.codes import next_employee_code, normalize_employee_code
+from app.db import Session
 from app.models import AuditEvent, Role, User
 from app.operations import router as operations_router
 from app.operator import router as operator_router
@@ -40,6 +41,10 @@ from app.settings import get_settings
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     get_settings()
+    async with Session() as session:
+        await lock_dispatch(session)
+        await redispatch(session)
+        await session.commit()
     yield
 
 
@@ -51,6 +56,7 @@ app.include_router(parts_import_router)
 app.include_router(parts_router)
 app.include_router(orders_router)
 app.include_router(operator_router)
+
 app.include_router(accounting_router)
 
 

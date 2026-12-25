@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.auth import get_session, require_route
+from app.dispatch import can_take
 from app.models import (
     ExecutorQueueItem,
     Order,
@@ -20,6 +21,8 @@ from app.orders import (
     _busy_in_progress_step,
     _current_step,
     _person_name,
+    _route_steps,
+    _shop_people,
     _team_users,
     lock_dispatch,
 )
@@ -74,9 +77,7 @@ def _row_from_step(
 ) -> OperatorQueueRowOut:
     current_who = None
     if current is not None:
-        current_who = _person_name(current.assignee) or ", ".join(
-            name for name in (_person_name(user) for user in _team_users(current)) if name
-        )
+        current_who = _person_name(current.assignee)
     return OperatorQueueRowOut(
         step_id=step.id,
         order_id=order.id,
@@ -91,8 +92,8 @@ def _row_from_step(
         order_status=order.status,  # type: ignore[arg-type]
         step_status=step.status,  # type: ignore[arg-type]
         broken=bool(step.broken),
-        taken_by_id=step.assignee_id,
-        taken_by_name=_person_name(step.assignee),
+        taken_by_id=step.assignee_id if step.status == "in_progress" else None,
+        taken_by_name=_person_name(step.assignee) if step.status == "in_progress" else None,
         team=[
             StepAssigneeOut(id=user.id, surname=user.surname, name=user.name)
             for user in _team_users(step)
@@ -134,6 +135,7 @@ async def _operator_queue(
         raise HTTPException(status_code=404, detail="Такого виконавця немає.")
     busy = await _busy_in_progress_step(session, person.id) is not None
     capable = await _capable_ops(session, person.id)
+    shop_person = next((row for row in await _shop_people(session) if row.id == person.id), None)
     positions = {
         item.step_id: item.position
         for item in await session.scalars(
@@ -159,20 +161,26 @@ async def _operator_queue(
     for order in orders:
         current_step = _current_step(order)
         if order.status == "draft":
-            visible = any(
-                step.operation_id in capable
-                and person.id not in {row.user_id for row in step.exclusions}
-                for step in order.steps
-            )
-            if not visible or not order.steps:
+            steps = _route_steps(order)
+            capable_index = None
+            if shop_person is not None:
+                capable_index = next(
+                    (
+                        index
+                        for index in range(len(steps))
+                        if can_take(shop_person, steps, index, {})
+                    ),
+                    None,
+                )
+            if capable_index is None or not order.steps:
                 continue
-            first = min(order.steps, key=lambda row: row.step_no)
+            chosen_no = steps[capable_index].step_no
+            chosen = next(row for row in order.steps if row.step_no == chosen_no)
             rows.append(
-                _row_from_step(order, first, current=first, position=positions.get(first.id))
+                _row_from_step(order, chosen, current=chosen, position=positions.get(chosen.id))
             )
             continue
         for step in sorted(order.steps, key=lambda row: row.step_no):
-            on_team = person.id in {row.user_id for row in step.team}
             took = step.assignee_id == person.id or step.finished_by == person.id
             if step.status == "done" and took:
                 rows.append(
@@ -181,7 +189,7 @@ async def _operator_queue(
                     )
                 )
                 continue
-            if not on_team and not took:
+            if not took:
                 continue
             if step.status in {"skipped"}:
                 continue

@@ -617,3 +617,376 @@ test("стрілка вниз показує, який рядок переміс
   const names = screen.getAllByText(/^(Вал|Втулка)$/).map((node) => node.textContent)
   expect(names).toEqual(["Втулка", "Вал"])
 })
+
+test("передача бере кандидатів сім’ї, а не всіх з тією самою операцією", async () => {
+  const user = userEvent.setup()
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    const url = String(input)
+    if (url.includes("/api/operator/executors")) {
+      return new Response(
+        JSON.stringify([
+          {
+            id: 8,
+            surname: "Бахмач",
+            name: "",
+            employee_code: "EXEC01",
+            absence: "none",
+            busy: false,
+            operation_ids: [3],
+          },
+          {
+            id: 9,
+            surname: "Коляда",
+            name: "",
+            employee_code: "EXEC02",
+            absence: "none",
+            busy: false,
+            operation_ids: [99],
+          },
+        ]),
+      )
+    }
+    if (url.includes("/candidates")) {
+      return new Response(
+        JSON.stringify([
+          {
+            id: 9,
+            surname: "Коляда",
+            name: "",
+            employee_code: "EXEC02",
+            absence: "none",
+            open_minutes: "0",
+            can_assign: true,
+          },
+        ]),
+      )
+    }
+    if (url.includes("/api/operator/queue")) {
+      return new Response(
+        JSON.stringify({
+          executor: {
+            id: 8,
+            surname: "Бахмач",
+            name: "",
+            employee_code: "EXEC01",
+            absence: "none",
+            busy: false,
+            operation_ids: [3],
+          },
+          rows: [
+            {
+              step_id: 11,
+              order_id: 1,
+              order_number: "Н-0001",
+              part_name: "Вал",
+              project: "2026",
+              quantity: 2,
+              step_no: 1,
+              step_count: 1,
+              hot: false,
+              launched: true,
+              order_status: "in_progress",
+              step_status: "assigned",
+              broken: false,
+              taken_by_id: null,
+              taken_by_name: null,
+              team: [{ id: 8, surname: "Бахмач", name: "" }],
+              operation_id: 3,
+              norm_minutes: 10,
+              planned_minutes: 20,
+              spent_minutes: 0,
+              clock_started_at: null,
+              current_step_no: 1,
+              current_who: "Бахмач",
+              qty_in: 2,
+              position: 0,
+            },
+          ],
+          queue_count: 1,
+          queue_minutes: 20,
+          can_undo: false,
+        }),
+      )
+    }
+    return new Response("[]")
+  })
+
+  renderPage()
+  expect(await screen.findByText("Вал")).toBeInTheDocument()
+  await user.click(screen.getByRole("combobox", { name: "Передати іншому: Вал" }))
+  expect(await screen.findByRole("option", { name: "Коляда" })).toBeInTheDocument()
+  const calls = vi.mocked(fetch).mock.calls.map((call) => String(call[0]))
+  expect(calls.some((url) => url.includes("/api/order-steps/11/candidates"))).toBe(true)
+})
+
+test("передача показує завантаження кандидатів", async () => {
+  const user = userEvent.setup()
+  let release: (value: Response) => void = () => {}
+  const pending = new Promise<Response>((resolve) => {
+    release = resolve
+  })
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    const url = String(input)
+    if (url.includes("/api/operator/executors")) {
+      return new Response(
+        JSON.stringify([
+          {
+            id: 8,
+            surname: "Бахмач",
+            name: "",
+            employee_code: "EXEC01",
+            absence: "none",
+            busy: false,
+            operation_ids: [3],
+          },
+        ]),
+      )
+    }
+    if (url.includes("/candidates")) {
+      return pending
+    }
+    if (url.includes("/api/operator/queue")) {
+      return new Response(
+        JSON.stringify({
+          executor: {
+            id: 8,
+            surname: "Бахмач",
+            name: "",
+            employee_code: "EXEC01",
+            absence: "none",
+            busy: false,
+            operation_ids: [3],
+          },
+          rows: [
+            {
+              step_id: 11,
+              order_id: 1,
+              order_number: "Н-0001",
+              part_name: "Вал",
+              project: "2026",
+              quantity: 2,
+              step_no: 1,
+              step_count: 1,
+              hot: false,
+              launched: true,
+              order_status: "in_progress",
+              step_status: "assigned",
+              broken: false,
+              taken_by_id: null,
+              taken_by_name: null,
+              team: [{ id: 8, surname: "Бахмач", name: "" }],
+              operation_id: 3,
+              norm_minutes: 10,
+              planned_minutes: 20,
+              spent_minutes: 0,
+              clock_started_at: null,
+              current_step_no: 1,
+              current_who: "Бахмач",
+              qty_in: 2,
+              position: 0,
+            },
+          ],
+          queue_count: 1,
+          queue_minutes: 20,
+          can_undo: false,
+        }),
+      )
+    }
+    return new Response("[]")
+  })
+
+  renderPage()
+  expect(await screen.findByText("Вал")).toBeInTheDocument()
+  await user.click(screen.getByRole("combobox", { name: "Передати іншому: Вал" }))
+  expect(await screen.findByText("Завантаження…")).toBeInTheDocument()
+  release(
+    new Response(
+      JSON.stringify([
+        {
+          id: 9,
+          surname: "Коляда",
+          name: "",
+          employee_code: "EXEC02",
+          absence: "none",
+          open_minutes: "0",
+          can_assign: true,
+        },
+      ]),
+    ),
+  )
+  expect(await screen.findByRole("option", { name: "Коляда" })).toBeInTheDocument()
+})
+
+test("передача після помилки кандидатів дає повторити запит", async () => {
+  const user = userEvent.setup()
+  let attempts = 0
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    const url = String(input)
+    if (url.includes("/api/operator/executors")) {
+      return new Response(
+        JSON.stringify([
+          {
+            id: 8,
+            surname: "Бахмач",
+            name: "",
+            employee_code: "EXEC01",
+            absence: "none",
+            busy: false,
+            operation_ids: [3],
+          },
+        ]),
+      )
+    }
+    if (url.includes("/candidates")) {
+      attempts += 1
+      if (attempts === 1) {
+        return new Response(JSON.stringify({ detail: "Немає доступу." }), { status: 403 })
+      }
+      return new Response(
+        JSON.stringify([
+          {
+            id: 9,
+            surname: "Коляда",
+            name: "",
+            employee_code: "EXEC02",
+            absence: "none",
+            open_minutes: "0",
+            can_assign: true,
+          },
+        ]),
+      )
+    }
+    if (url.includes("/api/operator/queue")) {
+      return new Response(
+        JSON.stringify({
+          executor: {
+            id: 8,
+            surname: "Бахмач",
+            name: "",
+            employee_code: "EXEC01",
+            absence: "none",
+            busy: false,
+            operation_ids: [3],
+          },
+          rows: [
+            {
+              step_id: 11,
+              order_id: 1,
+              order_number: "Н-0001",
+              part_name: "Вал",
+              project: "2026",
+              quantity: 2,
+              step_no: 1,
+              step_count: 1,
+              hot: false,
+              launched: true,
+              order_status: "in_progress",
+              step_status: "assigned",
+              broken: false,
+              taken_by_id: null,
+              taken_by_name: null,
+              team: [{ id: 8, surname: "Бахмач", name: "" }],
+              operation_id: 3,
+              norm_minutes: 10,
+              planned_minutes: 20,
+              spent_minutes: 0,
+              clock_started_at: null,
+              current_step_no: 1,
+              current_who: "Бахмач",
+              qty_in: 2,
+              position: 0,
+            },
+          ],
+          queue_count: 1,
+          queue_minutes: 20,
+          can_undo: false,
+        }),
+      )
+    }
+    return new Response("[]")
+  })
+
+  renderPage()
+  expect(await screen.findByText("Вал")).toBeInTheDocument()
+  await user.click(screen.getByRole("combobox", { name: "Передати іншому: Вал" }))
+  expect(await screen.findByText("Немає доступу.")).toBeInTheDocument()
+  expect(screen.queryByText("Завантаження…")).not.toBeInTheDocument()
+  await user.keyboard("{Escape}")
+  await user.click(screen.getByRole("combobox", { name: "Передати іншому: Вал" }))
+  expect(await screen.findByRole("option", { name: "Коляда" })).toBeInTheDocument()
+  expect(attempts).toBe(2)
+})
+
+test("незапущений рядок підсвічений", async () => {
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    const url = String(input)
+    if (url.includes("/api/operator/executors")) {
+      return new Response(
+        JSON.stringify([
+          {
+            id: 8,
+            surname: "Бахмач",
+            name: "",
+            employee_code: "EXEC01",
+            absence: "none",
+            busy: false,
+            operation_ids: [3],
+          },
+        ]),
+      )
+    }
+    if (url.includes("/api/operator/queue")) {
+      return new Response(
+        JSON.stringify({
+          executor: {
+            id: 8,
+            surname: "Бахмач",
+            name: "",
+            employee_code: "EXEC01",
+            absence: "none",
+            busy: false,
+            operation_ids: [3],
+          },
+          rows: [
+            {
+              step_id: 31,
+              order_id: 3,
+              order_number: "Н-0003",
+              part_name: "Фланець",
+              project: "2026",
+              quantity: 2,
+              step_no: 1,
+              step_count: 1,
+              hot: false,
+              launched: false,
+              order_status: "draft",
+              step_status: "waiting",
+              broken: false,
+              taken_by_id: null,
+              taken_by_name: null,
+              team: [],
+              operation_id: 3,
+              norm_minutes: 10,
+              planned_minutes: 20,
+              spent_minutes: 0,
+              clock_started_at: null,
+              current_step_no: 1,
+              current_who: null,
+              qty_in: null,
+              position: 0,
+            },
+          ],
+          queue_count: 1,
+          queue_minutes: 20,
+          can_undo: false,
+        }),
+      )
+    }
+    return new Response("[]")
+  })
+
+  renderPage()
+  expect(await screen.findByText("Не запущено")).toBeInTheDocument()
+  const row = screen.getByText("Фланець").closest("tr")
+  expect(row).toHaveClass("operator-draft")
+})

@@ -487,6 +487,55 @@ test("accounting order card ticks live work minutes", async () => {
   expect(sheet).toHaveTextContent("факт 7 хв")
 })
 
+test("grouped chain cell shows the sum of minutes", async () => {
+  const user = userEvent.setup()
+  const grouped = {
+    ...orders[1],
+    steps: [
+      {
+        ...openStep,
+        id: 31,
+        step_no: 1,
+        status: "done" as const,
+        spent_minutes: 20,
+        started_at: "2026-12-22T13:00:00+00:00",
+        finished_at: "2026-12-22T13:20:00+00:00",
+        clock_started_at: null,
+        planned_minutes: "20",
+      },
+      {
+        ...openStep,
+        id: 32,
+        step_no: 2,
+        status: "assigned" as const,
+        spent_minutes: 0,
+        started_at: null,
+        clock_started_at: null,
+        planned_minutes: "32",
+      },
+    ],
+  }
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    const url = String(input)
+    if (url.endsWith("/api/auth/login")) {
+      return new Response(JSON.stringify({ token: "token", user: admin, pages: adminPages }))
+    }
+    if (url.includes("/api/orders/load")) return new Response("[]")
+    if (url.includes("/api/accounting/history")) return new Response("[]")
+    if (url.includes("/api/orders")) {
+      return new Response(JSON.stringify({ items: [grouped], total: 1, limit: 200, offset: 0 }))
+    }
+    return new Response("[]")
+  })
+  render(<App />)
+  await enterAsAdmin(user)
+  await user.click(screen.getAllByRole("link", { name: "Облік" })[0])
+  await user.click(screen.getByRole("tab", { name: "Наряди" }))
+  await user.click(await screen.findByText("Н-0002"))
+  const sheet = await screen.findByRole("dialog")
+  expect(sheet).toHaveTextContent("52 хв")
+})
+
 test("empty accounting charts say there is no data", async () => {
   const user = userEvent.setup()
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
