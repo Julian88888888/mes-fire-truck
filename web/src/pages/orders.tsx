@@ -37,7 +37,6 @@ type Order = components["schemas"]["OrderOut"]
 type OrderList = components["schemas"]["OrderListOut"]
 type Part = components["schemas"]["PartOut"]
 type PartList = components["schemas"]["PartListOut"]
-type ExecutorList = components["schemas"]["ExecutorListOut"]
 
 const FILTERS = [
   { label: "Усі", match: () => true },
@@ -57,7 +56,7 @@ function partUnassigned(part: TaskPart) {
     part.steps.some(
       (step) =>
         step.apiStatus === "queued" ||
-        ((step.apiStatus === "waiting" || step.apiStatus === "assigned") && step.teamCount === 0),
+        ((step.apiStatus === "waiting" || step.apiStatus === "assigned") && step.assigneeId == null),
     )
   )
 }
@@ -83,7 +82,14 @@ function visibleParts(
     .filter((part) => (urlUnassigned ? partUnassigned(part) : true))
     .filter((part) => {
       if (!needle) return true
-      return [part.name, part.project, part.material, ...part.steps.map((step) => step.worker)]
+      return [
+        part.name,
+        part.project,
+        part.material,
+        part.dispatchNote,
+        ...part.peopleChain,
+        ...part.steps.map((step) => step.worker),
+      ]
         .join(" ")
         .toLowerCase()
         .includes(needle)
@@ -105,19 +111,25 @@ async function fetchAllOrders(token: string) {
   return items
 }
 
-async function fetchExecutorsForOperation(token: string, operationId: number) {
-  const items: ExecutorList["items"] = []
-  let offset = 0
-  while (true) {
-    const page = await apiJson<ExecutorList>(
-      `/api/executors?status=active&operation_id=${operationId}&limit=200&offset=${offset}`,
-      { headers: authHeaders(token) },
-    )
-    items.push(...page.items)
-    offset += page.items.length
-    if (!page.items.length || offset >= page.total) break
+async function fetchStepCandidates(token: string, stepId: number) {
+  return apiJson<components["schemas"]["StepCandidateOut"][]>(
+    `/api/order-steps/${stepId}/candidates`,
+    { headers: authHeaders(token) },
+  )
+}
+
+function launchFeedback(rows: Order[]) {
+  const failed = rows.filter((row) => row.status === "draft")
+  if (!failed.length) {
+    toast.success("Запущено")
+    return
   }
-  return items
+  const note = failed[0]?.dispatch_note || "Не вдалося розподілити виконавців."
+  if (failed.length === rows.length) {
+    toast.error(note)
+    return
+  }
+  toast.error(`Запущено ${rows.length - failed.length}. Не розподілено: ${failed.length}. ${note}`)
 }
 
 async function fetchCatalog(token: string) {
@@ -270,11 +282,10 @@ export function OrdersPage({ token, page }: PageProps) {
     onError: (error: Error) => toast.error(error.message),
   })
   const startMutation = useMutation({
-    mutationFn: ({ stepId, userId }: { stepId: number; userId: number }) =>
+    mutationFn: (stepId: number) =>
       apiJson(`/api/order-steps/${stepId}/start`, {
         method: "POST",
-        headers: jsonHeaders,
-        body: JSON.stringify({ user_id: userId }),
+        headers,
       }),
     onSuccess: refresh,
     onError: (error: Error) => toast.error(error.message),
@@ -402,21 +413,26 @@ export function OrdersPage({ token, page }: PageProps) {
       toast.error("Спочатку зніміть операцію з роботи.")
       return
     }
-    if (!current.team.length) {
+    if (current.assigneeId == null && !current.team.length) {
       toast.error("На операції немає виконавця.")
       return
     }
-    const people = await fetchExecutorsForOperation(token, current.operationId)
-    setCandidates((state) => ({
-      ...state,
-      [part.id]: people
-        .filter((row) => row.absence === "none")
-        .map((row) => ({
-          id: row.id,
-          name: personName(row),
-          canAssign: true,
-        })),
-    }))
+    try {
+      const people = await fetchStepCandidates(token, current.id)
+      setCandidates((state) => ({
+        ...state,
+        [part.id]: people
+          .filter((row) => row.absence === "none")
+          .map((row) => ({
+            id: row.id,
+            name: personName(row),
+            canAssign: row.can_assign,
+          })),
+      }))
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Не вдалося завантажити виконавців.")
+      return
+    }
     const fromId = current.assigneeId ?? current.team[0]?.id
     setForms((state) => ({
       ...state,
@@ -428,7 +444,7 @@ export function OrdersPage({ token, page }: PageProps) {
     <div className="mx-auto flex w-full max-w-6xl min-w-0 flex-col gap-3 px-4 py-4 sm:px-6">
       <div
         data-slot="tasks-toolbar"
-        className="sticky top-14 z-20 -mx-4 flex flex-col gap-3 border-b border-border bg-background px-4 pb-3 sm:-mx-6 sm:px-6"
+        className="sticky top-14 z-20 -mx-4 flex min-w-0 flex-col gap-3 border-b border-border bg-background px-4 pb-3 sm:-mx-6 sm:px-6"
       >
         <PageHeading title={page.title} />
 
@@ -452,9 +468,9 @@ export function OrdersPage({ token, page }: PageProps) {
               const ids = parts
                 .filter((part) => selected.has(part.id) && !part.launched)
                 .map((part) => part.orderId)
-              void launchMutation.mutateAsync(ids).then(() => {
+              void launchMutation.mutateAsync(ids).then((rows) => {
                 setSelected(new Set())
-                toast.success("Запущено")
+                launchFeedback(rows)
               })
             }}
           >
@@ -508,100 +524,6 @@ export function OrdersPage({ token, page }: PageProps) {
           </Button>
         </div>
 
-        {adding ? (
-          <div className="bg-card rounded-md border p-3">
-            <p>
-              <b>Вставте рядки з Excel</b> — назва, кількість, проєкт. Нижче з’явиться таблиця, у
-              ній можна правити будь-яку клітинку. Цеховий підпис на кшталт{" "}
-              <span className="font-mono">FST1-10-04_Труба {"{X}"}</span> зіставляється з кодом у
-              довіднику. Маршрут береться з довідника.
-            </p>
-            <Textarea
-              className="mt-2 min-h-28 font-mono"
-              aria-label="Рядки з Excel"
-              placeholder={"FST1-10-04_Труба {X}\t1\t2026 FST1- НРК Терміт"}
-              value={paste}
-              onChange={(event) => applyPaste(event.target.value)}
-            />
-            <div className="mt-2 flex flex-wrap items-center gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() =>
-                  applyPaste(
-                    "Втулка В-10; 12; 2026 451R; ст 45\nКільце К-22; 4; 2026 451R; ст 40Х; так",
-                  )
-                }
-              >
-                Приклад
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setDrafts((current) => [...current, emptyDraft()])}
-              >
-                Додати рядок
-              </Button>
-            </div>
-            {partsQuery.isError ? (
-              <p className="text-muted-foreground mt-2">
-                {partsQuery.error.message || "Не вдалося завантажити довідник деталей."}
-              </p>
-            ) : (
-              <OrderDraftTable
-                rows={rows}
-                loading={partsQuery.isLoading}
-                onChange={setDrafts}
-                onPasteRows={(text, rowIndex) => {
-                  const pasted = draftsFromPaste(text)
-                  if (!pasted.length) return
-                  setDrafts((current) => {
-                    const next = [...current]
-                    next.splice(rowIndex, 1, ...pasted)
-                    return next.length ? next : [emptyDraft()]
-                  })
-                }}
-              />
-            )}
-            <div className="mt-2 flex flex-wrap gap-2">
-              <Button
-                type="button"
-                className="bg-primary text-primary-foreground hover:bg-primary/90"
-                disabled={!validRows.length || createMutation.isPending}
-                onClick={() => {
-                  void createMutation
-                    .mutateAsync(
-                      validRows.map((row) => ({
-                        part_id: row.partId,
-                        quantity: Number(row.qty),
-                        project: row.project,
-                        material: row.material,
-                        hot: row.hot,
-                      })),
-                    )
-                    .then((created) => {
-                      setSelected(new Set(created.map((order) => String(order.id))))
-                      const leftover = drafts.filter((_, index) => rows[index]?.error)
-                      setDrafts(leftover.length ? leftover : [emptyDraft()])
-                      setPaste("")
-                      if (!leftover.length) setAdding(false)
-                      setFilter(0)
-                      setQuery("")
-                      toast.success(
-                        `Додано ${created.length}. Вони вибрані — натисніть «Запустити».`,
-                      )
-                    })
-                }}
-              >
-                {validRows.length ? `Додати ${validRows.length} дет.` : "Додати"}
-              </Button>
-              <Button type="button" variant="outline" onClick={() => setAdding(false)}>
-                Закрити
-              </Button>
-            </div>
-          </div>
-        ) : null}
-
         <div className="flex flex-wrap items-center gap-2">
           {FILTERS.map((item, index) => (
             <Button
@@ -648,6 +570,100 @@ export function OrdersPage({ token, page }: PageProps) {
         </div>
       </div>
 
+      {adding ? (
+        <div className="bg-card max-w-full min-w-0 rounded-md border p-3">
+          <p>
+            <b>Вставте рядки з Excel</b> — назва, кількість, проєкт. Нижче з’явиться таблиця, у
+            ній можна правити будь-яку клітинку. Цеховий підпис на кшталт{" "}
+            <span className="font-mono">FST1-10-04_Труба {"{X}"}</span> зіставляється з кодом у
+            довіднику. Маршрут береться з довідника.
+          </p>
+          <Textarea
+            className="mt-2 min-h-28 font-mono"
+            aria-label="Рядки з Excel"
+            placeholder={"FST1-10-04_Труба {X}\t1\t2026 FST1- НРК Терміт"}
+            value={paste}
+            onChange={(event) => applyPaste(event.target.value)}
+          />
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() =>
+                applyPaste(
+                  "Втулка В-10; 12; 2026 451R; ст 45\nКільце К-22; 4; 2026 451R; ст 40Х; так",
+                )
+              }
+            >
+              Приклад
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setDrafts((current) => [...current, emptyDraft()])}
+            >
+              Додати рядок
+            </Button>
+          </div>
+          {partsQuery.isError ? (
+            <p className="text-muted-foreground mt-2">
+              {partsQuery.error.message || "Не вдалося завантажити довідник деталей."}
+            </p>
+          ) : (
+            <OrderDraftTable
+              rows={rows}
+              loading={partsQuery.isLoading}
+              onChange={setDrafts}
+              onPasteRows={(text, rowIndex) => {
+                const pasted = draftsFromPaste(text)
+                if (!pasted.length) return
+                setDrafts((current) => {
+                  const next = [...current]
+                  next.splice(rowIndex, 1, ...pasted)
+                  return next.length ? next : [emptyDraft()]
+                })
+              }}
+            />
+          )}
+          <div className="mt-2 flex flex-wrap gap-2">
+            <Button
+              type="button"
+              className="bg-primary text-primary-foreground hover:bg-primary/90"
+              disabled={!validRows.length || createMutation.isPending}
+              onClick={() => {
+                void createMutation
+                  .mutateAsync(
+                    validRows.map((row) => ({
+                      part_id: row.partId,
+                      quantity: Number(row.qty),
+                      project: row.project,
+                      material: row.material,
+                      hot: row.hot,
+                    })),
+                  )
+                  .then((created) => {
+                    setSelected(new Set(created.map((order) => String(order.id))))
+                    const leftover = drafts.filter((_, index) => rows[index]?.error)
+                    setDrafts(leftover.length ? leftover : [emptyDraft()])
+                    setPaste("")
+                    if (!leftover.length) setAdding(false)
+                    setFilter(0)
+                    setQuery("")
+                    toast.success(
+                      `Додано ${created.length}. Вони вибрані — натисніть «Запустити».`,
+                    )
+                  })
+              }}
+            >
+              {validRows.length ? `Додати ${validRows.length} дет.` : "Додати"}
+            </Button>
+            <Button type="button" variant="outline" onClick={() => setAdding(false)}>
+              Закрити
+            </Button>
+          </div>
+        </div>
+      ) : null}
+
       <div className="grid min-w-0 gap-1">
         {ordersQuery.isLoading ? (
           <Skeleton className="h-24 w-full" />
@@ -680,7 +696,7 @@ export function OrdersPage({ token, page }: PageProps) {
               onLaunch={() =>
                 void launchMutation
                   .mutateAsync([part.orderId])
-                  .then(() => toast.success("Запущено"))
+                  .then((rows) => launchFeedback(rows))
               }
               onScrap={() => {
                 setForms((state) => ({
@@ -750,14 +766,11 @@ export function OrdersPage({ token, page }: PageProps) {
                     return
                   }
                   if (step.apiStatus === "assigned") {
-                    if (!step.team.length) {
+                    if (step.assigneeId == null) {
                       toast.error("Немає виконавця на цю операцію.")
                       return
                     }
-                    setForms((state) => ({
-                      ...state,
-                      [part.id]: { kind: "take", userId: "" },
-                    }))
+                    startMutation.mutate(step.id)
                     return
                   }
                   if (step.apiStatus === "in_progress") {
@@ -842,13 +855,6 @@ export function OrdersPage({ token, page }: PageProps) {
                     qty_scrap: qtyScrap,
                     scrap_note: values.why,
                   })
-                  .then(() => setForms((state) => ({ ...state, [part.id]: null })))
-              }}
-              onTakeSave={(userId) => {
-                const current = part.steps.find((step) => step.status < 2)
-                if (!current) return
-                void startMutation
-                  .mutateAsync({ stepId: current.id, userId: Number(userId) })
                   .then(() => setForms((state) => ({ ...state, [part.id]: null })))
               }}
               onTransferSave={(from, to) => {

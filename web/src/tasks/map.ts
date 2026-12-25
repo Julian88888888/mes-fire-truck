@@ -21,10 +21,7 @@ function stepNorm(step: OrderStep) {
 export function orderToPart(order: Order): TaskPart {
   const steps: TaskStep[] = order.steps.map((step) => ({
     id: step.id,
-    worker:
-      step.assignee_name ||
-      (step.assignees ?? []).map((person) => person.surname).filter(Boolean).join(", ") ||
-      step.operation_name,
+    worker: step.assignee_name || step.operation_name,
     operation: `${step.operation_code} ${step.operation_name}`,
     operationId: step.operation_id,
     norm: stepNorm(step),
@@ -48,10 +45,7 @@ export function orderToPart(order: Order): TaskPart {
     .filter((step) => (step.qty_scrap ?? 0) > 0)
     .map((step) => ({
       stepId: step.id,
-      worker:
-      step.assignee_name ||
-      (step.assignees ?? []).map((person) => person.surname).filter(Boolean).join(", ") ||
-      step.operation_name,
+      worker: step.assignee_name || step.operation_name,
       qty: step.qty_scrap ?? 0,
       why: step.scrap_note || "Інше",
     }))
@@ -79,5 +73,7 @@ export function orderToPart(order: Order): TaskPart {
     scrap,
     steps,
     handoffs,
+    dispatchNote: order.dispatch_note ?? "",
+    peopleChain: order.people_chain ?? [],
   }
 }

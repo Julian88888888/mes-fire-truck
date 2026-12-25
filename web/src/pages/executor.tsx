@@ -69,6 +69,7 @@ type FinishValues = z.infer<typeof finishSchema>
 const taskStatusLabel = {
   assigned: "Призначено",
   in_progress: "У роботі",
+  done: "Зроблено",
 } as const
 
 function formatMinutes(value: string | number | null | undefined) {
@@ -218,20 +219,17 @@ export function ExecutorPage({ token, me, page }: PageProps) {
                   <p>
                     Операція {task.step_no} · {task.operation_code} {task.operation_name}
                   </p>
-                  {(task.assignees ?? []).length > 0 ? (
-                    <p className="text-muted-foreground">
-                      Команда:{" "}
-                      {task.assignees
-                        .map((person) => [person.surname, person.name].filter(Boolean).join(" "))
-                        .join(", ")}
-                    </p>
+                  {task.assignee_name ? (
+                    <p className="text-muted-foreground">{task.assignee_name}</p>
                   ) : null}
                   {task.status === "in_progress" ? (
                     <p className="text-[40px] leading-none font-bold">{formatStepWork(task)}</p>
                   ) : null}
                   <div className="flex flex-wrap gap-2">
                     <Badge variant="secondary">
-                      {task.status === "in_progress" || task.status === "assigned"
+                      {task.status === "in_progress" ||
+                      task.status === "assigned" ||
+                      task.status === "done"
                         ? taskStatusLabel[task.status]
                         : task.status}
                     </Badge>

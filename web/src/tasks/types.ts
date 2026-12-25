@@ -51,6 +51,8 @@ export type TaskPart = {
   scrap: ScrapRecord[]
   steps: TaskStep[]
   handoffs: Handoff[]
+  dispatchNote: string
+  peopleChain: string[]
 }
 
 export type PasteRow = {

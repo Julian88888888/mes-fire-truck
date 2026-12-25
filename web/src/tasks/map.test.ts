@@ -97,3 +97,39 @@ test("card keeps remaining good quantity after scrap", () => {
   expect(part.qtyCurrent).toBe(6)
   expect(part.scrap).toEqual([{ stepId: 9, worker: "Балансування", qty: 2, why: "Розмір" }])
 })
+
+test("card chain shows the designated executor", () => {
+  const part = orderToPart({
+    ...order,
+    status: "in_progress",
+    people_chain: ["Бульба", "Костюченко"],
+    dispatch_note: "",
+    steps: [
+      {
+        ...order.steps[0]!,
+        status: "assigned",
+        qty_in: 2,
+        assignee_id: 1,
+        assignee_name: "Бульба",
+        assignees: [{ id: 1, surname: "Бульба", name: "" }],
+      },
+    ],
+  })
+  expect(part.steps[0]?.worker).toBe("Бульба")
+  expect(part.peopleChain).toEqual(["Бульба", "Костюченко"])
+})
+
+test("unassigned step keeps the operation name", () => {
+  const part = orderToPart({
+    ...order,
+    dispatch_note: "Немає виконавця на Токарна.",
+    steps: [
+      {
+        ...order.steps[0]!,
+        assignees: [{ id: 1, surname: "Бульба", name: "" }],
+      },
+    ],
+  })
+  expect(part.steps[0]?.worker).toBe("Балансування")
+  expect(part.dispatchNote).toBe("Немає виконавця на Токарна.")
+})

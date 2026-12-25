@@ -151,3 +151,33 @@ def test_empty_part_with_operation_is_rejected() -> None:
         assert "порожня деталь" in str(exc)
     else:
         raise AssertionError("має зупинити розбір")
+
+
+def test_1c_steps_are_sorted_by_step_no() -> None:
+    book = openpyxl.Workbook()
+    sheet = book.active
+    sheet.title = "TDSheet"
+    sheet.cell(1, 2, "РС")
+    sheet.cell(1, 20, "№ операції")
+    sheet.cell(1, 22, "Операція")
+    sheet.cell(1, 23, "Підрозділ")
+    sheet.cell(1, 25, "Норма часу Тшт на одиницю")
+    sheet.cell(1, 27, "Одиниця виміру норми часу")
+    sheet.cell(2, 2, "SORT-01_Втулка")
+    sheet.cell(2, 20, 2)
+    sheet.cell(2, 22, "Токарна")
+    sheet.cell(2, 23, "204. Механічний цех")
+    sheet.cell(2, 25, 3)
+    sheet.cell(2, 27, "хв")
+    sheet.cell(3, 2, "SORT-01_Втулка")
+    sheet.cell(3, 20, 1)
+    sheet.cell(3, 22, "Відрізна")
+    sheet.cell(3, 23, "204. Механічний цех")
+    sheet.cell(3, 25, 2)
+    sheet.cell(3, 27, "хв")
+    buffer = BytesIO()
+    book.save(buffer)
+    payload = read_xlsx_bytes(buffer.getvalue())
+    steps = payload["parts"][0]["steps"]
+    assert [step["step_no"] for step in steps] == [1, 2]
+    assert [step["operation_name"] for step in steps] == ["Відрізна", "Токарна"]

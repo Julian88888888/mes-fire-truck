@@ -17,6 +17,8 @@ test("route sheet prints remaining quantity and scrap per closed step", () => {
     status: "done",
     scrap: [{ stepId: 1, worker: "Бахмач", qty: 1, why: "Розмір" }],
     handoffs: [],
+    dispatchNote: "",
+    peopleChain: [],
     steps: [
       {
         id: 1,

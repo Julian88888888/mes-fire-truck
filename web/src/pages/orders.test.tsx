@@ -50,10 +50,7 @@ function step(partial: Record<string, unknown>) {
     planned_minutes: "32",
     assignee_id: 8,
     assignee_name: "Бахмач",
-    assignees: [
-      { id: 8, surname: "Бахмач", name: "" },
-      { id: 9, surname: "Коляда", name: "" },
-    ],
+    assignees: [{ id: 8, surname: "Бахмач", name: "" }],
     status: "assigned",
     assigned_at: "2026-12-22T10:00:00Z",
     started_at: null,
@@ -68,13 +65,8 @@ function step(partial: Record<string, unknown>) {
 async function takeCurrentStep(
   user: ReturnType<typeof userEvent.setup>,
   card: HTMLElement,
-  worker = "Бахмач",
 ) {
   await user.click(within(card).getByRole("button", { name: /Операція 1/ }))
-  const picker = await within(card).findByRole("combobox", { name: "Хто бере" })
-  await user.click(picker)
-  await user.click(await screen.findByRole("option", { name: worker }))
-  await user.click(within(card).getByRole("button", { name: "Взяти" }))
 }
 
 function order(partial: Record<string, unknown>) {
@@ -222,6 +214,30 @@ beforeEach(() => {
     const url = String(input)
     const method = (init?.method ?? "GET").toUpperCase()
     if (url.includes("/api/parts")) return new Response(JSON.stringify(catalog))
+    if (url.includes("/candidates")) {
+      return new Response(
+        JSON.stringify([
+          {
+            id: 9,
+            surname: "Коляда",
+            name: "",
+            employee_code: "EXEC02",
+            absence: "none",
+            open_minutes: "0",
+            can_assign: true,
+          },
+          {
+            id: 10,
+            surname: "Гнатюк",
+            name: "",
+            employee_code: "EXEC03",
+            absence: "sick",
+            open_minutes: "0",
+            can_assign: false,
+          },
+        ]),
+      )
+    }
     if (url.includes("/api/executors")) {
       return new Response(
         JSON.stringify({
@@ -319,7 +335,14 @@ beforeEach(() => {
               qty_current: row.quantity,
               steps: row.steps.map((item, index) =>
                 index === 0
-                  ? { ...item, status: "assigned", assignee_name: "Бахмач", qty_in: row.quantity }
+                  ? {
+                      ...item,
+                      status: "assigned",
+                      assignee_id: 8,
+                      assignee_name: "Бахмач",
+                      assignees: [{ id: 8, surname: "Бахмач", name: "" }],
+                      qty_in: row.quantity,
+                    }
                   : item,
               ),
             }
@@ -525,6 +548,20 @@ test("tasks page shows cards, filters and urgent parts first", async () => {
   expect(screen.getAllByRole("button", { name: "Видалити" })[0]?.querySelector("svg")).toBeTruthy()
 })
 
+test("add parts table stays outside the sticky toolbar and can shrink", async () => {
+  const user = userEvent.setup()
+  renderPage()
+  expect(await screen.findByRole("button", { name: "Усі 3" })).toBeInTheDocument()
+  const toolbar = screen.getByRole("heading", { name: "Завдання" }).closest("[data-slot=tasks-toolbar]")
+  expect(toolbar).toHaveClass("sticky")
+  expect(toolbar).toHaveClass("min-w-0")
+  await user.click(screen.getByRole("button", { name: "Додати деталі" }))
+  const table = await screen.findByRole("table")
+  expect(toolbar).not.toContainElement(table)
+  expect(table.closest("[data-slot=order-draft-table]")).toHaveClass("min-w-0")
+  expect(table.closest("[data-slot=order-draft-table]")).toHaveClass("max-w-full")
+})
+
 test("no-step-done filter keeps orders without a closed step", async () => {
   const user = userEvent.setup()
   orders = [
@@ -605,6 +642,27 @@ test("checked card checkbox paints the card bright yellow", async () => {
   expect(card).toHaveClass("bg-state-sel")
 })
 
+test("unlaunched card is painted so it needs attention", async () => {
+  renderPage()
+  const draft = (await screen.findByText("Д-003 Фланець · 2 шт")).closest("article")
+  const launched = (await screen.findByText("Д-002 Шайба · 4 шт")).closest("article")
+  expect(draft).toBeTruthy()
+  expect(launched).toBeTruthy()
+  expect(draft).toHaveClass("bg-state-break")
+  expect(launched).not.toHaveClass("bg-state-break")
+  expect(launched).not.toHaveClass("bg-state-bad")
+})
+
+test("checked unlaunched card stays bright yellow", async () => {
+  const user = userEvent.setup()
+  renderPage()
+  const card = (await screen.findByText("Д-003 Фланець · 2 шт")).closest("article")
+  expect(card).toBeTruthy()
+  expect(card).toHaveClass("bg-state-break")
+  await user.click(within(card!).getByRole("checkbox", { name: "Вибрати Д-003 Фланець" }))
+  expect(card).toHaveClass("bg-state-sel")
+})
+
 test("unlaunched part cannot be taken into work", async () => {
   const user = userEvent.setup()
   renderPage()
@@ -614,6 +672,41 @@ test("unlaunched part cannot be taken into work", async () => {
   expect(await screen.findByText("Незапущену деталь не можна взяти в роботу.")).toBeInTheDocument()
 })
 
+test("consecutive operations of the same executor appear once in the chain", async () => {
+  orders = [
+    order({
+      id: 2,
+      people_chain: ["Прийма"],
+      steps: [
+        step({
+          id: 21,
+          step_no: 1,
+          assignee_id: 8,
+          assignee_name: "Прийма",
+          assignees: [{ id: 8, surname: "Прийма", name: "" }],
+          status: "done",
+          started_at: "2026-12-22T10:00:00Z",
+          finished_at: "2026-12-22T10:20:00Z",
+          spent_minutes: 20,
+        }),
+        step({
+          id: 22,
+          step_no: 2,
+          assignee_id: 8,
+          assignee_name: "Прийма",
+          assignees: [{ id: 8, surname: "Прийма", name: "" }],
+          status: "assigned",
+        }),
+      ],
+    }),
+  ]
+  renderPage()
+  const card = (await screen.findByText("Д-002 Шайба · 4 шт")).closest("article")
+  expect(card).toBeTruthy()
+  expect(within(card!).getAllByRole("button", { name: /Прийма/ })).toHaveLength(1)
+  expect(within(card!).queryByRole("button", { name: "Операція 2: Прийма" })).not.toBeInTheDocument()
+})
+
 test("launched current step is taken into work", async () => {
   const user = userEvent.setup()
   const { client } = renderPage()
@@ -621,17 +714,16 @@ test("launched current step is taken into work", async () => {
   const card = (await screen.findByText("Д-002 Шайба · 4 шт")).closest("article")
   expect(card).toBeTruthy()
   expect(within(card!).getByText("взяти")).toBeInTheDocument()
+  expect(within(card!).getByText("Бахмач")).toBeInTheDocument()
+  expect(within(card!).queryByText("Бахмач, Коляда")).not.toBeInTheDocument()
   await user.click(within(card!).getByRole("button", { name: /Операція 1/ }))
-  expect(await within(card!).findByRole("combobox", { name: "Хто бере" })).toBeInTheDocument()
-  expect(vi.mocked(fetch).mock.calls.some((call) => String(call[0]).includes("/start"))).toBe(false)
-  await user.click(within(card!).getByRole("combobox", { name: "Хто бере" }))
-  await user.click(await screen.findByRole("option", { name: "Коляда" }))
-  await user.click(within(card!).getByRole("button", { name: "Взяти" }))
+  expect(within(card!).queryByRole("combobox", { name: "Хто бере" })).not.toBeInTheDocument()
   expect(await within(card!).findByText(/хв/)).toBeInTheDocument()
   const startCall = vi
     .mocked(fetch)
     .mock.calls.find((call) => String(call[0]).includes("/start") && call[1]?.method === "POST")
-  expect(JSON.parse(String(startCall?.[1]?.body ?? "{}"))).toEqual({ user_id: 9 })
+  expect(startCall).toBeTruthy()
+  expect(startCall?.[1]?.body).toBeUndefined()
   expect(invalidate).toHaveBeenCalledWith({ queryKey: ["accounting-all"] })
   expect(invalidate).toHaveBeenCalledWith({ queryKey: ["accounting"] })
   expect(invalidate).toHaveBeenCalledWith({ queryKey: ["accounting-history"] })
@@ -831,7 +923,7 @@ test("catalog error is shown in the add block", async () => {
   expect(screen.queryByText("немає в довіднику")).not.toBeInTheDocument()
 })
 
-test("transfer lists capable executors already on the team and posts handoff", async () => {
+test("transfer lists family candidates and posts handoff", async () => {
   const user = userEvent.setup()
   renderPage()
   const card = (await screen.findByText("Д-002 Шайба · 4 шт")).closest("article")
@@ -844,18 +936,16 @@ test("transfer lists capable executors already on the team and posts handoff", a
   expect(screen.queryByRole("option", { name: "Гнатюк" })).not.toBeInTheDocument()
   await user.keyboard("{Escape}")
   await user.click(within(card!).getByRole("combobox", { name: "Від кого передати" }))
-  await user.click(await screen.findByRole("option", { name: "Коляда" }))
-  await user.click(within(card!).getByRole("combobox", { name: "Кому передати" }))
   expect(await screen.findByRole("option", { name: "Бахмач" })).toBeInTheDocument()
   expect(screen.queryByRole("option", { name: "Коляда" })).not.toBeInTheDocument()
-  await user.click(screen.getByRole("option", { name: "Бахмач" }))
+  await user.keyboard("{Escape}")
+  await user.click(within(card!).getByRole("combobox", { name: "Кому передати" }))
+  await user.click(await screen.findByRole("option", { name: "Коляда" }))
   const transferButtons = within(card!).getAllByRole("button", { name: "Передати" })
   await user.click(transferButtons[transferButtons.length - 1]!)
   expect(await screen.findByText("Передано. Новий виконавець має натиснути «взяти».")).toBeInTheDocument()
   const calls = vi.mocked(fetch).mock.calls.map((call) => String(call[0]))
-  expect(calls.some((url) => url.includes("/api/executors") && url.includes("operation_id=1"))).toBe(
-    true,
-  )
+  expect(calls.some((url) => url.includes("/api/order-steps/1/candidates"))).toBe(true)
   expect(calls.some((url) => url.includes("/handoff"))).toBe(true)
 })
 
@@ -897,66 +987,46 @@ test("taken step is released before transfer", async () => {
   expect(calls.some((url) => url.includes("/assign"))).toBe(false)
 })
 
-test("transfer pages capable executors past the first 200", async () => {
+test("failed launch keeps the draft and shows the dispatch note", async () => {
   const user = userEvent.setup()
-  const firstPage = Array.from({ length: 200 }, (_, index) => ({
-    id: 1000 + index,
-    surname: `Людина${index}`,
-    name: "",
-    employee_code: `E${index}`,
-    status: "active",
-    absence: "none",
-    qualification_level: 3,
-    operations: [],
-  }))
-  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+  let failed = false
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const url = String(input)
+    const method = (init?.method ?? "GET").toUpperCase()
     if (url.includes("/api/parts")) return new Response(JSON.stringify(catalog))
-    if (url.includes("/api/executors")) {
-      const offset = Number(new URL(url, "http://local").searchParams.get("offset") ?? "0")
-      if (offset === 0) {
-        return new Response(
-          JSON.stringify({ items: firstPage, total: 201, limit: 200, offset: 0 }),
-        )
+    if (url.includes("/api/orders/launch") && method === "POST") {
+      failed = true
+      const draft = {
+        ...orders[2],
+        status: "draft",
+        dispatch_note: "Немає виконавця на Балансування.",
       }
+      return new Response(JSON.stringify([draft]))
+    }
+    if (url.includes("/api/orders")) {
+      const items = failed
+        ? orders.map((row) =>
+            row.id === 3 ? { ...row, dispatch_note: "Немає виконавця на Балансування." } : row,
+          )
+        : orders
       return new Response(
-        JSON.stringify({
-          items: [
-            {
-              id: 9,
-              surname: "Коляда",
-              name: "",
-              employee_code: "EXEC02",
-              status: "active",
-              absence: "none",
-              qualification_level: 3,
-              operations: [],
-            },
-          ],
-          total: 201,
-          limit: 200,
-          offset,
-        }),
+        JSON.stringify({ items, total: items.length, limit: 200, offset: 0 }),
       )
     }
-    if (url.includes("/api/orders/") && !url.includes("/api/orders?")) {
-      return new Response(JSON.stringify(orders[1]))
-    }
-    return new Response(
-      JSON.stringify({ items: orders, total: orders.length, limit: 200, offset: 0 }),
-    )
+    return new Response("[]")
   })
   renderPage()
-  const card = (await screen.findByText("Д-002 Шайба · 4 шт")).closest("article")
+  const card = (await screen.findByText("Д-003 Фланець · 2 шт")).closest("article")
   expect(card).toBeTruthy()
-  await user.click(within(card!).getByRole("button", { name: "Передати" }))
-  expect(await within(card!).findByRole("combobox", { name: "Кому передати" })).toBeInTheDocument()
-  await user.click(within(card!).getByRole("combobox", { name: "Кому передати" }))
-  expect(await screen.findByRole("option", { name: "Коляда" })).toBeInTheDocument()
-  const calls = vi.mocked(fetch).mock.calls.map((call) => String(call[0]))
-  expect(calls.some((item) => item.includes("/api/executors") && item.includes("offset=200"))).toBe(
-    true,
-  )
+  expect(card).toHaveClass("bg-state-break")
+  await user.click(within(card!).getByRole("button", { name: "Запустити" }))
+  expect(
+    (await screen.findAllByText("Немає виконавця на Балансування.")).length,
+  ).toBeGreaterThan(0)
+  const failedCard = (await screen.findByText("Д-003 Фланець · 2 шт")).closest("article")
+  expect(failedCard).toBeTruthy()
+  expect(within(failedCard!).getByRole("button", { name: "Запустити" })).toBeInTheDocument()
+  expect(failedCard).toHaveClass("bg-state-bad")
 })
 
 test("in-progress card can pause resume and cancel", async () => {

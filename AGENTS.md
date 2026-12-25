@@ -7,8 +7,9 @@ React 19 + TypeScript + Vite + Tailwind 4 + shadcn/ui (radix-nova); усе в Do
 ## Перед роботою прочитай
 1. docs/stack.md: що підключено, а що ні
 2. docs/architecture.md: рішення щодо продукту
-3. docs/roadmap.md: поточний етап і чекбокси
-4. docs/git.md: які git-дії можна просити в чаті
+3. docs/database.md: таблиці, колонки і зв’язки PostgreSQL
+4. docs/roadmap.md: поточний етап і чекбокси
+5. docs/git.md: які git-дії можна просити в чаті
 
 ## Команди
 - Запуск: `docker compose up --build`
@@ -33,6 +34,8 @@ React 19 + TypeScript + Vite + Tailwind 4 + shadcn/ui (radix-nova); усе в Do
 
 ## Де що лежить
 Повна карта папок — [docs/architecture.md](docs/architecture.md) → «Папки».
+- `docs/database.md`: таблиці PostgreSQL і зв’язки
+- `api/app/models.py`: моделі SQLAlchemy
 - `api/app/pages.py`: реєстр сторінок і ролей
 - `api/app/schemas.py`: схеми Pydantic
 - `api/tests/`: тести на окремій базі `mes_test`

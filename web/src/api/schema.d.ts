@@ -143,6 +143,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/parts/import/history/{run_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Parts Import History */
+        get: operations["read_parts_import_history_api_parts_import_history__run_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/parts/import/template": {
         parameters: {
             query?: never;
@@ -807,6 +824,11 @@ export interface components {
              * @default []
              */
             selected_codes: string;
+            /**
+             * Overrides
+             * @default []
+             */
+            overrides: string;
         };
         /** Body_preview_parts_import_api_parts_import_preview_post */
         Body_preview_parts_import_api_parts_import_preview_post: {
@@ -830,6 +852,11 @@ export interface components {
              * @default []
              */
             selected_codes: string;
+            /**
+             * Overrides
+             * @default []
+             */
+            overrides: string;
         };
         /** ExecutorListOut */
         ExecutorListOut: {
@@ -1181,6 +1208,16 @@ export interface components {
             /** Last Handoff To */
             last_handoff_to: string | null;
             /**
+             * Dispatch Note
+             * @default
+             */
+            dispatch_note: string;
+            /**
+             * People Chain
+             * @default []
+             */
+            people_chain: string[];
+            /**
              * Created At
              * Format: date-time
              */
@@ -1428,6 +1465,16 @@ export interface components {
              */
             norm_zero: number;
             /**
+             * Unmatched Operations
+             * @default 0
+             */
+            unmatched_operations: number;
+            /**
+             * Cnc Operations
+             * @default 0
+             */
+            cnc_operations: number;
+            /**
              * New Part Items
              * @default []
              */
@@ -1476,6 +1523,21 @@ export interface components {
              * @default
              */
             note: string;
+            /**
+             * Source
+             * @default
+             */
+            source: string;
+            /**
+             * File Code
+             * @default
+             */
+            file_code: string;
+            /**
+             * Steps
+             * @default []
+             */
+            steps: components["schemas"]["PartsImportStepOut"][];
             route_diff?: components["schemas"]["PartsImportRouteDiff"] | null;
         };
         /** PartsImportRouteDiff */
@@ -1505,6 +1567,49 @@ export interface components {
             /** Complexity After */
             complexity_after?: number | null;
         };
+        /** PartsImportRunDetailOut */
+        PartsImportRunDetailOut: {
+            /** Id */
+            id: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Actor Id */
+            actor_id: number | null;
+            /** Filename */
+            filename: string;
+            /** Mode */
+            mode: string;
+            /** Reactivate */
+            reactivate: boolean;
+            /** Inserted */
+            inserted: number;
+            /** Updated Parts */
+            updated_parts: number;
+            /** New Operations */
+            new_operations: number;
+            /**
+             * Inserted Items
+             * @default []
+             */
+            inserted_items: components["schemas"]["PartsImportRunItemOut"][];
+            /**
+             * Updated Items
+             * @default []
+             */
+            updated_items: components["schemas"]["PartsImportRunItemOut"][];
+        };
+        /** PartsImportRunItemOut */
+        PartsImportRunItemOut: {
+            /** Part Id */
+            part_id: number;
+            /** Code */
+            code: string;
+            /** Name */
+            name: string;
+        };
         /** PartsImportRunOut */
         PartsImportRunOut: {
             /** Id */
@@ -1528,6 +1633,17 @@ export interface components {
             updated_parts: number;
             /** New Operations */
             new_operations: number;
+        };
+        /** PartsImportStepOut */
+        PartsImportStepOut: {
+            /** Step No */
+            step_no: number;
+            /** Operation Name */
+            operation_name: string;
+            /** Norm Minutes */
+            norm_minutes: string;
+            /** Complexity */
+            complexity?: number | null;
         };
         /** RoleOut */
         RoleOut: {
@@ -2053,6 +2169,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PartsImportRunOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_parts_import_history_api_parts_import_history__run_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                run_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartsImportRunDetailOut"];
                 };
             };
             /** @description Validation Error */

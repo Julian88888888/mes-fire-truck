@@ -107,6 +107,7 @@ const importPage = {
   path: "/parts-import",
   title: "Імпорт",
   routes: [
+    "operations.list",
     "parts.import",
     "parts.import.export",
     "parts.import.history",
@@ -2531,6 +2532,7 @@ test("admin opens tasks with part cards and filters", async () => {
   expect(
     screen.getByRole("heading", { name: "Завдання" }).closest("[data-slot=tasks-toolbar]"),
   ).toHaveClass("sticky")
+  expect(document.querySelector("[data-slot=sidebar-inset]")).toHaveClass("min-w-0")
 })
 
 test("executor takes a step, then closes it after the work", async () => {
@@ -3570,6 +3572,512 @@ test("admin previews a catalog file and updates routes", async () => {
   expect(invalidate).toHaveBeenCalledWith({ queryKey: ["accounting-history"] })
 })
 
+test("import preview can select and clear all visible codes", async () => {
+  const user = userEvent.setup()
+  const preview = {
+    rows: 2,
+    parts: 2,
+    operations: 1,
+    steps: 2,
+    collapsed_routes: 0,
+    new_parts: 2,
+    updated_parts: 0,
+    unchanged_parts: 0,
+    renamed_parts: 0,
+    absent_parts: 0,
+    new_operations: 1,
+    errors: [],
+    inserted: 0,
+    updated: 0,
+    complexity_null: 2,
+    norm_zero: 0,
+    new_part_items: [
+      {
+        code: "WASHER-01",
+        name: "Шайба",
+        part_id: null,
+        note: "нова деталь",
+        source: "WASHER-01_Шайба",
+        steps: [],
+        route_diff: { summary: "Було 0 операцій, стане 1 операція.", steps: [] },
+      },
+      {
+        code: "BOLT-01",
+        name: "Болт",
+        part_id: null,
+        note: "нова деталь",
+        source: "BOLT-01_Болт",
+        steps: [],
+        route_diff: { summary: "Було 0 операцій, стане 1 операція.", steps: [] },
+      },
+    ],
+    updated_part_items: [],
+    renamed_part_items: [],
+    absent_part_items: [],
+    warning_items: [],
+    error_items: [],
+    preview_token: "preview-token",
+  }
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const url = String(input)
+    if (url.endsWith("/api/auth/login")) {
+      return new Response(JSON.stringify({ token: "token", user: admin, pages: adminPages }))
+    }
+    if (url.includes("/api/operations")) {
+      return new Response(JSON.stringify([sampleOperation]))
+    }
+    if (url.endsWith("/api/parts/import/preview") && init?.method === "POST") {
+      return new Response(JSON.stringify(preview))
+    }
+    if (url.endsWith("/api/parts/import/history")) return new Response("[]")
+    return new Response("[]")
+  })
+
+  render(<App />)
+  await enterAsAdmin(user)
+  await user.click(screen.getAllByRole("link", { name: "Імпорт" })[0])
+  const file = new File(["xlsx"], "as01.xlsx", {
+    type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  })
+  await user.upload(screen.getByLabelText("Файл Excel"), file)
+  await user.click(screen.getByRole("button", { name: "Переглянути" }))
+  await user.click(await screen.findByRole("tab", { name: "Нові · 2" }))
+  expect(screen.getByLabelText("Вибрати WASHER-01")).toBeChecked()
+  expect(screen.getByLabelText("Вибрати BOLT-01")).toBeChecked()
+  await user.click(screen.getByRole("button", { name: "Зняти всі" }))
+  expect(screen.getByLabelText("Вибрати WASHER-01")).not.toBeChecked()
+  expect(screen.getByLabelText("Вибрати BOLT-01")).not.toBeChecked()
+  await user.click(screen.getByRole("button", { name: "Вибрати всі" }))
+  expect(screen.getByLabelText("Вибрати WASHER-01")).toBeChecked()
+  expect(screen.getByLabelText("Вибрати BOLT-01")).toBeChecked()
+})
+
+test("import preview paginates and searches a long part list", async () => {
+  const user = userEvent.setup()
+  const newParts = Array.from({ length: 21 }, (_, index) => {
+    const code = `PART-${String(index + 1).padStart(2, "0")}`
+    return {
+      code,
+      name: index === 20 ? "Остання шайба" : "Втулка",
+      part_id: null,
+      note: "нова деталь",
+      source: `${code}_Втулка`,
+      steps: [],
+      route_diff: { summary: "Було 0 операцій, стане 1 операція.", steps: [] },
+    }
+  })
+  const preview = {
+    rows: 21,
+    parts: 21,
+    operations: 1,
+    steps: 21,
+    collapsed_routes: 0,
+    new_parts: 21,
+    updated_parts: 0,
+    unchanged_parts: 0,
+    renamed_parts: 0,
+    absent_parts: 0,
+    new_operations: 0,
+    errors: [],
+    inserted: 0,
+    updated: 0,
+    complexity_null: 21,
+    norm_zero: 0,
+    new_part_items: newParts,
+    updated_part_items: [],
+    renamed_part_items: [],
+    absent_part_items: [],
+    warning_items: [],
+    error_items: [],
+    preview_token: "preview-token",
+  }
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const url = String(input)
+    if (url.endsWith("/api/auth/login")) {
+      return new Response(JSON.stringify({ token: "token", user: admin, pages: adminPages }))
+    }
+    if (url.includes("/api/operations")) {
+      return new Response(JSON.stringify([sampleOperation]))
+    }
+    if (url.endsWith("/api/parts/import/preview") && init?.method === "POST") {
+      return new Response(JSON.stringify(preview))
+    }
+    if (url.endsWith("/api/parts/import/history")) return new Response("[]")
+    return new Response("[]")
+  })
+
+  render(<App />)
+  await enterAsAdmin(user)
+  await user.click(screen.getAllByRole("link", { name: "Імпорт" })[0])
+  const file = new File(["xlsx"], "as01.xlsx", {
+    type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  })
+  await user.upload(screen.getByLabelText("Файл Excel"), file)
+  await user.click(screen.getByRole("button", { name: "Переглянути" }))
+  await user.click(await screen.findByRole("tab", { name: "Нові · 21" }))
+  expect(screen.getByLabelText("Пошук позицій")).toBeInTheDocument()
+  expect(screen.getByText("PART-01")).toBeInTheDocument()
+  expect(screen.queryByText("PART-21")).not.toBeInTheDocument()
+  expect(screen.getByText("1–20 з 21")).toBeInTheDocument()
+  await user.click(screen.getByRole("link", { name: "На наступну сторінку" }))
+  expect(await screen.findByText("PART-21")).toBeInTheDocument()
+  expect(screen.queryByText("PART-01")).not.toBeInTheDocument()
+  await user.type(screen.getByLabelText("Пошук позицій"), "Остання")
+  expect(await screen.findByText("PART-21")).toBeInTheDocument()
+  expect(screen.queryByText("PART-20")).not.toBeInTheDocument()
+  expect(screen.getByText("1–1 з 1")).toBeInTheDocument()
+})
+
+test("import selected mode keeps the file code after a code edit", async () => {
+  const user = userEvent.setup()
+  const preview = {
+    rows: 1,
+    parts: 1,
+    operations: 1,
+    steps: 1,
+    collapsed_routes: 0,
+    new_parts: 1,
+    updated_parts: 0,
+    unchanged_parts: 0,
+    renamed_parts: 0,
+    absent_parts: 0,
+    new_operations: 0,
+    errors: [],
+    inserted: 0,
+    updated: 0,
+    complexity_null: 1,
+    norm_zero: 0,
+    new_part_items: [
+      {
+        code: "WASHER-01",
+        file_code: "WASHER-01",
+        name: "Шайба",
+        part_id: null,
+        note: "нова деталь",
+        source: "WASHER-01_Шайба",
+        steps: [
+          {
+            step_no: 1,
+            operation_name: "Балансування",
+            norm_minutes: "1",
+            complexity: null,
+          },
+        ],
+        route_diff: { summary: "Було 0 операцій, стане 1 операція.", steps: [] },
+      },
+    ],
+    updated_part_items: [],
+    renamed_part_items: [],
+    absent_part_items: [],
+    warning_items: [],
+    error_items: [],
+    preview_token: "preview-token",
+  }
+  const edited = {
+    ...preview,
+    new_part_items: [
+      {
+        ...preview.new_part_items[0],
+        code: "WASHER-99",
+        file_code: "WASHER-01",
+      },
+    ],
+    preview_token: "preview-token-2",
+  }
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const url = String(input)
+    if (url.endsWith("/api/auth/login")) {
+      return new Response(JSON.stringify({ token: "token", user: admin, pages: adminPages }))
+    }
+    if (url.includes("/api/operations")) {
+      return new Response(JSON.stringify([sampleOperation]))
+    }
+    if (url.endsWith("/api/parts/import/preview") && init?.method === "POST") {
+      const body = init.body
+      if (body instanceof FormData) {
+        const overrides = JSON.parse(String(body.get("overrides") ?? "[]")) as unknown[]
+        return new Response(JSON.stringify(overrides.length ? edited : preview))
+      }
+      return new Response(JSON.stringify(preview))
+    }
+    if (url.endsWith("/api/parts/import/history")) return new Response("[]")
+    return new Response("[]")
+  })
+
+  render(<App />)
+  await enterAsAdmin(user)
+  await user.click(screen.getAllByRole("link", { name: "Імпорт" })[0])
+  const file = new File(["xlsx"], "as01.xlsx", {
+    type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  })
+  await user.upload(screen.getByLabelText("Файл Excel"), file)
+  await user.click(screen.getByRole("button", { name: "Переглянути" }))
+  await user.click(await screen.findByRole("tab", { name: "Нові · 1" }))
+  expect(screen.getByLabelText("Вибрати WASHER-01")).toBeChecked()
+  await user.clear(screen.getByLabelText("Код позиції"))
+  await user.type(screen.getByLabelText("Код позиції"), "WASHER-99")
+  await user.click(screen.getByRole("button", { name: "Зберегти правку" }))
+  expect(await screen.findByText("WASHER-99")).toBeInTheDocument()
+  expect(screen.getByLabelText("Вибрати WASHER-01")).toBeChecked()
+})
+
+test("import preview shows operations loading and error", async () => {
+  const user = userEvent.setup()
+  const preview = {
+    rows: 1,
+    parts: 1,
+    operations: 1,
+    steps: 1,
+    collapsed_routes: 0,
+    new_parts: 1,
+    updated_parts: 0,
+    unchanged_parts: 0,
+    renamed_parts: 0,
+    absent_parts: 0,
+    new_operations: 0,
+    errors: [],
+    inserted: 0,
+    updated: 0,
+    complexity_null: 1,
+    norm_zero: 0,
+    new_part_items: [
+      {
+        code: "NEW-01",
+        file_code: "NEW-01",
+        name: "Втулка",
+        part_id: null,
+        note: "нова деталь",
+        source: "NEW-01_Втулка",
+        steps: [],
+        route_diff: { summary: "Було 0 операцій, стане 0 операцій.", steps: [] },
+      },
+    ],
+    updated_part_items: [],
+    renamed_part_items: [],
+    absent_part_items: [],
+    warning_items: [],
+    error_items: [],
+    preview_token: "preview-token",
+  }
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const url = String(input)
+    if (url.endsWith("/api/auth/login")) {
+      return new Response(JSON.stringify({ token: "token", user: admin, pages: adminPages }))
+    }
+    if (url.includes("/api/operations")) {
+      return new Response(JSON.stringify({ detail: "Немає доступу." }), { status: 403 })
+    }
+    if (url.endsWith("/api/parts/import/preview") && init?.method === "POST") {
+      return new Response(JSON.stringify(preview))
+    }
+    if (url.endsWith("/api/parts/import/history")) return new Response("[]")
+    return new Response("[]")
+  })
+
+  render(<App />)
+  await enterAsAdmin(user)
+  await user.click(screen.getAllByRole("link", { name: "Імпорт" })[0])
+  const file = new File(["xlsx"], "as01.xlsx", {
+    type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  })
+  await user.upload(screen.getByLabelText("Файл Excel"), file)
+  await user.click(screen.getByRole("button", { name: "Переглянути" }))
+  await user.click(await screen.findByRole("tab", { name: "Нові · 1" }))
+  expect(await screen.findByText("Немає доступу.")).toBeInTheDocument()
+})
+
+test("import preview shows skill mismatch and CNC counts", async () => {
+  const user = userEvent.setup()
+  const preview = {
+    rows: 2,
+    parts: 1,
+    operations: 2,
+    steps: 2,
+    collapsed_routes: 0,
+    new_parts: 1,
+    updated_parts: 0,
+    unchanged_parts: 0,
+    renamed_parts: 0,
+    absent_parts: 0,
+    new_operations: 0,
+    unmatched_operations: 1,
+    cnc_operations: 1,
+    errors: [],
+    inserted: 0,
+    updated: 0,
+    complexity_null: 2,
+    norm_zero: 0,
+    new_part_items: [
+      {
+        code: "BOLT-01",
+        name: "Болт",
+        part_id: null,
+        note: "немає в спеціалізаціях: Токарна з ЧПК. ЧПК: Токарна з ЧПК",
+        source: "BOLT-01_Болт",
+        steps: [],
+        route_diff: { summary: "Було 0 операцій, стане 2 операції.", steps: [] },
+      },
+    ],
+    updated_part_items: [],
+    renamed_part_items: [],
+    absent_part_items: [],
+    warning_items: [
+      {
+        code: "BOLT-01",
+        name: "Болт",
+        part_id: null,
+        note: "немає в спеціалізаціях: Токарна з ЧПК. ЧПК: Токарна з ЧПК",
+        source: "BOLT-01_Болт",
+        steps: [],
+        route_diff: { summary: "Було 0 операцій, стане 2 операції.", steps: [] },
+      },
+    ],
+    error_items: [],
+    preview_token: "preview-token",
+  }
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const url = String(input)
+    if (url.endsWith("/api/auth/login")) {
+      return new Response(JSON.stringify({ token: "token", user: admin, pages: adminPages }))
+    }
+    if (url.includes("/api/operations")) {
+      return new Response(JSON.stringify([sampleOperation]))
+    }
+    if (url.endsWith("/api/parts/import/preview") && init?.method === "POST") {
+      return new Response(JSON.stringify(preview))
+    }
+    if (url.endsWith("/api/parts/import/history")) return new Response("[]")
+    return new Response("[]")
+  })
+
+  render(<App />)
+  await enterAsAdmin(user)
+  await user.click(screen.getAllByRole("link", { name: "Імпорт" })[0])
+  const file = new File(["xlsx"], "as01.xlsx", {
+    type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  })
+  await user.upload(screen.getByLabelText("Файл Excel"), file)
+  await user.click(screen.getByRole("button", { name: "Переглянути" }))
+  expect(await screen.findByText("Немає в спеціалізаціях")).toBeInTheDocument()
+  expect(screen.getByText("Операцій з ЧПК")).toBeInTheDocument()
+  expect(screen.getByText("Немає в спеціалізаціях").closest("div")).toHaveTextContent("1")
+  expect(screen.getByText("Операцій з ЧПК").closest("div")).toHaveTextContent("1")
+  await user.click(screen.getByRole("tab", { name: "Попередження · 1" }))
+  expect(
+    screen.getByText("немає в спеціалізаціях: Токарна з ЧПК. ЧПК: Токарна з ЧПК"),
+  ).toBeInTheDocument()
+})
+
+test("import preview edits a new or changed part before apply", async () => {
+  const user = userEvent.setup()
+  const preview = {
+    rows: 1,
+    parts: 1,
+    operations: 1,
+    steps: 1,
+    collapsed_routes: 0,
+    new_parts: 1,
+    updated_parts: 0,
+    unchanged_parts: 0,
+    renamed_parts: 0,
+    absent_parts: 0,
+    new_operations: 1,
+    errors: [],
+    inserted: 0,
+    updated: 0,
+    complexity_null: 1,
+    norm_zero: 0,
+    new_part_items: [
+      {
+        code: "WASHER-01",
+        name: "Шайба",
+        part_id: null,
+        note: "нова деталь",
+        source: "WASHER-01_Шайба",
+        steps: [
+          {
+            step_no: 1,
+            operation_name: "Пило-відрізна",
+            norm_minutes: "0.5",
+            complexity: null,
+          },
+        ],
+        route_diff: {
+          summary: "Було 0 операцій, стане 1 операція.",
+          steps: [
+            {
+              kind: "added",
+              step_no: 1,
+              operation_name: "Пило-відрізна",
+              norm_before: null,
+              norm_after: "0.5",
+              complexity_before: null,
+              complexity_after: null,
+            },
+          ],
+        },
+      },
+    ],
+    updated_part_items: [],
+    renamed_part_items: [],
+    absent_part_items: [],
+    warning_items: [],
+    error_items: [],
+    preview_token: "preview-token",
+  }
+  let savedOverrides = ""
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const url = String(input)
+    if (url.endsWith("/api/auth/login")) {
+      return new Response(JSON.stringify({ token: "token", user: admin, pages: adminPages }))
+    }
+    if (url.includes("/api/operations")) {
+      return new Response(JSON.stringify([sampleOperation]))
+    }
+    if (url.endsWith("/api/parts/import/preview") && init?.method === "POST") {
+      const body = init.body as FormData
+      savedOverrides = String(body.get("overrides") ?? "[]")
+      if (savedOverrides.includes("Шайба цехова")) {
+        return new Response(
+          JSON.stringify({
+            ...preview,
+            new_part_items: [{ ...preview.new_part_items[0], name: "Шайба цехова" }],
+          }),
+        )
+      }
+      return new Response(JSON.stringify(preview))
+    }
+    if (url.endsWith("/api/parts/import") && init?.method === "POST") {
+      const body = init.body as FormData
+      savedOverrides = String(body.get("overrides") ?? "[]")
+      return new Response(JSON.stringify({ ...preview, inserted: 1, updated: 0 }))
+    }
+    if (url.endsWith("/api/parts/import/history")) return new Response("[]")
+    return new Response("[]")
+  })
+
+  render(<App />)
+  await enterAsAdmin(user)
+  await user.click(screen.getAllByRole("link", { name: "Імпорт" })[0])
+  const file = new File(["xlsx"], "as01.xlsx", {
+    type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  })
+  await user.upload(screen.getByLabelText("Файл Excel"), file)
+  await user.click(screen.getByRole("button", { name: "Переглянути" }))
+  await user.click(await screen.findByRole("tab", { name: "Нові · 1" }))
+  expect(await screen.findByLabelText("Код позиції")).toHaveValue("WASHER-01")
+  expect(screen.getByLabelText("Назва позиції")).toHaveValue("Шайба")
+  await user.clear(screen.getByLabelText("Назва позиції"))
+  await user.type(screen.getByLabelText("Назва позиції"), "Шайба цехова")
+  await user.click(screen.getByRole("button", { name: "Зберегти правку" }))
+  expect(await screen.findByDisplayValue("Шайба цехова")).toBeInTheDocument()
+  await user.click(screen.getByRole("button", { name: /Оновити довідник/ }))
+  await user.click(screen.getByRole("button", { name: "Так, оновити" }))
+  expect(await screen.findByText("Довідник оновлено: нових 1, змінених 0.")).toBeInTheDocument()
+  expect(savedOverrides).toContain("Шайба цехова")
+  expect(savedOverrides).toContain("WASHER-01_Шайба")
+})
+
 test("import preview asks to review again after a stale token", async () => {
   const user = userEvent.setup()
   const preview = {
@@ -3911,6 +4419,284 @@ test("import history shows Kyiv time", async () => {
   await enterAsAdmin(user)
   await user.click(screen.getAllByRole("link", { name: "Імпорт" })[0])
   expect(await screen.findByText(formatWhen(createdAt))).toBeInTheDocument()
+})
+
+test("import history row opens inserted and updated codes", async () => {
+  const user = userEvent.setup()
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    const url = String(input)
+    if (url.endsWith("/api/auth/login")) {
+      return new Response(JSON.stringify({ token: "token", user: admin, pages: adminPages }))
+    }
+    if (url.endsWith("/api/parts/import/history")) {
+      return new Response(
+        JSON.stringify([
+          {
+            id: 7,
+            created_at: "2026-12-23T14:50:11+00:00",
+            actor_id: 1,
+            filename: "shop.xlsx",
+            mode: "all",
+            reactivate: false,
+            inserted: 1,
+            updated_parts: 1,
+            new_operations: 0,
+          },
+        ]),
+      )
+    }
+    if (url.endsWith("/api/parts/import/history/7")) {
+      return new Response(
+        JSON.stringify({
+          id: 7,
+          created_at: "2026-12-23T14:50:11+00:00",
+          actor_id: 1,
+          filename: "shop.xlsx",
+          mode: "all",
+          reactivate: false,
+          inserted: 1,
+          updated_parts: 1,
+          new_operations: 0,
+          inserted_items: [{ part_id: 11, code: "NEW-01", name: "Втулка" }],
+          updated_items: [{ part_id: 12, code: "OLD-02", name: "Вал" }],
+        }),
+      )
+    }
+    return new Response("[]")
+  })
+  render(<App />)
+  await enterAsAdmin(user)
+  await user.click(screen.getAllByRole("link", { name: "Імпорт" })[0])
+  await user.click(await screen.findByText("shop.xlsx"))
+  const panel = await screen.findByRole("dialog")
+  expect(panel).toHaveTextContent("shop.xlsx")
+  expect(await within(panel).findByRole("link", { name: "NEW-01 · Втулка" })).toHaveAttribute(
+    "href",
+    "/parts?part=11&q=NEW-01",
+  )
+  expect(within(panel).getByRole("link", { name: "OLD-02 · Вал" })).toHaveAttribute(
+    "href",
+    "/parts?part=12&q=OLD-02",
+  )
+  await user.type(within(panel).getByLabelText("Пошук деталей застосування"), "NEW")
+  expect(within(panel).getByRole("link", { name: "NEW-01 · Втулка" })).toBeInTheDocument()
+  expect(within(panel).queryByRole("link", { name: "OLD-02 · Вал" })).not.toBeInTheDocument()
+})
+
+test("import history distinguishes unsaved lists from an empty apply", async () => {
+  const user = userEvent.setup()
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    const url = String(input)
+    if (url.endsWith("/api/auth/login")) {
+      return new Response(JSON.stringify({ token: "token", user: admin, pages: adminPages }))
+    }
+    if (url.endsWith("/api/parts/import/history")) {
+      return new Response(
+        JSON.stringify([
+          {
+            id: 8,
+            created_at: "2026-12-23T14:50:11+00:00",
+            actor_id: 1,
+            filename: "old.xlsx",
+            mode: "all",
+            reactivate: false,
+            inserted: 2,
+            updated_parts: 1,
+            new_operations: 0,
+          },
+          {
+            id: 9,
+            created_at: "2026-12-25T10:00:00+00:00",
+            actor_id: 1,
+            filename: "same.xlsx",
+            mode: "all",
+            reactivate: false,
+            inserted: 0,
+            updated_parts: 0,
+            new_operations: 0,
+          },
+        ]),
+      )
+    }
+    if (url.endsWith("/api/parts/import/history/8")) {
+      return new Response(
+        JSON.stringify({
+          id: 8,
+          created_at: "2026-12-23T14:50:11+00:00",
+          actor_id: 1,
+          filename: "old.xlsx",
+          mode: "all",
+          reactivate: false,
+          inserted: 2,
+          updated_parts: 1,
+          new_operations: 0,
+          inserted_items: [],
+          updated_items: [],
+        }),
+      )
+    }
+    if (url.endsWith("/api/parts/import/history/9")) {
+      return new Response(
+        JSON.stringify({
+          id: 9,
+          created_at: "2026-12-25T10:00:00+00:00",
+          actor_id: 1,
+          filename: "same.xlsx",
+          mode: "all",
+          reactivate: false,
+          inserted: 0,
+          updated_parts: 0,
+          new_operations: 0,
+          inserted_items: [],
+          updated_items: [],
+        }),
+      )
+    }
+    return new Response("[]")
+  })
+  render(<App />)
+  await enterAsAdmin(user)
+  await user.click(screen.getAllByRole("link", { name: "Імпорт" })[0])
+  await user.click(await screen.findByText("old.xlsx"))
+  expect(await screen.findByText("Для цього застосування список деталей не збережено.")).toBeInTheDocument()
+  await user.click(screen.getByRole("button", { name: "Закрити" }))
+  await user.click(await screen.findByText("same.xlsx"))
+  expect(await screen.findByText("Деталей не додано й не змінено.")).toBeInTheDocument()
+})
+
+test("import history headings keep the filtered total across pages", async () => {
+  const user = userEvent.setup()
+  const inserted_items = Array.from({ length: 21 }, (_, index) => ({
+    part_id: index + 1,
+    code: `NEW-${String(index + 1).padStart(2, "0")}`,
+    name: "Втулка",
+  }))
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    const url = String(input)
+    if (url.endsWith("/api/auth/login")) {
+      return new Response(JSON.stringify({ token: "token", user: admin, pages: adminPages }))
+    }
+    if (url.endsWith("/api/parts/import/history")) {
+      return new Response(
+        JSON.stringify([
+          {
+            id: 10,
+            created_at: "2026-12-25T10:00:00+00:00",
+            actor_id: 1,
+            filename: "many.xlsx",
+            mode: "all",
+            reactivate: false,
+            inserted: 21,
+            updated_parts: 0,
+            new_operations: 0,
+          },
+        ]),
+      )
+    }
+    if (url.endsWith("/api/parts/import/history/10")) {
+      return new Response(
+        JSON.stringify({
+          id: 10,
+          created_at: "2026-12-25T10:00:00+00:00",
+          actor_id: 1,
+          filename: "many.xlsx",
+          mode: "all",
+          reactivate: false,
+          inserted: 21,
+          updated_parts: 0,
+          new_operations: 0,
+          inserted_items,
+          updated_items: [],
+        }),
+      )
+    }
+    return new Response("[]")
+  })
+  render(<App />)
+  await enterAsAdmin(user)
+  await user.click(screen.getAllByRole("link", { name: "Імпорт" })[0])
+  await user.click(await screen.findByText("many.xlsx"))
+  const panel = await screen.findByRole("dialog")
+  expect(await within(panel).findByText("Нові · 21")).toBeInTheDocument()
+  await user.click(within(panel).getByRole("link", { name: "На наступну сторінку" }))
+  expect(within(panel).getByText("Нові · 21")).toBeInTheDocument()
+  expect(within(panel).getByRole("link", { name: "NEW-21 · Втулка" })).toBeInTheDocument()
+})
+
+test("import routes_only editor keeps code and name locked", async () => {
+  const user = userEvent.setup()
+  const preview = {
+    rows: 1,
+    parts: 1,
+    operations: 1,
+    steps: 1,
+    collapsed_routes: 0,
+    new_parts: 0,
+    updated_parts: 1,
+    unchanged_parts: 0,
+    renamed_parts: 0,
+    absent_parts: 0,
+    new_operations: 0,
+    errors: [],
+    inserted: 0,
+    updated: 0,
+    complexity_null: 0,
+    norm_zero: 0,
+    new_part_items: [],
+    updated_part_items: [
+      {
+        code: "RTE-04",
+        file_code: "RTE-04",
+        name: "Втулка",
+        part_id: 4,
+        note: "оновлення",
+        source: "RTE-04_Втулка",
+        steps: [
+          {
+            step_no: 1,
+            operation_name: "Балансування",
+            norm_minutes: "5",
+            complexity: 2,
+          },
+        ],
+        route_diff: { summary: "Було 1 операція, стане 1 операція.", steps: [] },
+      },
+    ],
+    renamed_part_items: [],
+    absent_part_items: [],
+    warning_items: [],
+    error_items: [],
+    preview_token: "preview-token",
+  }
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const url = String(input)
+    if (url.endsWith("/api/auth/login")) {
+      return new Response(JSON.stringify({ token: "token", user: admin, pages: adminPages }))
+    }
+    if (url.includes("/api/operations")) {
+      return new Response(JSON.stringify([sampleOperation]))
+    }
+    if (url.endsWith("/api/parts/import/preview") && init?.method === "POST") {
+      return new Response(JSON.stringify(preview))
+    }
+    if (url.endsWith("/api/parts/import/history")) return new Response("[]")
+    return new Response("[]")
+  })
+
+  render(<App />)
+  await enterAsAdmin(user)
+  await user.click(screen.getAllByRole("link", { name: "Імпорт" })[0])
+  await user.click(screen.getByLabelText("Режим оновлення"))
+  await user.click(await screen.findByRole("option", { name: "Лише маршрути" }))
+  const file = new File(["xlsx"], "routes.xlsx", {
+    type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  })
+  await user.upload(screen.getByLabelText("Файл Excel"), file)
+  await user.click(screen.getByRole("button", { name: "Переглянути" }))
+  expect(await screen.findByRole("tab", { name: "Змінені · 1" })).toBeInTheDocument()
+  expect(screen.queryByLabelText("Код позиції")).not.toBeInTheDocument()
+  expect(screen.queryByLabelText("Назва позиції")).not.toBeInTheDocument()
+  expect(screen.getByLabelText("Норма операції 1")).toBeInTheDocument()
 })
 
 test("admin opens the operator page", async () => {

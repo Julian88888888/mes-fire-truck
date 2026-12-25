@@ -217,6 +217,11 @@
   color: var(--op-wait-fg);
 }
 
+.operator-draft td {
+  background: var(--op-break);
+  color: var(--op-break-fg);
+}
+
 .operator-plain td {
   background: var(--op-card);
 }

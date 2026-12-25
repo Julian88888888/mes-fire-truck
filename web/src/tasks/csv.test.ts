@@ -17,6 +17,8 @@ test("csv uses semicolon, bom and quotes dangerous cells", () => {
     status: "draft",
     scrap: [],
     handoffs: [],
+    dispatchNote: "",
+    peopleChain: [],
     steps: [
       {
         id: 1,
