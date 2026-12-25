@@ -1347,6 +1347,8 @@ export interface components {
             route_step_count: number;
             /** Max Complexity */
             max_complexity?: number | null;
+            /** Route Preview */
+            route_preview?: components["schemas"]["PartRoutePreviewStep"][];
             /**
              * Created At
              * Format: date-time
@@ -1357,6 +1359,15 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+        };
+        /** PartRoutePreviewStep */
+        PartRoutePreviewStep: {
+            /** Step No */
+            step_no: number;
+            /** Operation Name */
+            operation_name: string;
+            /** Norm Minutes */
+            norm_minutes: string;
         };
         /** PartRouteStepIn */
         PartRouteStepIn: {
@@ -2283,6 +2294,7 @@ export interface operations {
                 q?: string;
                 active?: string;
                 has_route?: string;
+                dupes?: string;
                 operation_id?: number | null;
                 limit?: number;
                 offset?: number;

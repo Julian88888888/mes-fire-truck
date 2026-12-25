@@ -94,6 +94,57 @@ def parse_norm(value: object, where: str) -> str:
     return format(number, "f")
 
 
+def _fold_operation(name: str) -> str:
+    return " ".join(str(name).casefold().replace("ё", "е").split())
+
+
+def _is_cut_operation(name: str) -> bool:
+    folded = _fold_operation(name)
+    return any(
+        token in folded
+        for token in (
+            "різан",
+            "відріз",
+            "отрез",
+            "пило-",
+            "розрізуван",
+            "заготівельна(різ",
+        )
+    )
+
+
+def _is_deburr_operation(name: str) -> bool:
+    folded = _fold_operation(name)
+    return "зачищ" in folded or "зачист" in folded
+
+
+def _is_turn_operation(name: str) -> bool:
+    return "токар" in _fold_operation(name)
+
+
+def _is_cnc_operation(name: str) -> bool:
+    folded = _fold_operation(name)
+    return "чпк" in folded or "чпу" in folded
+
+
+def import_route_rank(name: str) -> int:
+    if _is_cut_operation(name):
+        return 0
+    if _is_deburr_operation(name):
+        return 1
+    if _is_turn_operation(name) and _is_cnc_operation(name):
+        return 2
+    if _is_turn_operation(name):
+        return 3
+    return 4
+
+
+def order_import_route(steps: list[dict[str, object]]) -> list[dict[str, object]]:
+    indexed = list(enumerate(steps))
+    indexed.sort(key=lambda item: (import_route_rank(str(item[1]["operation_name"])), item[0]))
+    return [step for _, step in indexed]
+
+
 def collapse_repeated_route(steps: list[dict[str, object]]) -> list[dict[str, object]]:
     count = len(steps)
     if count >= 2 and count % 2 == 0:
@@ -252,18 +303,23 @@ def _payload_from_variants(
                 source_steps,
                 key=lambda step: int(step.get("step_no") or 0),
             )
-        raw_steps = collapse_repeated_route(source_steps)
+        raw_steps = order_import_route(collapse_repeated_route(source_steps))
         route_collapsed = len(raw_steps) < len(source_steps)
         if route_collapsed:
             collapsed += 1
         steps = []
         numbers = [int(step["step_no"]) for step in raw_steps if step.get("step_no")]
-        renumber = (not keep_step_no) or len(numbers) != len(set(numbers)) or not numbers
-        for index, step in enumerate(raw_steps, start=1):
+        keep_numbers = (
+            keep_step_no
+            and len(numbers) == len(raw_steps)
+            and len(numbers) == len(set(numbers))
+        )
+        ordered_numbers = sorted(numbers) if keep_numbers else list(range(1, len(raw_steps) + 1))
+        for index, step in enumerate(raw_steps):
             operation_names.add(str(step["operation_name"]))
             steps.append(
                 {
-                    "step_no": index if renumber else int(step["step_no"]),
+                    "step_no": ordered_numbers[index],
                     "operation_name": step["operation_name"],
                     "norm_minutes": step["norm_minutes"],
                     "complexity": step["complexity"],

@@ -391,6 +391,25 @@ async def test_manager_and_technologist_can_preview_import(client) -> None:
 
 
 @pytest.mark.asyncio
+async def test_import_accepts_file_over_5_mib_and_rejects_over_10_mib(client, admin) -> None:
+    mid = await client.post(
+        "/api/parts/import/preview",
+        headers=admin,
+        files=_file(b"x" * (5 * 1024 * 1024 + 1)),
+    )
+    assert mid.status_code == 422
+    assert mid.json()["detail"] == "Не вдалося прочитати файл Excel."
+
+    too_big = await client.post(
+        "/api/parts/import/preview",
+        headers=admin,
+        files=_file(b"x" * (10 * 1024 * 1024 + 1)),
+    )
+    assert too_big.status_code == 422
+    assert too_big.json()["detail"] == "Файл завеликий."
+
+
+@pytest.mark.asyncio
 async def test_import_requires_login(client) -> None:
     preview = await client.post("/api/parts/import/preview", files=_file(_xlsx(SAMPLE)))
     assert preview.status_code == 401
@@ -702,7 +721,7 @@ async def test_preview_route_diff_added_removed_moved_and_duplicates(client, adm
         admin,
         code="DIF-03",
         name="Порядок",
-        steps=[("Відрізна", "1", 2), ("Токарна", "3", 1)],
+        steps=[("Маркування", "1", 2), ("Свердлувальна", "3", 1)],
     )
     dup_id = await _create_part_with_route(
         client,
@@ -722,8 +741,8 @@ async def test_preview_route_diff_added_removed_moved_and_duplicates(client, adm
                     ("DIF-01_Додати", "Відрізна", 1, 2),
                     ("DIF-01_Додати", "Токарна", 3, 1),
                     ("DIF-02_Прибрати", "Відрізна", 1, 2),
-                    ("DIF-03_Порядок", "Токарна", 3, 1),
-                    ("DIF-03_Порядок", "Відрізна", 1, 2),
+                    ("DIF-03_Порядок", "Свердлувальна", 3, 1),
+                    ("DIF-03_Порядок", "Маркування", 1, 2),
                     ("DIF-04_Дубль", "Токарна", 1, 2),
                     ("DIF-04_Дубль", "Токарна", 4, 3),
                 ]
@@ -1596,6 +1615,28 @@ async def test_preview_1c_sorts_steps_by_number_and_keeps_unchanged_route(
 
 
 @pytest.mark.asyncio
+async def test_preview_rebuilds_import_route_order(client, admin) -> None:
+    data = _xlsx_1c(
+        [
+            ("ORD-03_Вал", 1, "Токарна", MECH, 3, "хв"),
+            ("ORD-03_Вал", 2, "Маркування", MECH, 1, "хв"),
+            ("ORD-03_Вал", 3, "Зачищення", MECH, 0.5, "хв"),
+            ("ORD-03_Вал", 4, "Відрізна", MECH, 2, "хв"),
+        ]
+    )
+    preview = await _preview(client, admin, data)
+    assert preview.status_code == 200, preview.text
+    item = preview.json()["new_part_items"][0]
+    assert [step["operation_name"] for step in item["steps"]] == [
+        "Відрізна",
+        "Зачищення",
+        "Токарна",
+        "Маркування",
+    ]
+    assert [step["step_no"] for step in item["steps"]] == [1, 2, 3, 4]
+
+
+@pytest.mark.asyncio
 async def test_selected_mode_keeps_file_code_after_override(client, admin) -> None:
     data = _xlsx(
         [
@@ -1670,7 +1711,8 @@ async def test_override_code_keeps_existing_part_instead_of_creating_another(
             ],
         }
     ]
-    preview = await _preview(client, admin, _xlsx([("CHG-01_Втулка", "Відрізна", 2, 1)]), overrides=overrides)
+    data = _xlsx([("CHG-01_Втулка", "Відрізна", 2, 1)])
+    preview = await _preview(client, admin, data, overrides=overrides)
     assert preview.status_code == 200, preview.text
     body = preview.json()
     assert body["errors"] == []
@@ -1680,7 +1722,7 @@ async def test_override_code_keeps_existing_part_instead_of_creating_another(
     applied = await _apply(
         client,
         admin,
-        _xlsx([("CHG-01_Втулка", "Відрізна", 2, 1)]),
+        data,
         preview_token=body["preview_token"],
         overrides=overrides,
     )
@@ -1824,10 +1866,11 @@ async def test_preview_reactivate_counts_disabled_part_as_updated(client, admin)
         json={"code": "REA-02", "name": "Втулка", "description": "", "is_active": False},
     )
     assert disabled.status_code == 200
+    data = _xlsx([("REA-02_Втулка", "Відрізна", 2, 1)])
     preview = await _preview(
         client,
         admin,
-        _xlsx([("REA-02_Втулка", "Відрізна", 2, 1)]),
+        data,
         reactivate=True,
     )
     assert preview.status_code == 200, preview.text
@@ -1837,7 +1880,7 @@ async def test_preview_reactivate_counts_disabled_part_as_updated(client, admin)
     applied = await _apply(
         client,
         admin,
-        _xlsx([("REA-02_Втулка", "Відрізна", 2, 1)]),
+        data,
         reactivate=True,
         preview_token=body["preview_token"],
     )
@@ -1856,10 +1899,11 @@ async def test_preview_routes_only_ignores_name_only_change(client, admin) -> No
         name="Втулка",
         steps=[("Відрізна", "2", 1)],
     )
+    data = _xlsx([("RTE-03_Інша назва", "Відрізна", 2, 1)])
     preview = await _preview(
         client,
         admin,
-        _xlsx([("RTE-03_Інша назва", "Відрізна", 2, 1)]),
+        data,
         mode="routes_only",
     )
     assert preview.status_code == 200, preview.text
@@ -1869,7 +1913,7 @@ async def test_preview_routes_only_ignores_name_only_change(client, admin) -> No
     applied = await _apply(
         client,
         admin,
-        _xlsx([("RTE-03_Інша назва", "Відрізна", 2, 1)]),
+        data,
         mode="routes_only",
         preview_token=body["preview_token"],
     )

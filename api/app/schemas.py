@@ -117,6 +117,12 @@ class PartUpdate(BaseModel):
     is_active: bool
 
 
+class PartRoutePreviewStep(BaseModel):
+    step_no: int
+    operation_name: str
+    norm_minutes: Decimal
+
+
 class PartOut(BaseModel):
     id: int
     code: str
@@ -125,6 +131,7 @@ class PartOut(BaseModel):
     is_active: bool
     route_step_count: int = 0
     max_complexity: int | None = None
+    route_preview: list[PartRoutePreviewStep] = Field(default_factory=list)
     created_at: datetime
     updated_at: datetime
 
