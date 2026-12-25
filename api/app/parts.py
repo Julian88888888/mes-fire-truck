@@ -5,16 +5,18 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import delete, exists, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import aliased, selectinload
 
 from app.audit import audit_json, record_audit
 from app.auth import get_session, require_route
 from app.models import AuditEvent, Operation, Part, PartRouteStep, User
+from app.parts_xlsx import VARIANT_SEP
 from app.schemas import (
     AuditEventOut,
     PartCreate,
     PartListOut,
     PartOut,
+    PartRoutePreviewStep,
     PartRouteStepIn,
     PartRouteStepOut,
     PartUpdate,
@@ -31,6 +33,7 @@ def to_part(
     part: Part,
     route_step_count: int = 0,
     max_complexity: int | None = None,
+    route_preview: list[PartRoutePreviewStep] | None = None,
 ) -> PartOut:
     return PartOut(
         id=part.id,
@@ -40,6 +43,7 @@ def to_part(
         is_active=part.is_active,
         route_step_count=route_step_count,
         max_complexity=max_complexity,
+        route_preview=route_preview or [],
         created_at=part.created_at,
         updated_at=part.updated_at,
     )
@@ -63,6 +67,59 @@ async def _route_stats(
         part_id: (count, max_complexity)
         for part_id, count, max_complexity in rows.all()
     }
+
+
+async def _route_previews(
+    session: AsyncSession, part_ids: list[int]
+) -> dict[int, list[PartRoutePreviewStep]]:
+    if not part_ids:
+        return {}
+    rows = await session.execute(
+        select(
+            PartRouteStep.part_id,
+            PartRouteStep.step_no,
+            Operation.name,
+            PartRouteStep.norm_minutes,
+        )
+        .join(Operation, Operation.id == PartRouteStep.operation_id)
+        .where(PartRouteStep.part_id.in_(part_ids))
+        .order_by(PartRouteStep.part_id, PartRouteStep.step_no, PartRouteStep.id)
+    )
+    previews: dict[int, list[PartRoutePreviewStep]] = {part_id: [] for part_id in part_ids}
+    for part_id, step_no, operation_name, norm_minutes in rows.all():
+        previews[part_id].append(
+            PartRoutePreviewStep(
+                step_no=step_no,
+                operation_name=operation_name,
+                norm_minutes=norm_minutes,
+            )
+        )
+    return previews
+
+
+def _escape_like_prefix(column):
+    return func.replace(
+        func.replace(func.replace(column, "\\", "\\\\"), "%", "\\%"),
+        "_",
+        "\\_",
+    )
+
+
+def _dupes_clause(active: str):
+    other = aliased(Part)
+    variant_match = other.code.like(
+        func.concat(_escape_like_prefix(Part.code), VARIANT_SEP, "%"),
+        escape="\\",
+    )
+    variant_filters = [variant_match]
+    if active == "true":
+        variant_filters.append(other.is_active.is_(True))
+    elif active == "false":
+        variant_filters.append(other.is_active.is_(False))
+    return or_(
+        Part.code.contains(VARIANT_SEP),
+        exists(select(other.id).where(*variant_filters)),
+    )
 
 
 def to_step(row: PartRouteStep) -> PartRouteStepOut:
@@ -163,6 +220,7 @@ async def list_parts(
     q: str = "",
     active: str = "true",
     has_route: str = "all",
+    dupes: str = "false",
     operation_id: int | None = None,
     limit: int = 50,
     offset: int = 0,
@@ -175,6 +233,8 @@ async def list_parts(
         raise HTTPException(status_code=422, detail="Оберіть фільтр стану.")
     if has_route not in {"true", "false", "all"}:
         raise HTTPException(status_code=422, detail="Оберіть фільтр маршруту.")
+    if dupes not in {"true", "false"}:
+        raise HTTPException(status_code=422, detail="Оберіть фільтр дублікатів.")
     if limit < 1 or limit > 200:
         raise HTTPException(status_code=422, detail="Ліміт має бути від 1 до 200.")
     if offset < 0:
@@ -196,6 +256,8 @@ async def list_parts(
         statement = statement.where(route_exists)
     elif has_route == "false":
         statement = statement.where(~route_exists)
+    if dupes == "true":
+        statement = statement.where(_dupes_clause(active))
     if operation_id is not None:
         statement = statement.where(
             exists().where(
@@ -217,12 +279,15 @@ async def list_parts(
     parts = list(
         await session.scalars(statement.order_by(ranked, Part.id).limit(limit).offset(offset))
     )
-    stats = await _route_stats(session, [part.id for part in parts])
+    part_ids = [part.id for part in parts]
+    stats = await _route_stats(session, part_ids)
+    previews = await _route_previews(session, part_ids)
     items = [
         to_part(
             part,
             stats.get(part.id, (0, None))[0],
             stats.get(part.id, (0, None))[1],
+            previews.get(part.id, []),
         )
         for part in parts
     ]
@@ -330,8 +395,9 @@ async def update_part(
     updated = await session.get(Part, part.id)
     assert updated is not None
     stats = await _route_stats(session, [updated.id])
+    previews = await _route_previews(session, [updated.id])
     count, max_complexity = stats.get(updated.id, (0, None))
-    return to_part(updated, count, max_complexity)
+    return to_part(updated, count, max_complexity, previews.get(updated.id, []))
 
 
 @router.delete("/api/parts/{part_id}", status_code=204)

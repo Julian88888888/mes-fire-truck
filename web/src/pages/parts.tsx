@@ -24,10 +24,17 @@ import {
 import {
   Dialog,
   DialogContent,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -50,28 +57,25 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetFooter,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
+import { cn } from "@/lib/utils"
 import type { PageProps } from "@/types"
 
 import { PageHeading } from "./heading"
+import { OperationSelect } from "./operation-select"
+import { PartDrawingStub } from "./part-drawing"
 
 type Part = components["schemas"]["PartOut"]
 type PartList = components["schemas"]["PartListOut"]
 type Operation = components["schemas"]["OperationOut"]
 type RouteStep = components["schemas"]["PartRouteStepOut"]
 type AuditEvent = components["schemas"]["AuditEventOut"]
+type CatalogTab = "catalog" | "noroute" | "dupes"
 
 const PAGE_SIZE = 50
+const PREVIEW_CHIPS = 4
 
 const statusLabel = { true: "Активна", false: "Вимкнена" } as const
 
@@ -167,6 +171,45 @@ function routeNormTotal(steps: Array<{ norm_minutes: string }>) {
   return steps.reduce((sum, step) => sum + Number(step.norm_minutes || 0), 0)
 }
 
+function tabFromRouteQuery(routeFromQuery: "all" | "true" | "false"): CatalogTab {
+  return routeFromQuery === "false" ? "noroute" : "catalog"
+}
+
+function RouteChips({ steps }: { steps: Part["route_preview"] }) {
+  if (!steps?.length) {
+    return <p className="text-muted-foreground text-xs">Без маршруту</p>
+  }
+  const shown = steps.slice(0, PREVIEW_CHIPS)
+  const rest = steps.length - shown.length
+  return (
+    <div className="flex flex-wrap gap-1">
+      {shown.map((step) => (
+        <Badge
+          key={`${step.step_no}-${step.operation_name}`}
+          variant="secondary"
+          className="max-w-full truncate font-normal"
+        >
+          {step.operation_name} {formatNorm(step.norm_minutes)}
+        </Badge>
+      ))}
+      {rest > 0 ? (
+        <Badge variant="outline" className="font-normal">
+          +{rest}
+        </Badge>
+      ) : null}
+    </div>
+  )
+}
+
+function StubField({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="grid gap-0.5">
+      <p className="text-muted-foreground text-xs">{label}</p>
+      <p className="text-sm">{value}</p>
+    </div>
+  )
+}
+
 function RouteTimelineItem({
   stepNo,
   isLast,
@@ -242,7 +285,8 @@ export function PartsPage({ token, page }: PageProps) {
   const [statusFilter, setStatusFilter] = useState<"true" | "false" | "all">(
     openPartId || queryFromUrl ? "all" : "true",
   )
-  const [routeFilter, setRouteFilter] = useState<"all" | "true" | "false">(routeFromQuery)
+  const [catalogTab, setCatalogTab] = useState<CatalogTab>(tabFromRouteQuery(routeFromQuery))
+  const [hasRouteOnly, setHasRouteOnly] = useState(routeFromQuery === "true")
   const [operationFilter, setOperationFilter] = useState<string>("all")
   const [query, setQuery] = useState(queryFromUrl)
   const [pageIndex, setPageIndex] = useState(0)
@@ -250,12 +294,14 @@ export function PartsPage({ token, page }: PageProps) {
   const [routeEditing, setRouteEditing] = useState(false)
   const [editing, setEditing] = useState<Part | null | "new">(null)
   const [historyPart, setHistoryPart] = useState<Part | null>(null)
+  const [similarOpen, setSimilarOpen] = useState(false)
   const [routeQuerySeen, setRouteQuerySeen] = useState(routeFromQuery)
   const [searchQuerySeen, setSearchQuerySeen] = useState(queryFromUrl)
   const [openedPartSeen, setOpenedPartSeen] = useState<number | null>(null)
   if (routeFromQuery !== routeQuerySeen) {
     setRouteQuerySeen(routeFromQuery)
-    setRouteFilter(routeFromQuery)
+    setCatalogTab(tabFromRouteQuery(routeFromQuery))
+    setHasRouteOnly(routeFromQuery === "true")
     setPageIndex(0)
   }
   if (queryFromUrl !== searchQuerySeen) {
@@ -265,12 +311,27 @@ export function PartsPage({ token, page }: PageProps) {
     if (queryFromUrl) setStatusFilter("all")
   }
 
+  const routeFilter: "all" | "true" | "false" =
+    catalogTab === "noroute" ? "false" : hasRouteOnly ? "true" : "all"
+  const dupesFilter = catalogTab === "dupes" ? "true" : "false"
+  const listKey = [
+    "parts",
+    statusFilter,
+    catalogTab,
+    routeFilter,
+    dupesFilter,
+    operationFilter,
+    query,
+    pageIndex,
+  ] as const
+
   const partsQuery = useQuery({
-    queryKey: ["parts", statusFilter, routeFilter, operationFilter, query, pageIndex],
+    queryKey: listKey,
     queryFn: () => {
       const params = new URLSearchParams({
         active: statusFilter,
         has_route: routeFilter,
+        dupes: dupesFilter,
         q: query,
         sort: "code",
         order: "asc",
@@ -280,6 +341,33 @@ export function PartsPage({ token, page }: PageProps) {
       if (operationFilter !== "all") {
         params.set("operation_id", operationFilter)
       }
+      return apiJson<PartList>(`/api/parts?${params}`, { headers: authHeaders(token) })
+    },
+  })
+
+  const withoutRouteCountQuery = useQuery({
+    queryKey: ["parts-count", "noroute", statusFilter, query, operationFilter],
+    queryFn: () => {
+      const params = new URLSearchParams({
+        active: statusFilter,
+        has_route: "false",
+        q: query,
+        limit: "1",
+      })
+      if (operationFilter !== "all") params.set("operation_id", operationFilter)
+      return apiJson<PartList>(`/api/parts?${params}`, { headers: authHeaders(token) })
+    },
+  })
+  const dupesCountQuery = useQuery({
+    queryKey: ["parts-count", "dupes", statusFilter, query, operationFilter],
+    queryFn: () => {
+      const params = new URLSearchParams({
+        active: statusFilter,
+        dupes: "true",
+        q: query,
+        limit: "1",
+      })
+      if (operationFilter !== "all") params.set("operation_id", operationFilter)
       return apiJson<PartList>(`/api/parts?${params}`, { headers: authHeaders(token) })
     },
   })
@@ -314,6 +402,23 @@ export function PartsPage({ token, page }: PageProps) {
     },
   })
 
+  const similarQuery = useQuery({
+    queryKey: ["parts-similar", selected?.id, selected?.name],
+    enabled: similarOpen && selected !== null,
+    queryFn: () => {
+      if (!selected) throw new Error("Немає деталі.")
+      const params = new URLSearchParams({
+        active: "all",
+        q: selected.name,
+        sort: "code",
+        order: "asc",
+        limit: "20",
+        offset: "0",
+      })
+      return apiJson<PartList>(`/api/parts?${params}`, { headers: authHeaders(token) })
+    },
+  })
+
   const partForm = useForm<PartFormValues>({
     resolver: zodResolver(partFormSchema),
     values: {
@@ -323,6 +428,8 @@ export function PartsPage({ token, page }: PageProps) {
       is_active: editing && editing !== "new" ? editing.is_active : true,
     },
   })
+
+  const partNameDraft = useWatch({ control: partForm.control, name: "name" }) ?? ""
 
   const routeForm = useForm<RouteFormValues>({
     resolver: zodResolver(routeFormSchema),
@@ -371,6 +478,7 @@ export function PartsPage({ token, page }: PageProps) {
       if (created) {
         setSelected(part)
         setRouteEditing(false)
+        setSimilarOpen(false)
       } else {
         setSelected((current) => (current?.id === part.id ? part : current))
       }
@@ -380,8 +488,8 @@ export function PartsPage({ token, page }: PageProps) {
   })
 
   async function syncPartsPage() {
-    const listKey = ["parts", statusFilter, routeFilter, operationFilter, query, pageIndex] as const
     await queryClient.invalidateQueries({ queryKey: ["parts"] })
+    await queryClient.invalidateQueries({ queryKey: ["parts-count"] })
     await queryClient.invalidateQueries({ queryKey: ["overview"] })
     await queryClient.invalidateQueries({ queryKey: ["accounting-history"] })
     await queryClient.refetchQueries({ queryKey: listKey, exact: true })
@@ -454,6 +562,11 @@ export function PartsPage({ token, page }: PageProps) {
           ...current,
           route_step_count: steps.length,
           max_complexity: maxComplexity,
+          route_preview: steps.map((step) => ({
+            step_no: step.step_no,
+            operation_name: step.operation_name,
+            norm_minutes: step.norm_minutes,
+          })),
         }
       })
       await queryClient.invalidateQueries({ queryKey: ["part-route", selected?.id] })
@@ -466,34 +579,17 @@ export function PartsPage({ token, page }: PageProps) {
   const columns = useMemo<ColumnDef<Part>[]>(
     () => [
       { accessorKey: "code", header: "Код" },
-      { accessorKey: "name", header: "Назва" },
       {
-        accessorKey: "route_step_count",
-        header: "Операцій",
-        cell: ({ row }) => {
-          const count = row.original.route_step_count ?? 0
-          return <span className="text-muted-foreground">{count > 0 ? count : "—"}</span>
-        },
-      },
-      {
-        accessorKey: "max_complexity",
-        header: "Складність",
-        cell: ({ row }) => {
-          const value = row.original.max_complexity
-          return value == null ? (
-            <span className="text-muted-foreground">—</span>
-          ) : (
-            <Badge variant="outline">до {value}</Badge>
-          )
-        },
-      },
-      {
-        accessorKey: "is_active",
-        header: "Стан",
+        accessorKey: "name",
+        header: "Деталь",
         cell: ({ row }) => (
-          <Badge variant={row.original.is_active ? "default" : "secondary"}>
-            {statusLabel[String(row.original.is_active) as "true" | "false"]}
-          </Badge>
+          <div className="grid min-w-0 gap-1 py-0.5">
+            <p className="leading-snug font-medium lg:hidden">{row.original.code}</p>
+            <p className="text-muted-foreground leading-snug lg:text-foreground lg:font-medium">
+              {row.original.name}
+            </p>
+            <RouteChips steps={row.original.route_preview ?? []} />
+          </div>
         ),
       },
       {
@@ -518,6 +614,7 @@ export function PartsPage({ token, page }: PageProps) {
                   onSelect={() => {
                     setSelected(row.original)
                     setRouteEditing(false)
+                    setSimilarOpen(false)
                   }}
                 >
                   {row.original.is_active ? "Маршрут" : "Переглянути маршрут"}
@@ -554,6 +651,12 @@ export function PartsPage({ token, page }: PageProps) {
     return max + 10
   }
 
+  function closeCard() {
+    setSelected(null)
+    setRouteEditing(false)
+    setSimilarOpen(false)
+  }
+
   const parts = partsQuery.data?.items ?? []
   const total = partsQuery.data?.total ?? 0
   if (openPartId && openedPartSeen !== openPartId && partsQuery.data) {
@@ -575,17 +678,20 @@ export function PartsPage({ token, page }: PageProps) {
     if (step.complexity == null) return max
     return max == null ? step.complexity : Math.max(max, step.complexity)
   }, null)
+  const withoutRouteCount = withoutRouteCountQuery.data?.total
+  const dupesCount = dupesCountQuery.data?.total
+  const similarParts = (similarQuery.data?.items ?? []).filter((part) => part.id !== selected?.id)
 
   return (
-    <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 py-4 sm:px-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <PageHeading title={page.title} />
-        <Button type="button" onClick={() => setEditing("new")}>
-          Додати
-        </Button>
-      </div>
+    <div className="flex h-[calc(100svh-3.5rem)] min-h-0 w-full flex-col overflow-hidden">
+      <div className="border-border flex shrink-0 flex-col gap-3 border-b px-4 py-3 sm:px-6">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <PageHeading title={page.title} />
+          <Button type="button" onClick={() => setEditing("new")}>
+            Додати
+          </Button>
+        </div>
 
-      <div className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-3">
           <Input
             className="max-w-xs"
@@ -597,27 +703,18 @@ export function PartsPage({ token, page }: PageProps) {
             }}
             aria-label="Пошук деталей"
           />
-          <Select
+          <OperationSelect
+            className="w-[16rem]"
+            operations={operationsQuery.data ?? []}
             value={operationFilter}
-            onValueChange={(value) => {
+            allLabel="Усі операції"
+            placeholder="Операція в маршруті"
+            ariaLabel="Фільтр за операцією"
+            onChange={(value) => {
               setOperationFilter(value)
               setPageIndex(0)
             }}
-          >
-            <SelectTrigger className="w-[16rem]" aria-label="Фільтр за операцією">
-              <SelectValue placeholder="Операція в маршруті" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">Усі операції</SelectItem>
-              {(operationsQuery.data ?? []).map((operation) => (
-                <SelectItem key={operation.id} value={String(operation.id)}>
-                  {operation.code} — {operation.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="flex flex-wrap items-center gap-3">
+          />
           <Tabs
             value={statusFilter}
             onValueChange={(value) => {
@@ -631,129 +728,153 @@ export function PartsPage({ token, page }: PageProps) {
               <TabsTrigger value="all">Усі</TabsTrigger>
             </TabsList>
           </Tabs>
-          <Tabs
-            value={routeFilter}
-            onValueChange={(value) => {
-              setRouteFilter(value as "all" | "true" | "false")
-              setPageIndex(0)
-            }}
-          >
-            <TabsList>
-              <TabsTrigger value="all">Будь-який маршрут</TabsTrigger>
-              <TabsTrigger value="true">З маршрутом</TabsTrigger>
-              <TabsTrigger value="false">Без маршруту</TabsTrigger>
-            </TabsList>
-          </Tabs>
           <p className="text-muted-foreground text-sm">
             {total === 0 ? "Нічого не знайдено" : `Показано ${from}–${to} з ${total}`}
           </p>
         </div>
+
+        <Tabs
+          value={catalogTab}
+          onValueChange={(value) => {
+            const next = value as CatalogTab
+            setCatalogTab(next)
+            setHasRouteOnly(false)
+            if (next === "noroute") setOperationFilter("all")
+            setPageIndex(0)
+            setRouteEditing(false)
+          }}
+        >
+          <TabsList>
+            <TabsTrigger value="catalog">Каталог</TabsTrigger>
+            <TabsTrigger value="noroute" aria-label="Без маршруту">
+              Без маршруту{withoutRouteCount == null ? "" : ` ${withoutRouteCount}`}
+            </TabsTrigger>
+            <TabsTrigger value="dupes" aria-label="Дублікати">
+              Дублікати{dupesCount == null ? "" : ` ${dupesCount}`}
+            </TabsTrigger>
+          </TabsList>
+        </Tabs>
+        {hasRouteOnly ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="text-muted-foreground text-sm">Показано лише деталі з маршрутом.</p>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setHasRouteOnly(false)
+                setPageIndex(0)
+              }}
+            >
+              Показати весь каталог
+            </Button>
+          </div>
+        ) : null}
       </div>
 
-      <Card className="py-0">
-        <CardContent className="px-0">
-          {partsQuery.isLoading ? (
-            <div className="grid gap-3 p-4">
-              <Skeleton className="h-8 w-full" />
-              <Skeleton className="h-8 w-full" />
-            </div>
-          ) : partsQuery.isError ? (
-            <p className="text-destructive p-4 text-sm">
-              {partsQuery.error.message || "Не вдалося завантажити деталі."}
-            </p>
-          ) : (
-            <DataTable
-              columns={columns}
-              data={parts}
-              emptyMessage="Деталей немає."
-              isRowSelected={(row) => selected?.id === row.original.id}
-              onRowClick={(row) => {
-                setSelected(row.original)
-                setRouteEditing(false)
-              }}
-            />
-          )}
-        </CardContent>
-      </Card>
-
-      {total > PAGE_SIZE ? (
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="text-muted-foreground text-sm">
-            Сторінка {pageIndex + 1} з {pageCount}
-          </p>
-          <Pagination className="mx-0 w-auto justify-end">
-            <PaginationContent>
-              <PaginationItem>
-                <PaginationPrevious
-                  href="#"
-                  text="Назад"
-                  aria-disabled={pageIndex === 0}
-                  className={pageIndex === 0 ? "pointer-events-none opacity-50" : undefined}
-                  onClick={(event) => {
-                    event.preventDefault()
-                    if (pageIndex > 0) setPageIndex((current) => current - 1)
-                  }}
-                />
-              </PaginationItem>
-              <PaginationItem>
-                <PaginationNext
-                  href="#"
-                  text="Далі"
-                  aria-disabled={pageIndex + 1 >= pageCount}
-                  className={
-                    pageIndex + 1 >= pageCount ? "pointer-events-none opacity-50" : undefined
-                  }
-                  onClick={(event) => {
-                    event.preventDefault()
-                    if (pageIndex + 1 < pageCount) setPageIndex((current) => current + 1)
-                  }}
-                />
-              </PaginationItem>
-            </PaginationContent>
-          </Pagination>
-        </div>
-      ) : null}
-
-      <Sheet
-        open={selected !== null}
-        onOpenChange={(open) => {
-          if (!open) {
-            setSelected(null)
-            setRouteEditing(false)
-          }
-        }}
+      <div
+        className={cn(
+          "grid min-h-0 flex-1 lg:grid-cols-[minmax(0,1.15fr)_minmax(22rem,0.85fr)] lg:grid-rows-none",
+          selected ? "grid-rows-[minmax(0,1fr)_minmax(0,1fr)]" : "grid-rows-1",
+        )}
       >
-        <SheetContent
-          side="right"
-          className="flex h-full flex-col gap-0 data-[side=right]:w-full data-[side=right]:max-w-none data-[side=right]:sm:max-w-3xl"
-          showCloseButton
+        <section className="flex min-h-0 min-w-0 flex-col border-b lg:border-r lg:border-b-0">
+          <div className="min-h-0 flex-1 overflow-auto max-lg:[&_td:first-child]:hidden max-lg:[&_th:first-child]:hidden">
+            {partsQuery.isLoading ? (
+              <div className="grid gap-3 p-4">
+                <Skeleton className="h-8 w-full" />
+                <Skeleton className="h-8 w-full" />
+              </div>
+            ) : partsQuery.isError ? (
+              <p className="text-destructive p-4 text-sm">
+                {partsQuery.error.message || "Не вдалося завантажити деталі."}
+              </p>
+            ) : (
+              <DataTable
+                columns={columns}
+                data={parts}
+                emptyMessage="Деталей немає."
+                isRowSelected={(row) => selected?.id === row.original.id}
+                onRowClick={(row) => {
+                  setSelected(row.original)
+                  setRouteEditing(false)
+                  setSimilarOpen(false)
+                }}
+              />
+            )}
+          </div>
+          {total > PAGE_SIZE ? (
+            <div className="border-border flex shrink-0 flex-wrap items-center justify-between gap-3 border-t px-4 py-2">
+              <p className="text-muted-foreground text-sm">
+                Сторінка {pageIndex + 1} з {pageCount}
+              </p>
+              <Pagination className="mx-0 w-auto justify-end">
+                <PaginationContent>
+                  <PaginationItem>
+                    <PaginationPrevious
+                      href="#"
+                      text="Назад"
+                      aria-disabled={pageIndex === 0}
+                      className={pageIndex === 0 ? "pointer-events-none opacity-50" : undefined}
+                      onClick={(event) => {
+                        event.preventDefault()
+                        if (pageIndex > 0) setPageIndex((current) => current - 1)
+                      }}
+                    />
+                  </PaginationItem>
+                  <PaginationItem>
+                    <PaginationNext
+                      href="#"
+                      text="Далі"
+                      aria-disabled={pageIndex + 1 >= pageCount}
+                      className={
+                        pageIndex + 1 >= pageCount ? "pointer-events-none opacity-50" : undefined
+                      }
+                      onClick={(event) => {
+                        event.preventDefault()
+                        if (pageIndex + 1 < pageCount) setPageIndex((current) => current + 1)
+                      }}
+                    />
+                  </PaginationItem>
+                </PaginationContent>
+              </Pagination>
+            </div>
+          ) : null}
+        </section>
+
+        <aside
+          className={cn(
+            "bg-card flex min-h-0 min-w-0 flex-col overflow-hidden",
+            selected ? null : "max-lg:hidden",
+          )}
         >
           {selected ? (
             <>
-              <SheetHeader className="border-border shrink-0 border-b">
-                <SheetTitle>Маршрут деталі</SheetTitle>
-                <SheetDescription asChild>
-                  <div className="grid gap-2 pt-1">
-                    <p className="text-foreground text-base font-medium">
-                      {selected.code} — {selected.name}
-                    </p>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Badge variant={selected.is_active ? "default" : "secondary"}>
-                        {statusLabel[String(selected.is_active) as "true" | "false"]}
-                      </Badge>
-                      <span className="text-muted-foreground text-sm">
-                        Операцій: {selected.route_step_count ?? 0}
-                      </span>
-                      <span className="text-muted-foreground text-sm">
-                        Складність:{" "}
-                        {selected.max_complexity == null
-                          ? "не вказано"
-                          : `до ${selected.max_complexity}`}
-                      </span>
-                    </div>
+              <div className="border-border flex shrink-0 items-start justify-between gap-3 border-b px-4 py-3">
+                <div className="grid min-w-0 gap-2">
+                  <h2 className="text-base font-medium">Маршрут деталі</h2>
+                  <p className="text-base font-medium">
+                    {selected.code} — {selected.name}
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge variant={selected.is_active ? "default" : "secondary"}>
+                      {statusLabel[String(selected.is_active) as "true" | "false"]}
+                    </Badge>
+                    <span className="text-muted-foreground text-sm">
+                      Операцій: {selected.route_step_count ?? 0}
+                    </span>
+                    <span className="text-muted-foreground text-sm">
+                      Складність:{" "}
+                      {selected.max_complexity == null
+                        ? "не вказано"
+                        : `до ${selected.max_complexity}`}
+                    </span>
                   </div>
-                </SheetDescription>
-              </SheetHeader>
+                </div>
+                <Button type="button" variant="outline" size="sm" onClick={closeCard}>
+                  Закрити
+                </Button>
+              </div>
 
               {routeQuery.isLoading ? (
                 <div className="p-4">
@@ -766,7 +887,49 @@ export function PartsPage({ token, page }: PageProps) {
               ) : !selected.is_active || !routeEditing ? (
                 <>
                   <div className="min-h-0 flex-1 overflow-y-auto p-4">
-                    <div className="grid gap-3">
+                    <div className="grid gap-4">
+                      <div className="grid gap-2">
+                        <PartDrawingStub name={selected.name} />
+                        <div className="flex flex-wrap gap-2">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setSimilarOpen((open) => !open)}
+                          >
+                            Підібрати схоже
+                          </Button>
+                        </div>
+                        {similarOpen ? (
+                          similarQuery.isLoading ? (
+                            <Skeleton className="h-16 w-full" />
+                          ) : similarQuery.isError ? (
+                            <p className="text-destructive text-sm">
+                              {similarQuery.error.message || "Не вдалося знайти схожі деталі."}
+                            </p>
+                          ) : similarParts.length === 0 ? (
+                            <p className="text-muted-foreground text-sm">Схожих деталей немає.</p>
+                          ) : (
+                            <ul className="grid max-h-32 gap-1 overflow-y-auto">
+                              {similarParts.map((part) => (
+                                <li key={part.id}>
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    className="h-auto w-full justify-start px-2 py-1"
+                                    onClick={() =>
+                                      toast.message("Збереження креслення ще не підключене.")
+                                    }
+                                  >
+                                    {part.code} — {part.name}
+                                  </Button>
+                                </li>
+                              ))}
+                            </ul>
+                          )
+                        ) : null}
+                      </div>
+
                       {!selected.is_active ? (
                         <p className="text-muted-foreground text-sm">
                           Деталь вимкнено — маршрут лише для перегляду. Щоб змінити, спочатку
@@ -778,14 +941,31 @@ export function PartsPage({ token, page }: PageProps) {
                         viewNormTotal={viewNormTotal}
                         viewMaxComplexity={viewMaxComplexity}
                       />
+
+                      <div className="grid gap-3 rounded-lg border p-3 sm:grid-cols-2">
+                        <p className="text-muted-foreground col-span-full text-xs">
+                          Поля цеху · заглушки, поки немає колонок у довіднику
+                        </p>
+                        <StubField label="Номер креслення" value="—" />
+                        <StubField label="Матеріал" value="—" />
+                        <StubField label="Проєкт" value="—" />
+                        <StubField label="Норма матеріалу на 1 шт" value="—" />
+                        <StubField label="Одиниця" value="—" />
+                        <StubField label="Витрата на типову партію" value="—" />
+                        <StubField label="Типова кількість партії" value="—" />
+                        <StubField label="Примітка для цеху" value="—" />
+                      </div>
                     </div>
                   </div>
                   {selected.is_active ? (
-                    <SheetFooter className="border-border shrink-0 flex-row flex-wrap gap-2 border-t">
+                    <div className="border-border flex shrink-0 flex-wrap gap-2 border-t px-4 py-3">
                       <Button type="button" onClick={() => setRouteEditing(true)}>
                         Редагувати маршрут
                       </Button>
-                    </SheetFooter>
+                      <Button type="button" variant="outline" onClick={() => setEditing(selected)}>
+                        Редагувати
+                      </Button>
+                    </div>
                   ) : null}
                 </>
               ) : (
@@ -810,8 +990,8 @@ export function PartsPage({ token, page }: PageProps) {
                                 isLast={index === fields.length - 1}
                               >
                                 <Card size="sm" className="gap-2 py-2">
-                                  <CardContent className="grid gap-2 md:grid-cols-[minmax(0,1fr)_auto] md:items-end">
-                                    <div className="grid gap-2 md:grid-cols-[4.5rem_minmax(0,1fr)_6.5rem_7.5rem]">
+                                  <CardContent className="grid gap-2">
+                                    <div className="grid gap-2">
                                       <FormField
                                         control={routeForm.control}
                                         name={`steps.${index}.step_no`}
@@ -841,91 +1021,72 @@ export function PartsPage({ token, page }: PageProps) {
                                         render={({ field: opField }) => (
                                           <FormItem>
                                             <FormLabel>Операція</FormLabel>
-                                            <Select
-                                              value={
-                                                opField.value ? String(opField.value) : undefined
-                                              }
-                                              onValueChange={(value) =>
-                                                opField.onChange(Number(value))
-                                              }
-                                            >
+                                            <OperationSelect
+                                              operations={operationsQuery.data ?? []}
+                                              value={opField.value ? String(opField.value) : ""}
+                                              ariaLabel={`Операція ${index + 1}`}
+                                              onChange={(value) => opField.onChange(Number(value))}
+                                            />
+                                            <FormMessage />
+                                          </FormItem>
+                                        )}
+                                      />
+                                      <div className="grid grid-cols-2 gap-2">
+                                        <FormField
+                                          control={routeForm.control}
+                                          name={`steps.${index}.norm_minutes`}
+                                          render={({ field: normField }) => (
+                                            <FormItem>
+                                              <FormLabel>Норма, хв</FormLabel>
                                               <FormControl>
-                                                <SelectTrigger
-                                                  className="w-full min-w-0"
-                                                  aria-label={`Операція ${index + 1}`}
-                                                >
-                                                  <SelectValue placeholder="Оберіть операцію" />
-                                                </SelectTrigger>
+                                                <Input
+                                                  inputMode="decimal"
+                                                  aria-label={`Норма операції ${index + 1}`}
+                                                  {...normField}
+                                                />
                                               </FormControl>
-                                              <SelectContent>
-                                                {(operationsQuery.data ?? []).map((operation) => (
-                                                  <SelectItem
-                                                    key={operation.id}
-                                                    value={String(operation.id)}
+                                              <FormMessage />
+                                            </FormItem>
+                                          )}
+                                        />
+                                        <FormField
+                                          control={routeForm.control}
+                                          name={`steps.${index}.complexity`}
+                                          render={({ field: complexityField }) => (
+                                            <FormItem>
+                                              <FormLabel>Складність</FormLabel>
+                                              <Select
+                                                value={complexityField.value || "__none__"}
+                                                onValueChange={(value) =>
+                                                  complexityField.onChange(
+                                                    value === "__none__" ? "" : value,
+                                                  )
+                                                }
+                                              >
+                                                <FormControl>
+                                                  <SelectTrigger
+                                                    className="w-full min-w-0"
+                                                    aria-label={`Складність операції ${index + 1}`}
                                                   >
-                                                    {operation.name}
-                                                  </SelectItem>
-                                                ))}
-                                              </SelectContent>
-                                            </Select>
-                                            <FormMessage />
-                                          </FormItem>
-                                        )}
-                                      />
-                                      <FormField
-                                        control={routeForm.control}
-                                        name={`steps.${index}.norm_minutes`}
-                                        render={({ field: normField }) => (
-                                          <FormItem>
-                                            <FormLabel>Норма, хв</FormLabel>
-                                            <FormControl>
-                                              <Input
-                                                inputMode="decimal"
-                                                aria-label={`Норма операції ${index + 1}`}
-                                                {...normField}
-                                              />
-                                            </FormControl>
-                                            <FormMessage />
-                                          </FormItem>
-                                        )}
-                                      />
-                                      <FormField
-                                        control={routeForm.control}
-                                        name={`steps.${index}.complexity`}
-                                        render={({ field: complexityField }) => (
-                                          <FormItem>
-                                            <FormLabel>Складність</FormLabel>
-                                            <Select
-                                              value={complexityField.value || "__none__"}
-                                              onValueChange={(value) =>
-                                                complexityField.onChange(
-                                                  value === "__none__" ? "" : value,
-                                                )
-                                              }
-                                            >
-                                              <FormControl>
-                                                <SelectTrigger
-                                                  className="w-full min-w-0"
-                                                  aria-label={`Складність операції ${index + 1}`}
-                                                >
-                                                  <SelectValue placeholder="—" />
-                                                </SelectTrigger>
-                                              </FormControl>
-                                              <SelectContent>
-                                                <SelectItem value="__none__">—</SelectItem>
-                                                {(["1", "2", "3", "4", "5"] as const).map(
-                                                  (level) => (
-                                                    <SelectItem key={level} value={level}>
-                                                      {level}
-                                                    </SelectItem>
-                                                  ),
-                                                )}
-                                              </SelectContent>
-                                            </Select>
-                                            <FormMessage />
-                                          </FormItem>
-                                        )}
-                                      />
+                                                    <SelectValue placeholder="—" />
+                                                  </SelectTrigger>
+                                                </FormControl>
+                                                <SelectContent>
+                                                  <SelectItem value="__none__">—</SelectItem>
+                                                  {(["1", "2", "3", "4", "5"] as const).map(
+                                                    (level) => (
+                                                      <SelectItem key={level} value={level}>
+                                                        {level}
+                                                      </SelectItem>
+                                                    ),
+                                                  )}
+                                                </SelectContent>
+                                              </Select>
+                                              <FormMessage />
+                                            </FormItem>
+                                          )}
+                                        />
+                                      </div>
                                     </div>
                                     <Button
                                       type="button"
@@ -943,7 +1104,7 @@ export function PartsPage({ token, page }: PageProps) {
                         )}
                       </div>
                     </div>
-                    <SheetFooter className="border-border shrink-0 flex-row flex-wrap gap-2 border-t">
+                    <div className="border-border flex shrink-0 flex-wrap gap-2 border-t px-4 py-3">
                       <Button
                         type="button"
                         variant="outline"
@@ -971,104 +1132,133 @@ export function PartsPage({ token, page }: PageProps) {
                       <Button type="submit" disabled={saveRouteMutation.isPending}>
                         Зберегти маршрут
                       </Button>
-                    </SheetFooter>
+                    </div>
                   </form>
                 </Form>
               )}
             </>
-          ) : null}
-        </SheetContent>
-      </Sheet>
+          ) : (
+            <div className="text-muted-foreground flex flex-1 items-center justify-center p-6 text-sm">
+              Оберіть деталь у списку.
+            </div>
+          )}
+        </aside>
+      </div>
 
-      <Dialog
+      <Sheet
         open={editing !== null}
         onOpenChange={(open) => {
           if (!open) setEditing(null)
         }}
       >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{editing === "new" ? "Нова деталь" : "Редагувати деталь"}</DialogTitle>
-          </DialogHeader>
-          <Form {...partForm}>
-            <form
-              className="grid gap-3"
-              onSubmit={partForm.handleSubmit((values) => savePartMutation.mutate(values))}
-            >
-              <FormField
-                control={partForm.control}
-                name="code"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Код</FormLabel>
-                    <FormControl>
-                      <Input {...field} />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={partForm.control}
-                name="name"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Назва</FormLabel>
-                    <FormControl>
-                      <Input {...field} />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={partForm.control}
-                name="description"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Опис</FormLabel>
-                    <FormControl>
-                      <Textarea {...field} />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              {editing !== "new" ? (
-                <FormField
-                  control={partForm.control}
-                  name="is_active"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Стан</FormLabel>
-                      <Select
-                        value={field.value ? "true" : "false"}
-                        onValueChange={(value) => field.onChange(value === "true")}
-                      >
-                        <FormControl>
-                          <SelectTrigger aria-label="Стан деталі">
-                            <SelectValue />
-                          </SelectTrigger>
-                        </FormControl>
-                        <SelectContent>
-                          <SelectItem value="true">Активна</SelectItem>
-                          <SelectItem value="false">Вимкнена</SelectItem>
-                        </SelectContent>
-                      </Select>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-              ) : null}
-              <DialogFooter>
-                <Button type="submit" disabled={savePartMutation.isPending}>
-                  Зберегти
-                </Button>
-              </DialogFooter>
-            </form>
-          </Form>
-        </DialogContent>
-      </Dialog>
+        <SheetContent
+          side="right"
+          className="flex h-full flex-col gap-0 data-[side=right]:w-full data-[side=right]:max-w-none data-[side=right]:sm:max-w-lg"
+          showCloseButton
+        >
+          {editing !== null ? (
+            <>
+              <SheetHeader className="border-border shrink-0 border-b">
+                <SheetTitle>{editing === "new" ? "Нова деталь" : "Редагувати деталь"}</SheetTitle>
+                <SheetDescription>
+                  {editing === "new"
+                    ? "Код і назва з креслення. Файл SVG поки заглушка."
+                    : `${editing.code} — ${editing.name}`}
+                </SheetDescription>
+              </SheetHeader>
+              <Form {...partForm}>
+                <form
+                  className="flex min-h-0 flex-1 flex-col"
+                  onSubmit={partForm.handleSubmit((values) => savePartMutation.mutate(values))}
+                >
+                  <div className="grid min-h-0 flex-1 gap-3 overflow-y-auto p-4">
+                    <PartDrawingStub name={partNameDraft} />
+                    <FormField
+                      control={partForm.control}
+                      name="code"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Код</FormLabel>
+                          <FormControl>
+                            <Input {...field} />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                    <FormField
+                      control={partForm.control}
+                      name="name"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Назва</FormLabel>
+                          <FormControl>
+                            <Input {...field} />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                    <FormField
+                      control={partForm.control}
+                      name="description"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Опис</FormLabel>
+                          <FormControl>
+                            <Textarea {...field} />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                    {editing !== "new" ? (
+                      <FormField
+                        control={partForm.control}
+                        name="is_active"
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>Стан</FormLabel>
+                            <Select
+                              value={field.value ? "true" : "false"}
+                              onValueChange={(value) => field.onChange(value === "true")}
+                            >
+                              <FormControl>
+                                <SelectTrigger aria-label="Стан деталі" className="w-full">
+                                  <SelectValue />
+                                </SelectTrigger>
+                              </FormControl>
+                              <SelectContent>
+                                <SelectItem value="true">Активна</SelectItem>
+                                <SelectItem value="false">Вимкнена</SelectItem>
+                              </SelectContent>
+                            </Select>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+                    ) : null}
+                    <div className="grid gap-3 rounded-lg border p-3 sm:grid-cols-2">
+                      <p className="text-muted-foreground col-span-full text-xs">
+                        Поля цеху · заглушки, поки немає колонок у довіднику
+                      </p>
+                      <StubField label="Номер креслення" value="—" />
+                      <StubField label="Матеріал" value="—" />
+                      <StubField label="Проєкт" value="—" />
+                      <StubField label="Норма матеріалу на 1 шт" value="—" />
+                    </div>
+                  </div>
+                  <SheetFooter className="border-border shrink-0 flex-row flex-wrap gap-2 border-t">
+                    <Button type="submit" disabled={savePartMutation.isPending}>
+                      Зберегти
+                    </Button>
+                  </SheetFooter>
+                </form>
+              </Form>
+            </>
+          ) : null}
+        </SheetContent>
+      </Sheet>
 
       <Dialog
         open={historyPart !== null}

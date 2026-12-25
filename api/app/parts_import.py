@@ -36,7 +36,7 @@ from app.schemas import (
 from app.settings import get_settings
 
 router = APIRouter()
-MAX_IMPORT_BYTES = 5 * 1024 * 1024
+MAX_IMPORT_BYTES = 10 * 1024 * 1024
 IMPORT_LOCK_KEY = 871235
 IMPORT_CHUNK = 64 * 1024
 IMPORT_MODES = frozenset({"all", "new_only", "routes_only", "selected"})

@@ -4,6 +4,7 @@ import openpyxl
 from app.parts_xlsx import (
     CatalogImportError,
     collapse_repeated_route,
+    order_import_route,
     read_xlsx_bytes,
     variant_code,
 )
@@ -181,3 +182,79 @@ def test_1c_steps_are_sorted_by_step_no() -> None:
     steps = payload["parts"][0]["steps"]
     assert [step["step_no"] for step in steps] == [1, 2]
     assert [step["operation_name"] for step in steps] == ["Відрізна", "Токарна"]
+
+
+def test_order_import_route_puts_cut_deburr_then_turning() -> None:
+    steps = [
+        {"step_no": 1, "operation_name": "Свердлувальна", "norm_minutes": "1", "complexity": None},
+        {"step_no": 2, "operation_name": "Токарна", "norm_minutes": "2", "complexity": None},
+        {"step_no": 3, "operation_name": "Зачищення", "norm_minutes": "3", "complexity": None},
+        {"step_no": 4, "operation_name": "Відрізна", "norm_minutes": "4", "complexity": None},
+        {"step_no": 5, "operation_name": "Токарна з ЧПК", "norm_minutes": "5", "complexity": None},
+        {"step_no": 6, "operation_name": "Фрезерна", "norm_minutes": "6", "complexity": None},
+    ]
+    ordered = order_import_route(steps)
+    assert [step["operation_name"] for step in ordered] == [
+        "Відрізна",
+        "Зачищення",
+        "Токарна з ЧПК",
+        "Токарна",
+        "Свердлувальна",
+        "Фрезерна",
+    ]
+
+
+def test_shop_sheet_builds_route_in_shop_order() -> None:
+    payload = read_xlsx_bytes(
+        _workbook(
+            [
+                ("ORD-01_Вал", "Токарна", 3, 1),
+                ("ORD-01_Вал", "Фрезерна", 4, 1),
+                ("ORD-01_Вал", "Зачищення", 2, 1),
+                ("ORD-01_Вал", "Пило-відрізна", 1, 1),
+            ]
+        )
+    )
+    steps = payload["parts"][0]["steps"]
+    assert [step["operation_name"] for step in steps] == [
+        "Пило-відрізна",
+        "Зачищення",
+        "Токарна",
+        "Фрезерна",
+    ]
+    assert [step["step_no"] for step in steps] == [1, 2, 3, 4]
+
+
+def test_1c_rebuilds_route_order_and_keeps_step_numbers() -> None:
+    book = openpyxl.Workbook()
+    sheet = book.active
+    sheet.title = "TDSheet"
+    sheet.cell(1, 2, "РС")
+    sheet.cell(1, 20, "№ операції")
+    sheet.cell(1, 22, "Операція")
+    sheet.cell(1, 23, "Підрозділ")
+    sheet.cell(1, 25, "Норма часу Тшт на одиницю")
+    sheet.cell(1, 27, "Одиниця виміру норми часу")
+    rows = [
+        (10, "Токарна"),
+        (20, "Відрізна"),
+        (30, "Маркування"),
+        (40, "Зачищення"),
+    ]
+    for index, (step_no, name) in enumerate(rows, start=2):
+        sheet.cell(index, 2, "ORD-02_Втулка")
+        sheet.cell(index, 20, step_no)
+        sheet.cell(index, 22, name)
+        sheet.cell(index, 23, "204. Механічний цех")
+        sheet.cell(index, 25, 1)
+        sheet.cell(index, 27, "хв")
+    buffer = BytesIO()
+    book.save(buffer)
+    steps = read_xlsx_bytes(buffer.getvalue())["parts"][0]["steps"]
+    assert [step["operation_name"] for step in steps] == [
+        "Відрізна",
+        "Зачищення",
+        "Токарна",
+        "Маркування",
+    ]
+    assert [step["step_no"] for step in steps] == [10, 20, 30, 40]

@@ -1246,8 +1246,11 @@ test("admin creates a part and opens history", async () => {
   await user.click(screen.getAllByRole("link", { name: "Деталі" })[0])
   expect(await screen.findByRole("heading", { name: "Деталі" })).toBeInTheDocument()
   await user.click(screen.getByRole("button", { name: "Додати" }))
+  expect(await screen.findByRole("heading", { name: "Нова деталь" })).toBeInTheDocument()
+  expect(screen.getByRole("img", { name: "Схема деталі без назви" })).toBeInTheDocument()
   await user.type(screen.getByLabelText("Код"), "164-00-00-04")
   await user.type(screen.getByLabelText("Назва"), "Болт")
+  expect(screen.getByRole("img", { name: "Схема деталі Болт" })).toBeInTheDocument()
   await user.click(screen.getByRole("button", { name: "Зберегти" }))
   expect(await screen.findByRole("heading", { name: "Маршрут деталі" })).toBeInTheDocument()
   expect(screen.getByText("164-00-00-04 — Болт")).toBeInTheDocument()
@@ -1322,6 +1325,7 @@ test("admin opens a part route as labeled step cards", async () => {
   await user.keyboard("{Enter}")
   expect(await screen.findByRole("heading", { name: "Маршрут деталі" })).toBeInTheDocument()
   expect(screen.getByText("164-00-03-01 — Вал")).toBeInTheDocument()
+  expect(screen.getByRole("img", { name: "Схема деталі Вал" })).toBeInTheDocument()
   expect(screen.getAllByText("Балансування")).toHaveLength(2)
   expect(screen.getByText("Норма: 0.5 хв")).toBeInTheDocument()
   expect(screen.getByText("Норма: 5.3 хв")).toBeInTheDocument()
@@ -2408,7 +2412,7 @@ test("admin parts without route returns to the previous page after saving the la
   await user.click(screen.getByRole("button", { name: "Редагувати маршрут" }))
   await user.click(screen.getByRole("button", { name: "Додати операцію" }))
   await user.click(screen.getByLabelText("Операція 1"))
-  await user.click(await screen.findByRole("option", { name: "Балансування" }))
+  await user.click(await screen.findByRole("option", { name: "002 Балансування" }))
   await user.click(screen.getByRole("button", { name: "Зберегти маршрут" }))
   expect(await screen.findByText("Маршрут збережено.")).toBeInTheDocument()
   await user.click(screen.getByRole("button", { name: "Закрити" }))
@@ -3236,7 +3240,7 @@ test("overview counters refresh after a catalog route is saved", async () => {
   await user.click(screen.getByRole("button", { name: "Редагувати маршрут" }))
   await user.click(screen.getByRole("button", { name: "Додати операцію" }))
   await user.click(screen.getByLabelText("Операція 1"))
-  await user.click(await screen.findByRole("option", { name: "Балансування" }))
+  await user.click(await screen.findByRole("option", { name: "002 Балансування" }))
   const invalidate = vi.spyOn(queryClient, "invalidateQueries")
   await user.click(screen.getByRole("button", { name: "Зберегти маршрут" }))
   expect((await screen.findAllByText("Маршрут збережено.")).length).toBeGreaterThan(0)
@@ -3318,8 +3322,8 @@ test("parts route select shows operations created by import", async () => {
   await user.click(screen.getByRole("button", { name: "Редагувати маршрут" }))
   await user.click(screen.getByRole("button", { name: "Додати операцію" }))
   await user.click(screen.getByLabelText("Операція 1"))
-  expect(await screen.findByRole("option", { name: "Балансування" })).toBeInTheDocument()
-  expect(screen.queryByRole("option", { name: "Нова операція" })).not.toBeInTheDocument()
+  expect(await screen.findByRole("option", { name: "002 Балансування" })).toBeInTheDocument()
+  expect(screen.queryByRole("option", { name: "009 Нова операція" })).not.toBeInTheDocument()
   await user.keyboard("{Escape}")
   await user.click(screen.getByRole("button", { name: "Закрити" }))
 
@@ -3339,7 +3343,7 @@ test("parts route select shows operations created by import", async () => {
   await user.click(screen.getByRole("button", { name: "Редагувати маршрут" }))
   await user.click(screen.getByRole("button", { name: "Додати операцію" }))
   await user.click(screen.getByLabelText("Операція 1"))
-  expect(await screen.findByRole("option", { name: "Нова операція" })).toBeInTheDocument()
+  expect(await screen.findByRole("option", { name: "009 Нова операція" })).toBeInTheDocument()
 })
 
 test("assignments operation filter shows operations created by import", async () => {
@@ -3537,7 +3541,7 @@ test("admin previews a catalog file and updates routes", async () => {
   expect(screen.getByText("Журнал імпорту")).toBeInTheDocument()
   expect(await screen.findByText("Ще не було успішного застосування.")).toBeInTheDocument()
   expect(
-    screen.getByText("Перетягніть файл .xlsx до 5 МБ або оберіть його нижче."),
+    screen.getByText("Перетягніть файл .xlsx до 10 МБ або оберіть його нижче."),
   ).toBeInTheDocument()
   const file = new File(["xlsx"], "catalog.xlsx", {
     type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -3570,6 +3574,42 @@ test("admin previews a catalog file and updates routes", async () => {
   expect(invalidate).toHaveBeenCalledWith({ queryKey: ["accounting-all"] })
   expect(invalidate).toHaveBeenCalledWith({ queryKey: ["accounting"] })
   expect(invalidate).toHaveBeenCalledWith({ queryKey: ["accounting-history"] })
+})
+
+test("import accepts a catalog file up to 10 MB and rejects a larger one", async () => {
+  const user = userEvent.setup()
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    const url = String(input)
+    if (url.endsWith("/api/auth/login")) {
+      return new Response(JSON.stringify({ token: "token", user: admin, pages: adminPages }))
+    }
+    if (url.includes("/api/operations")) return new Response(JSON.stringify([sampleOperation]))
+    if (url.endsWith("/api/parts/import/history")) return new Response("[]")
+    return new Response("[]")
+  })
+
+  render(<App />)
+  await enterAsAdmin(user)
+  await user.click(screen.getAllByRole("link", { name: "Імпорт" })[0])
+  expect(
+    await screen.findByText("Перетягніть файл .xlsx до 10 МБ або оберіть його нижче."),
+  ).toBeInTheDocument()
+
+  const allowed = new File(["xlsx"], "six.xlsx", {
+    type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  })
+  Object.defineProperty(allowed, "size", { value: 6 * 1024 * 1024 })
+  await user.upload(screen.getByLabelText("Файл Excel"), allowed)
+  expect(await screen.findByText("six.xlsx")).toBeInTheDocument()
+
+  const tooBig = new File(["xlsx"], "eleven.xlsx", {
+    type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  })
+  Object.defineProperty(tooBig, "size", { value: 10 * 1024 * 1024 + 1 })
+  await user.upload(screen.getByLabelText("Файл Excel"), tooBig)
+  expect(await screen.findByText("Файл завеликий.")).toBeInTheDocument()
+  expect(screen.getByText("six.xlsx")).toBeInTheDocument()
+  expect(screen.queryByText("eleven.xlsx")).not.toBeInTheDocument()
 })
 
 test("import preview can select and clear all visible codes", async () => {
@@ -4206,6 +4246,154 @@ test("import occupied code offers opening the holding part", async () => {
   )
 })
 
+test("parts catalog shows route chips and loads drawing variants", async () => {
+  const user = userEvent.setup()
+  const routed = {
+    id: 7,
+    code: "164-00-03-01",
+    name: "Стакан",
+    description: "",
+    is_active: true,
+    route_step_count: 2,
+    max_complexity: 1,
+    route_preview: [
+      { step_no: 1, operation_name: "ТокарнаВ", norm_minutes: "7" },
+      { step_no: 2, operation_name: "Свердлувальна", norm_minutes: "8.5" },
+    ],
+    created_at: "2026-03-18T10:00:00Z",
+    updated_at: "2026-03-18T10:00:00Z",
+  }
+  const variant = {
+    id: 8,
+    code: "131-11-00-02·Ізолятор",
+    name: "Ізолятор",
+    description: "",
+    is_active: true,
+    route_step_count: 1,
+    max_complexity: null as number | null,
+    route_preview: [{ step_no: 1, operation_name: "Токарна", norm_minutes: "4.2" }],
+    created_at: "2026-03-18T10:00:00Z",
+    updated_at: "2026-03-18T10:00:00Z",
+  }
+  const seenDupes: string[] = []
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    const url = String(input)
+    if (url.endsWith("/api/auth/login")) {
+      return new Response(JSON.stringify({ token: "token", user: admin, pages: adminPages }))
+    }
+    if (url.includes("/api/parts")) {
+      const parsed = new URL(url, "http://localhost")
+      const dupes = parsed.searchParams.get("dupes") ?? "false"
+      seenDupes.push(dupes)
+      const items = dupes === "true" ? [variant] : [routed, variant]
+      return new Response(
+        JSON.stringify({ items, total: items.length, limit: 50, offset: 0 }),
+      )
+    }
+    if (url.includes("/api/operations")) return new Response(JSON.stringify([sampleOperation]))
+    return new Response("[]")
+  })
+
+  render(<App />)
+  await enterAsAdmin(user)
+  await user.click(screen.getAllByRole("link", { name: "Деталі" })[0])
+  expect(await screen.findByRole("cell", { name: "164-00-03-01" })).toBeInTheDocument()
+  expect(screen.getByText("ТокарнаВ 7")).toBeInTheDocument()
+  expect(screen.getByText("Свердлувальна 8.5")).toBeInTheDocument()
+
+  await user.click(screen.getByRole("tab", { name: "Дублікати" }))
+  expect(await screen.findByRole("cell", { name: "131-11-00-02·Ізолятор" })).toBeInTheDocument()
+  expect(screen.queryByRole("cell", { name: "164-00-03-01" })).not.toBeInTheDocument()
+  expect(seenDupes).toContain("true")
+})
+
+test("parts catalog can leave the with-route filter from overview", async () => {
+  const user = userEvent.setup()
+  const withRoute = {
+    id: 7,
+    code: "P-007",
+    name: "Вал",
+    description: "",
+    is_active: true,
+    route_step_count: 1,
+    max_complexity: null as number | null,
+    route_preview: [{ step_no: 1, operation_name: "Балансування", norm_minutes: "1" }],
+    created_at: "2026-03-18T10:00:00Z",
+    updated_at: "2026-03-18T10:00:00Z",
+  }
+  const withoutRoute = {
+    ...withRoute,
+    id: 8,
+    code: "P-008",
+    name: "Втулка",
+    route_step_count: 0,
+    route_preview: [],
+  }
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    const url = String(input)
+    if (url.endsWith("/api/auth/login")) {
+      return new Response(JSON.stringify({ token: "token", user: admin, pages: adminPages }))
+    }
+    if (url.includes("/api/parts")) {
+      const parsed = new URL(url, "http://localhost")
+      const hasRoute = parsed.searchParams.get("has_route")
+      const items =
+        hasRoute === "true" ? [withRoute] : hasRoute === "false" ? [withoutRoute] : [withRoute, withoutRoute]
+      return new Response(JSON.stringify({ items, total: items.length, limit: 50, offset: 0 }))
+    }
+    if (url.includes("/api/operations")) return new Response(JSON.stringify([sampleOperation]))
+    return new Response("[]")
+  })
+
+  render(<App />)
+  await enterAsAdmin(user)
+  await user.click(screen.getAllByRole("link", { name: "Деталі" })[0])
+  expect(await screen.findByRole("heading", { name: "Деталі" })).toBeInTheDocument()
+  await act(async () => {
+    window.history.pushState({}, "", "/parts?has_route=true")
+    window.dispatchEvent(new PopStateEvent("popstate"))
+  })
+  expect(await screen.findByText("Показано лише деталі з маршрутом.")).toBeInTheDocument()
+  expect(await screen.findByRole("cell", { name: "P-007" })).toBeInTheDocument()
+  expect(screen.queryByRole("cell", { name: "P-008" })).not.toBeInTheDocument()
+  await user.click(screen.getByRole("button", { name: "Показати весь каталог" }))
+  expect(await screen.findByRole("cell", { name: "P-008" })).toBeInTheDocument()
+  expect(screen.queryByText("Показано лише деталі з маршрутом.")).not.toBeInTheDocument()
+})
+
+test("parts without-route tab clears the operation filter", async () => {
+  const user = userEvent.setup()
+  const requests: string[] = []
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    const url = String(input)
+    requests.push(url)
+    if (url.endsWith("/api/auth/login")) {
+      return new Response(JSON.stringify({ token: "token", user: admin, pages: adminPages }))
+    }
+    if (url.includes("/api/parts")) {
+      return new Response(JSON.stringify({ items: [], total: 0, limit: 50, offset: 0 }))
+    }
+    if (url.includes("/api/operations")) return new Response(JSON.stringify([sampleOperation]))
+    return new Response("[]")
+  })
+
+  render(<App />)
+  await enterAsAdmin(user)
+  await user.click(screen.getAllByRole("link", { name: "Деталі" })[0])
+  expect(await screen.findByRole("heading", { name: "Деталі" })).toBeInTheDocument()
+  await user.click(screen.getByRole("combobox", { name: "Фільтр за операцією" }))
+  await user.click(await screen.findByRole("option", { name: "002 Балансування" }))
+  await waitFor(() => {
+    expect(requests.some((url) => url.includes("operation_id=2"))).toBe(true)
+  })
+  await user.click(screen.getByRole("tab", { name: "Без маршруту" }))
+  await waitFor(() => {
+    const partsCalls = requests.filter((url) => url.includes("/api/parts?") && url.includes("has_route=false") && url.includes("limit=50"))
+    expect(partsCalls.length).toBeGreaterThan(0)
+    expect(partsCalls.at(-1)).not.toContain("operation_id=")
+  })
+})
+
 test("parts orders and accounting follow a changed url filter", async () => {
   const user = userEvent.setup()
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
@@ -4284,7 +4472,7 @@ test("parts orders and accounting follow a changed url filter", async () => {
   await enterAsAdmin(user)
   await user.click(screen.getAllByRole("link", { name: "Деталі" })[0])
   expect(await screen.findByRole("heading", { name: "Деталі" })).toBeInTheDocument()
-  expect(screen.getByRole("tab", { name: "Будь-який маршрут" })).toHaveAttribute(
+  expect(screen.getByRole("tab", { name: "Каталог" })).toHaveAttribute(
     "aria-selected",
     "true",
   )
