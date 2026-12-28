@@ -43,12 +43,22 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { canonicalPhone, formatPhone, nationalDigits } from "@/phone"
 import type { Assignment, Operation, Person, Role } from "@/types"
 
+import { CheckList } from "./check-list"
 import { assignmentPayload, OperationChoices, withAssignedOperations } from "./operation-choices"
-import { absenceLabel, codeLabel, fullName, NO_PROFESSION, statusLabel } from "./people-list"
+import {
+  absenceLabel,
+  codeLabel,
+  fullName,
+  isMasterRole,
+  NO_PROFESSION,
+  NO_SECTION,
+  statusLabel,
+} from "./people-list"
 import { PersonHistory } from "./person-history"
 import { SearchCombobox } from "./search-combobox"
 
 type Profession = components["schemas"]["ProfessionOut"]
+type Section = components["schemas"]["SectionOut"]
 
 const EXECUTOR = "executor"
 /** Внизу праворуч повідомлення накрило б кнопки картки, яка лишається відкритою. */
@@ -68,6 +78,8 @@ function formSchema(roles: Role[]) {
           "Вкажіть телефон у форматі +380.",
         ),
       professionId: z.string(),
+      sectionId: z.string(),
+      ledIds: z.array(z.number()),
       roleId: z.string().min(1, "Оберіть роль зі списку."),
       level: z.string(),
       status: z.enum(["active", "disabled"]),
@@ -94,6 +106,10 @@ function personValues(person: Person): FormValues {
     patronymic: person.patronymic ?? "",
     phone: person.phone,
     professionId: person.profession_id ? String(person.profession_id) : "",
+    sectionId: person.section_id ? String(person.section_id) : "",
+    ledIds: (person.led_sections ?? [])
+      .map((section) => section.id)
+      .sort((left, right) => left - right),
     roleId: String(person.role_id),
     level: person.qualification_level ? String(person.qualification_level) : "",
     status: person.status,
@@ -102,8 +118,8 @@ function personValues(person: Person): FormValues {
 }
 
 /** Порівнюємо з тим, що було при відкритті: чужих правок у незмінених полях не затираємо. */
-function identityChanges(before: FormValues, values: FormValues) {
-  const body: Record<string, string | number | null> = {}
+function identityChanges(before: FormValues, values: FormValues, master: boolean) {
+  const body: Record<string, string | number | number[] | null> = {}
   if (values.surname !== before.surname) body.surname = values.surname
   if (values.name !== before.name) body.name = values.name
   if (values.patronymic !== before.patronymic) body.patronymic = values.patronymic
@@ -112,6 +128,11 @@ function identityChanges(before: FormValues, values: FormValues) {
   }
   if (values.professionId !== before.professionId) {
     body.profession_id = values.professionId ? Number(values.professionId) : null
+  }
+  if (master) {
+    if (!sameIds(values.ledIds, before.ledIds)) body.led_section_ids = values.ledIds
+  } else if (values.sectionId !== before.sectionId) {
+    body.section_id = values.sectionId ? Number(values.sectionId) : null
   }
   return body
 }
@@ -129,6 +150,7 @@ export function PersonPanel({
   people,
   roles,
   professions,
+  sections,
   mine = false,
   canEdit,
   canManageAdmins,
@@ -147,6 +169,7 @@ export function PersonPanel({
   people: Person[]
   roles: Role[]
   professions: Profession[]
+  sections: Section[]
   mine?: boolean
   canEdit: boolean
   canManageAdmins: boolean
@@ -176,6 +199,8 @@ export function PersonPanel({
           patronymic: "",
           phone: "",
           professionId: "",
+          sectionId: "",
+          ledIds: [],
           roleId: String(roles.find((role) => role.code === EXECUTOR)?.id ?? ""),
           level: "",
           status: "active",
@@ -191,6 +216,7 @@ export function PersonPanel({
   const roleCode = (id: string | number) =>
     roles.find((role) => String(role.id) === String(id))?.code
   const executor = roleCode(roleId) === EXECUTOR
+  const master = isMasterRole(roleCode(roleId))
   const savedExecutor = saved !== undefined && roleCode(saved.role_id) === EXECUTOR
   const showOperations = canAssign && executor && (saved === undefined || savedExecutor)
   const personId = person?.id
@@ -249,6 +275,9 @@ export function PersonPanel({
           patronymic: values.patronymic,
           phone: canonicalPhone(values.phone) ?? "",
           profession_id: values.professionId ? Number(values.professionId) : null,
+          ...(master
+            ? { led_section_ids: values.ledIds }
+            : { section_id: values.sectionId ? Number(values.sectionId) : null }),
           role_id: Number(values.roleId),
           status: values.status,
           ...(executor ? { qualification_level: Number(values.level) } : {}),
@@ -271,16 +300,14 @@ export function PersonPanel({
         return
       }
     }
-    toast.success(
-      `${fullName(created)}: додано. Код для входу ${codeLabel(created)}.`,
-      toastPlace,
-    )
+    toast.success(`${fullName(created)}: додано. Код для входу ${codeLabel(created)}.`, toastPlace)
     onCreated(created, { openCard: false, keepOpen: another })
     if (another) {
       form.reset({
         ...form.formState.defaultValues,
         roleId: values.roleId,
         professionId: values.professionId,
+        sectionId: values.sectionId,
       } as FormValues)
       setOperationIds(null)
       setFormRound((round) => round + 1)
@@ -312,9 +339,11 @@ export function PersonPanel({
       }
       if (values.roleId !== before.roleId) {
         await patch({ role_id: Number(values.roleId) })
-        accept({ roleId: values.roleId })
+        // Зміна «майстер ↔ не майстер» прибирає на сервері дільниці попередньої ролі.
+        const cleared = isMasterRole(roleCode(before.roleId)) !== master
+        accept({ roleId: values.roleId, ...(cleared ? { sectionId: "", ledIds: [] } : {}) })
       }
-      const identity = identityChanges(before, values)
+      const identity = identityChanges(before, values, master)
       const levelChanged = executor && values.level !== before.level
       if (Object.keys(identity).length > 0 || levelChanged) {
         await patch(
@@ -323,6 +352,8 @@ export function PersonPanel({
         accept({
           ...values,
           level: executor ? values.level : before.level,
+          sectionId: master ? before.sectionId : values.sectionId,
+          ledIds: master ? values.ledIds : before.ledIds,
           status: before.status,
           absence: before.absence,
         })
@@ -413,13 +444,50 @@ export function PersonPanel({
                     value={field.value}
                     placeholder={NO_PROFESSION}
                     searchPlaceholder="Назва"
-                    options={professionOptions(professions, field.value)}
+                    options={entryOptions(NO_PROFESSION, professions, field.value)}
                     onChange={field.onChange}
                   />
                   <FormMessage />
                 </FormItem>
               )}
             />
+            {master ? (
+              <FormField
+                control={form.control}
+                name="ledIds"
+                render={({ field }) => (
+                  <CheckList
+                    legend="Керує дільницями"
+                    options={sections
+                      .filter((section) => section.is_active || field.value.includes(section.id))
+                      .map((section) => ({ id: section.id, label: entryLabel(section) }))}
+                    selected={field.value}
+                    emptyMessage="Дільниць ще немає."
+                    onChange={field.onChange}
+                  />
+                )}
+              />
+            ) : (
+              <FormField
+                control={form.control}
+                name="sectionId"
+                render={({ field }) => (
+                  <FormItem className="content-start">
+                    <FormLabel htmlFor="person-section">Дільниця</FormLabel>
+                    <SearchCombobox
+                      id="person-section"
+                      ariaLabel="Дільниця"
+                      value={field.value}
+                      placeholder={NO_SECTION}
+                      searchPlaceholder="Назва"
+                      options={entryOptions(NO_SECTION, sections, field.value)}
+                      onChange={field.onChange}
+                    />
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            )}
             <ChoiceInput
               form={form}
               name="roleId"
@@ -427,8 +495,7 @@ export function PersonPanel({
               disabled={!canEdit || mine || stillDisabled}
               options={roles
                 .filter(
-                  (role) =>
-                    canManageAdmins || role.code !== "admin" || role.id === saved?.role_id,
+                  (role) => canManageAdmins || role.code !== "admin" || role.id === saved?.role_id,
                 )
                 .map((role) => ({ value: String(role.id), label: role.name }))}
             />
@@ -573,16 +640,17 @@ function labelOptions(labels: Record<string, string>): Option[] {
   return Object.entries(labels).map(([value, label]) => ({ value, label }))
 }
 
-/** Вимкнену професію видно лише в того, хто її вже має. */
-function professionOptions(professions: Profession[], current: string): Option[] {
+type Entry = { id: number; name: string; is_active: boolean }
+
+const entryLabel = (entry: Entry) => (entry.is_active ? entry.name : `${entry.name} (вимкнена)`)
+
+/** Вимкнену професію чи дільницю видно лише в того, хто її вже має. */
+function entryOptions(empty: string, entries: Entry[], current: string): Option[] {
   return [
-    { value: "", label: NO_PROFESSION },
-    ...professions
-      .filter((profession) => profession.is_active || String(profession.id) === current)
-      .map((profession) => ({
-        value: String(profession.id),
-        label: profession.is_active ? profession.name : `${profession.name} (вимкнена)`,
-      })),
+    { value: "", label: empty },
+    ...entries
+      .filter((entry) => entry.is_active || String(entry.id) === current)
+      .map((entry) => ({ value: String(entry.id), label: entryLabel(entry) })),
   ]
 }
 

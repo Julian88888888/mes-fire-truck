@@ -1,6 +1,6 @@
 # База даних MES
 
-Схема PostgreSQL 18. Таблиці створює лише Alembic (`api/alembic/`), моделі — `api/app/models.py`. Цей документ описує **поточну** схему після ревізії `0028_roles_professions`. Жива база `mes` і тестова `mes_test` мають ту саму структуру.
+Схема PostgreSQL 18. Таблиці створює лише Alembic (`api/alembic/`), моделі — `api/app/models.py`. Цей документ описує **поточну** схему після ревізії `0029_sections`. Жива база `mes` і тестова `mes_test` мають ту саму структуру.
 
 Діаграми нижче — Mermaid ER. Їх малює GitHub і перегляд Markdown у редакторі. Повний розбір кожної таблиці йде після діаграм.
 
@@ -19,7 +19,7 @@
 
 | Група | Таблиці |
 |---|---|
-| Люди і ролі | `roles`, `professions`, `users`, `user_operations` |
+| Люди і ролі | `roles`, `professions`, `sections`, `section_masters`, `users`, `user_operations` |
 | Довідник | `operations`, `parts`, `part_route_steps` |
 | Наряди | `orders`, `order_steps`, `order_step_assignees`, `order_step_exclusions` |
 | Черга і скасування | `executor_queue_items`, `operator_undo` |
@@ -35,6 +35,9 @@
 erDiagram
     roles ||--o{ users : "role_id"
     professions |o--o{ users : "profession_id"
+    sections |o--o{ users : "section_id"
+    sections ||--o{ section_masters : "section_id"
+    users ||--o{ section_masters : "user_id"
     users ||--o{ user_operations : "user_id CASCADE"
     operations ||--o{ user_operations : "operation_id"
     parts ||--o{ part_route_steps : "part_id CASCADE"
@@ -80,6 +83,15 @@ erDiagram
         varchar name UK
         boolean is_active
     }
+    sections {
+        int id PK
+        varchar name UK
+        boolean is_active
+    }
+    section_masters {
+        int section_id PK_FK
+        int user_id PK_FK
+    }
     users {
         int id PK
         varchar surname
@@ -92,6 +104,7 @@ erDiagram
         varchar absence
         int qualification_level
         int profession_id FK
+        int section_id FK
     }
     user_operations {
         int user_id PK_FK
@@ -105,11 +118,14 @@ erDiagram
     }
     roles ||--o{ users : "одна поточна роль"
     professions |o--o{ users : "одна професія"
+    sections |o--o{ users : "дільниця працівника"
+    sections ||--o{ section_masters : ""
+    users ||--o{ section_masters : "дільниці майстра"
     users ||--o{ user_operations : "призначені операції"
     operations ||--o{ user_operations : ""
 ```
 
-Одна людина — одна роль (`users.role_id`). Код ролі стабільний, назва лише напис. Професія (`users.profession_id`) на доступ не впливає. Навички — пари «людина + операція» в `user_operations`. Рівень кваліфікації лежить на людині (`qualification_level` 1–5), не на парі.
+Одна людина — одна роль (`users.role_id`). Код ролі стабільний, назва лише напис. Професія (`users.profession_id`) на доступ не впливає. Працівник має одну дільницю (`users.section_id`), майстер — перелік у `section_masters`; на доступ і розподіл дільниця не впливає. Навички — пари «людина + операція» в `user_operations`. Рівень кваліфікації лежить на людині (`qualification_level` 1–5), не на парі.
 
 ## Довідник деталей і маршрутів
 
@@ -271,6 +287,9 @@ erDiagram
 |---|---|---|---|---|
 | `users` | `role_id` | `roles.id` | NO ACTION | так |
 | `users` | `profession_id` | `professions.id` | NO ACTION | ні |
+| `users` | `section_id` | `sections.id` | NO ACTION | ні |
+| `section_masters` | `section_id` | `sections.id` | NO ACTION | так |
+| `section_masters` | `user_id` | `users.id` | CASCADE | так |
 | `user_operations` | `user_id` | `users.id` | CASCADE | так |
 | `user_operations` | `operation_id` | `operations.id` | NO ACTION | так |
 | `part_route_steps` | `part_id` | `parts.id` | CASCADE | так |
@@ -353,6 +372,36 @@ erDiagram
 
 Професію, яку має хоч одна людина, база не видалить.
 
+### `sections` — дільниці цеху
+
+Стартових рядків немає, довідник ведуть на сторінці «Дільниці».
+
+| Колонка | Тип | Null | Типово | Зміст |
+|---|---|---|---|---|
+| `id` | identity | ні | | номер |
+| `name` | varchar(200) | ні | | назва |
+| `is_active` | boolean | ні | `true` | на вимкнену нікого не ставлять, але хто на ній є, той лишається |
+| `created_at` | timestamptz | ні | `now()` | створення |
+| `updated_at` | timestamptz | ні | `now()` | остання зміна |
+
+| Обмеження | Правило |
+|---|---|
+| PK | `id` |
+| UNIQUE INDEX `uq_sections_name` | `lower(name)` |
+
+Дільницю, на якій є люди або майстри, база не видалить.
+
+### `section_masters` — майстри дільниць
+
+Багато до багатьох: майстер керує кількома дільницями, на дільниці може бути кілька майстрів.
+
+| Колонка | Тип | Null | Зміст |
+|---|---|---|---|
+| `section_id` | integer | ні | FK → `sections.id` |
+| `user_id` | integer | ні | FK → `users.id`, `ON DELETE CASCADE` |
+
+PK — пара колонок. Що людина має роль майстра (`master_1` … `master_3`), перевіряє API; зміна ролі прибирає зайві рядки.
+
 ### `users` — люди
 
 | Колонка | Тип | Null | Типово | Зміст |
@@ -368,6 +417,7 @@ erDiagram
 | `absence` | varchar(16) | ні | `none` | `none` на роботі, `vacation` відпустка, `sick` лікарняний |
 | `qualification_level` | integer | так | | 1–5 для виконавця; у інших ролей може лишатися зі старого призначення |
 | `profession_id` | integer | так | | FK → `professions.id` |
+| `section_id` | integer | так | | FK → `sections.id`; у майстрів завжди порожньо |
 
 | Обмеження | Правило |
 |---|---|
@@ -378,6 +428,7 @@ erDiagram
 | CHECK `ck_users_qualification_level` | `NULL` або 1…5 |
 | FK | `role_id` → `roles.id` |
 | FK `fk_users_profession_id` | `profession_id` → `professions.id` |
+| FK `fk_users_section_id` | `section_id` → `sections.id` |
 
 Індексів крім PK і унікального коду немає. Формат телефону й діапазон коду (6–9 символів) перевіряє API, не CHECK.
 
@@ -659,7 +710,7 @@ erDiagram
 | PK | `id` |
 | INDEX | `ix_audit_events_entity` на `(entity_type, entity_id, created_at)` |
 
-`entity_type` у коді: `user`, `part`, `operation`, `order`.
+`entity_type` у коді: `user`, `part`, `operation`, `order`, `profession`, `section`.
 
 `action` у записі: `created`, `updated`, `deleted`. Сторінка «Облік» збирає стрічку за 48 годин із цих рядків і з `parts_import_runs`: взяття кроку — `field = started`, закриття — `field = step` або `quantities`.
 
@@ -667,7 +718,8 @@ erDiagram
 
 | Об’єкт | Поля |
 |---|---|
-| людина | `surname`, `name`, `phone`, `qualification_level`, `status`, `absence`, `role_id`, `operations` |
+| людина | `surname`, `name`, `patronymic`, `phone`, `profession`, `section`, `led_sections`, `qualification_level`, `status`, `absence`, `role_id`, `operations` |
+| професія, дільниця | `name`, `status` |
 | деталь | `code`, `name`, `description`, `status`, `route` |
 | операція | `name`, `description`, `status` |
 | наряд | `status`, `hot`, `assignee`, `started`, `step`, `quantities`, `broken`, `released` |
@@ -703,7 +755,7 @@ erDiagram
 
 ### `alembic_version` — службова
 
-Один рядок, колонка `version_num varchar(32)`, PK. Зараз: `0028_roles_professions`. Продукт цю таблицю не читає; її веде Alembic при старті контейнера API.
+Один рядок, колонка `version_num varchar(32)`, PK. Зараз: `0029_sections`. Продукт цю таблицю не читає; її веде Alembic при старті контейнера API.
 
 ### `orders_number_seq` — послідовність номерів
 
@@ -739,5 +791,6 @@ erDiagram
 | `0026` | `orders.dispatch_note` |
 | `0027` | списки деталей у `parts_import_runs` |
 | `0028` | `professions`, по батькові й професія людини, цехові ролі |
+| `0029` | `sections`, `section_masters`, дільниця людини |
 
 Після нової міграції оновіть цей файл: таблиці, колонки, ключі й діаграми мають збігатися з `alembic upgrade head`.

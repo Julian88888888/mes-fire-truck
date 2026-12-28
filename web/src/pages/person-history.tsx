@@ -10,6 +10,8 @@ const fieldLabel: Record<string, string> = {
   name: "Ім’я",
   patronymic: "По батькові",
   profession: "Професія",
+  section: "Дільниця",
+  led_sections: "Керує дільницями",
   phone: "Телефон",
   role_id: "Роль",
   status: "Стан",

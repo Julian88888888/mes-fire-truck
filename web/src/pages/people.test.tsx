@@ -42,6 +42,10 @@ const base: Person = {
   qualification_level: null,
   profession_id: 7,
   profession_name: "Токар",
+  section_id: null,
+  section_name: null,
+  is_master: false,
+  led_sections: [],
 }
 const hiddenAdmin: Person = {
   ...base,

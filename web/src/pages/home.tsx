@@ -11,6 +11,7 @@ const blocks: Record<string, Block[]> = {
   admin: [
     { title: "Люди", to: "/people" },
     { title: "Професії", to: "/professions" },
+    { title: "Дільниці", to: "/sections" },
     { title: "Операції", to: "/operations" },
     { title: "Виконавці", to: "/assignments" },
     { title: "Деталі", to: "/parts" },
@@ -24,6 +25,7 @@ const blocks: Record<string, Block[]> = {
   manager: [
     { title: "Люди", to: "/people" },
     { title: "Професії", to: "/professions" },
+    { title: "Дільниці", to: "/sections" },
     { title: "Операції", to: "/operations" },
     { title: "Виконавці", to: "/assignments" },
     { title: "Деталі", to: "/parts" },

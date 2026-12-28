@@ -2222,7 +2222,10 @@ test("admin sees an error when the operations catalog for the filter fails", asy
     await screen.findAllByRole("link", { name: "Виконавці" }).then((links) => links[0]),
   )
   expect(await screen.findByText("Коваленко")).toBeInTheDocument()
-  expect(await screen.findByText("Немає доступу.")).toBeInTheDocument()
+  // Запит повторюється через секунду, а стандартне очікування теж секунда.
+  expect(
+    await screen.findByText("Немає доступу.", undefined, { timeout: 3000 }),
+  ).toBeInTheDocument()
 })
 
 test("executor operations row is clickable and the main row stays in tab order", async () => {
@@ -5315,7 +5318,8 @@ test("people counters filter the table and groups follow professions", async () 
   expect(screen.getByRole("row", { name: /Дорош/ })).toBeInTheDocument()
 
   await user.click(views.getByRole("button", { name: "Усі 4" }))
-  await user.click(screen.getByRole("checkbox", { name: "За професіями" }))
+  await user.click(screen.getByRole("combobox", { name: "Групування" }))
+  await user.click(await screen.findByRole("option", { name: "Без групування" }))
   expect(cells().map((text) => text?.slice(0, 5))).toEqual(["Бойко", "Гнатю", "Дорош", "Якове"])
   await user.click(screen.getByRole("button", { name: "Людина, за зростанням" }))
   expect(cells()[0]).toContain("Яковенко")

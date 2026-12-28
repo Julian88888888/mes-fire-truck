@@ -37,8 +37,11 @@ import { PageHeading } from "./heading"
 import {
   codeLabel,
   fullName,
+  groupOf,
   nextIncomplete,
   NO_PROFESSION,
+  NO_SECTION,
+  type PeopleGroup,
   type PeopleSort,
   type PeopleView,
   peopleViews,
@@ -49,12 +52,14 @@ import { type PanelTab, PersonPanel } from "./person-panel"
 import { SearchCombobox } from "./search-combobox"
 
 type Profession = components["schemas"]["ProfessionOut"]
+type Section = components["schemas"]["SectionOut"]
 type Panel = { personId: number | null; tab: PanelTab }
 
 /** Зміна людини перерозподіляє кроки, тому оновлюємо й чужі списки. */
 const relatedKeys = [
   "accounting-history",
   "professions",
+  "sections",
   "executors",
   "orders",
   "orders-load",
@@ -84,10 +89,12 @@ export function PeoplePage({ token, me, page, sessionRoutes }: PageProps) {
   const [search, setSearch] = useState("")
   const [roleFilter, setRoleFilter] = useState("all")
   const [professionFilter, setProfessionFilter] = useState("all")
-  const [grouped, setGrouped] = useState(true)
+  const [sectionFilter, setSectionFilter] = useState("all")
+  const [groupBy, setGroupBy] = useState<PeopleGroup>("profession")
   const [sort, setSort] = useState<PeopleSort>({ key: "surname", descending: false })
   const [selectedIds, setSelectedIds] = useState<number[]>([])
   const [bulkProfessionId, setBulkProfessionId] = useState<string | null>(null)
+  const [bulkSectionId, setBulkSectionId] = useState<string | null>(null)
   const [panel, setPanel] = useState<Panel | null>(null)
   const [removing, setRemoving] = useState<Person | null>(null)
 
@@ -105,17 +112,24 @@ export function PeoplePage({ token, me, page, sessionRoutes }: PageProps) {
     enabled: routes.includes("professions.list"),
     queryFn: () => apiJson<Profession[]>("/api/professions", { headers: authHeaders(token) }),
   })
+  const sectionsQuery = useQuery({
+    queryKey: ["sections"],
+    enabled: routes.includes("sections.list"),
+    queryFn: () => apiJson<Section[]>("/api/sections", { headers: authHeaders(token) }),
+  })
   const people = peopleQuery.data ?? []
   const roles = rolesQuery.data ?? []
   const professions = professionsQuery.data ?? []
+  const sections = sectionsQuery.data ?? []
 
   const visible = selectPeople(people, {
     view,
     search,
     roleId: roleFilter,
     professionId: professionFilter,
+    sectionId: sectionFilter,
     sort,
-    grouped,
+    groupBy,
   })
   // Поки ролі не завантажено, нікого не вважаємо доступним для змін.
   const canEditPerson = (person: Person) =>
@@ -130,10 +144,15 @@ export function PeoplePage({ token, me, page, sessionRoutes }: PageProps) {
     (item) => item.is_active && String(item.id) === bulkProfessionId,
   )
   const bulkReady = bulkProfessionId === "" || bulkProfession !== undefined
-  const groupSizes = new Map<number | null, number>()
-  for (const person of visible) {
-    const key = person.profession_id ?? null
-    groupSizes.set(key, (groupSizes.get(key) ?? 0) + 1)
+  const bulkSection = sections.find((item) => item.is_active && String(item.id) === bulkSectionId)
+  const bulkSectionReady = bulkSectionId === "" || bulkSection !== undefined
+  const mastersSelected = selected.some((person) => person.is_master)
+  const groupSizes = new Map<string, number>()
+  if (groupBy !== "none") {
+    for (const person of visible) {
+      const { key } = groupOf(person, groupBy)
+      groupSizes.set(key, (groupSizes.get(key) ?? 0) + 1)
+    }
   }
 
   function refreshRelated() {
@@ -177,6 +196,28 @@ export function PeoplePage({ token, me, page, sessionRoutes }: PageProps) {
       setSelectedIds([])
       setBulkProfessionId(null)
       toast.success(profession ? "Професію призначено." : "Професію прибрано.")
+    },
+    onError: (error: Error) => toast.error(error.message),
+  })
+
+  const moveMutation = useMutation({
+    mutationFn: ({ ids, section }: { ids: number[]; section: Section | null }) =>
+      apiJson("/api/users/section", {
+        method: "PUT",
+        headers: authHeaders(token, true),
+        body: JSON.stringify({ user_ids: ids, section_id: section?.id ?? null }),
+      }),
+    onSuccess: (_result, { ids, section }) => {
+      setPeople((current) =>
+        current.map((person) =>
+          ids.includes(person.id)
+            ? { ...person, section_id: section?.id ?? null, section_name: section?.name ?? null }
+            : person,
+        ),
+      )
+      setSelectedIds([])
+      setBulkSectionId(null)
+      toast.success(section ? `Переведено на дільницю «${section.name}».` : "Дільницю прибрано.")
     },
     onError: (error: Error) => toast.error(error.message),
   })
@@ -268,6 +309,13 @@ export function PeoplePage({ token, me, page, sessionRoutes }: PageProps) {
               {codeLabel(person)} ·{" "}
               {person.profession_name ?? <span className="text-destructive">немає професії</span>}
             </p>
+            {person.is_master ? (
+              <p className="text-muted-foreground text-xs">
+                Керує: {person.led_sections.map((section) => section.name).join(", ") || "—"}
+              </p>
+            ) : person.section_name ? (
+              <p className="text-muted-foreground text-xs">{person.section_name}</p>
+            ) : null}
           </div>
         )
       },
@@ -404,10 +452,29 @@ export function PeoplePage({ token, me, page, sessionRoutes }: PageProps) {
           ]}
           onChange={setProfessionFilter}
         />
-        <label className="flex items-center gap-2 text-sm">
-          <Checkbox checked={grouped} onCheckedChange={(checked) => setGrouped(checked === true)} />
-          За професіями
-        </label>
+        <SearchCombobox
+          className="w-[13rem]"
+          ariaLabel="Фільтр за дільницею"
+          value={sectionFilter}
+          placeholder="Усі дільниці"
+          searchPlaceholder="Назва"
+          options={[
+            { value: "all", label: "Усі дільниці" },
+            { value: "none", label: NO_SECTION },
+            ...sections.map((section) => ({ value: String(section.id), label: section.name })),
+          ]}
+          onChange={setSectionFilter}
+        />
+        <Select value={groupBy} onValueChange={(value) => setGroupBy(value as PeopleGroup)}>
+          <SelectTrigger className="w-[13rem]" aria-label="Групування">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="profession">За професіями</SelectItem>
+            <SelectItem value="section">За дільницями</SelectItem>
+            <SelectItem value="none">Без групування</SelectItem>
+          </SelectContent>
+        </Select>
         <span className="text-muted-foreground text-sm" aria-live="polite">
           Показано: {visible.length}
         </span>
@@ -417,6 +484,11 @@ export function PeoplePage({ token, me, page, sessionRoutes }: PageProps) {
           Не вдалося завантажити професії: {professionsQuery.error.message}
         </p>
       ) : null}
+      {sectionsQuery.isError ? (
+        <p className="text-destructive text-sm">
+          Не вдалося завантажити дільниці: {sectionsQuery.error.message}
+        </p>
+      ) : null}
       {canUpdate && selected.length > 0 ? (
         <div
           role="group"
@@ -424,38 +496,78 @@ export function PeoplePage({ token, me, page, sessionRoutes }: PageProps) {
           className="border-border bg-muted/40 flex flex-wrap items-center gap-3 rounded-lg border p-3"
         >
           <span className="text-sm font-medium">Вибрано: {selected.length}</span>
-          <SearchCombobox
-            className="w-[15rem]"
-            ariaLabel="Професія для вибраних"
-            value={bulkProfessionId ?? "unset"}
-            placeholder="Оберіть професію"
-            searchPlaceholder="Назва"
-            options={[
-              { value: "", label: NO_PROFESSION },
-              ...professions
-                .filter((profession) => profession.is_active)
-                .map((profession) => ({ value: String(profession.id), label: profession.name })),
-            ]}
-            onChange={setBulkProfessionId}
-          />
-          <Button
-            type="button"
-            disabled={assignMutation.isPending || !bulkReady}
-            onClick={() =>
-              assignMutation.mutate({
-                ids: selected.map((person) => person.id),
-                profession: bulkProfession ?? null,
-              })
-            }
-          >
-            {bulkProfessionId === "" ? "Прибрати професію" : "Призначити"}
-          </Button>
+          <div className="flex items-center gap-2">
+            <SearchCombobox
+              className="w-[15rem]"
+              ariaLabel="Професія для вибраних"
+              value={bulkProfessionId ?? "unset"}
+              placeholder="Оберіть професію"
+              searchPlaceholder="Назва"
+              options={[
+                { value: "", label: NO_PROFESSION },
+                ...professions
+                  .filter((profession) => profession.is_active)
+                  .map((profession) => ({ value: String(profession.id), label: profession.name })),
+              ]}
+              onChange={setBulkProfessionId}
+            />
+            <Button
+              type="button"
+              disabled={assignMutation.isPending || !bulkReady}
+              onClick={() =>
+                assignMutation.mutate({
+                  ids: selected.map((person) => person.id),
+                  profession: bulkProfession ?? null,
+                })
+              }
+            >
+              {bulkProfessionId === "" ? "Прибрати професію" : "Призначити"}
+            </Button>
+          </div>
+          <div className="flex items-center gap-2">
+            <SearchCombobox
+              className="w-[15rem]"
+              ariaLabel="Дільниця для вибраних"
+              value={bulkSectionId ?? "unset"}
+              placeholder="Оберіть дільницю"
+              searchPlaceholder="Назва"
+              options={[
+                { value: "", label: NO_SECTION },
+                ...sections
+                  .filter((section) => section.is_active)
+                  .map((section) => ({ value: String(section.id), label: section.name })),
+              ]}
+              onChange={setBulkSectionId}
+            />
+            <Button
+              type="button"
+              disabled={moveMutation.isPending || !bulkSectionReady || mastersSelected}
+              onClick={() =>
+                moveMutation.mutate({
+                  ids: selected.map((person) => person.id),
+                  section: bulkSection ?? null,
+                })
+              }
+            >
+              {bulkSectionId === "" ? "Прибрати дільницю" : "Перевести"}
+            </Button>
+          </div>
           <Button type="button" variant="outline" onClick={() => setSelectedIds([])}>
             Зняти вибір
           </Button>
           {bulkProfessionId !== null && !bulkReady ? (
             <p role="alert" className="text-destructive w-full text-sm">
               Обраної професії вже немає серед активних. Оберіть іншу.
+            </p>
+          ) : null}
+          {bulkSectionId !== null && !bulkSectionReady ? (
+            <p role="alert" className="text-destructive w-full text-sm">
+              Обраної дільниці вже немає серед активних. Оберіть іншу.
+            </p>
+          ) : null}
+          {mastersSelected ? (
+            <p className="text-muted-foreground w-full text-sm">
+              Серед вибраних є майстер: його дільниці змінюють у картці.
             </p>
           ) : null}
         </div>
@@ -481,12 +593,12 @@ export function PeoplePage({ token, me, page, sessionRoutes }: PageProps) {
               getRowClassName={(row) => cn(row.original.status === "disabled" && "opacity-60")}
               onRowClick={(row) => setPanel({ personId: row.original.id, tab: "data" })}
               getGroup={
-                grouped
-                  ? ({ original }) => ({
-                      key: String(original.profession_id ?? "none"),
-                      label: `${original.profession_name ?? NO_PROFESSION} · ${groupSizes.get(original.profession_id ?? null)}`,
-                    })
-                  : undefined
+                groupBy === "none"
+                  ? undefined
+                  : ({ original }) => {
+                      const { key, label } = groupOf(original, groupBy)
+                      return { key, label: `${label} · ${groupSizes.get(key)}` }
+                    }
               }
             />
           )}
@@ -501,6 +613,7 @@ export function PeoplePage({ token, me, page, sessionRoutes }: PageProps) {
           people={people}
           roles={roles}
           professions={professions}
+          sections={sections}
           mine={opened?.id === me.id}
           canEdit={opened ? canEditPerson(opened) : canCreate}
           canManageAdmins={canManageAdmins}

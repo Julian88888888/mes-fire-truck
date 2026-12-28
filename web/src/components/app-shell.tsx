@@ -11,6 +11,7 @@ import {
   UserCog,
   Users,
   Upload,
+  Warehouse,
   Wrench,
   type LucideIcon,
 } from "lucide-react"
@@ -54,6 +55,7 @@ const pageIcons: Record<string, LucideIcon> = {
   storekeeper: LayoutDashboard,
   people: Users,
   professions: IdCard,
+  sections: Warehouse,
   operations: Wrench,
   assignments: UserCog,
   parts: Box,

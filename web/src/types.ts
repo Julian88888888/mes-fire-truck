@@ -15,6 +15,11 @@ export type Person = {
   qualification_level: number | null
   profession_id: number | null
   profession_name: string | null
+  section_id: number | null
+  section_name: string | null
+  /** Майстер не працює на одній дільниці, а керує переліком `led_sections`. */
+  is_master: boolean
+  led_sections: { id: number; name: string }[]
 }
 
 export type AppPage = { id: string; path: string; title: string; routes?: string[] }

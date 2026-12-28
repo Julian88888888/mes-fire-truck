@@ -20,6 +20,13 @@ class UserCreate(BaseModel):
     status: Literal["active", "disabled"] = "active"
     qualification_level: int | None = None
     profession_id: int | None = None
+    section_id: int | None = None
+    led_section_ids: list[int] = Field(default_factory=list, max_length=200)
+
+
+class LedSectionOut(BaseModel):
+    id: int
+    name: str
 
 
 class UserOut(BaseModel):
@@ -36,6 +43,10 @@ class UserOut(BaseModel):
     qualification_level: int | None
     profession_id: int | None
     profession_name: str | None
+    section_id: int | None
+    section_name: str | None
+    is_master: bool
+    led_sections: list[LedSectionOut]
 
 
 class UserPatch(BaseModel):
@@ -48,6 +59,8 @@ class UserPatch(BaseModel):
     phone: str | None = Field(default=None, max_length=32)
     qualification_level: int | None = None
     profession_id: int | None = None
+    section_id: int | None = None
+    led_section_ids: list[int] | None = Field(default=None, max_length=200)
 
 
 class ProfessionCreate(BaseModel):
@@ -72,6 +85,40 @@ class ProfessionAssignIn(BaseModel):
 
 
 class ProfessionAssignOut(BaseModel):
+    changed: int
+
+
+class SectionCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    master_ids: list[int] = Field(default_factory=list, max_length=100)
+
+
+class SectionUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    is_active: bool | None = None
+    master_ids: list[int] | None = Field(default=None, max_length=100)
+
+
+class SectionMasterOut(BaseModel):
+    id: int
+    name: str
+    status: Literal["active", "disabled"]
+
+
+class SectionOut(BaseModel):
+    id: int
+    name: str
+    is_active: bool
+    people_count: int
+    masters: list[SectionMasterOut]
+
+
+class SectionAssignIn(BaseModel):
+    user_ids: list[int] = Field(min_length=1, max_length=500)
+    section_id: int | None
+
+
+class SectionAssignOut(BaseModel):
     changed: int
 
 

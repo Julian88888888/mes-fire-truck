@@ -14,6 +14,7 @@ import { PartsImportPage } from "./parts-import"
 import { PartsPage } from "./parts"
 import { PeoplePage } from "./people"
 import { ProfessionsPage } from "./professions"
+import { SectionsPage } from "./sections"
 
 export const pageComponents: Record<string, ComponentType<PageProps>> = {
   admin: HomePage,
@@ -24,6 +25,7 @@ export const pageComponents: Record<string, ComponentType<PageProps>> = {
   executor: ExecutorPage,
   people: PeoplePage,
   professions: ProfessionsPage,
+  sections: SectionsPage,
   operations: OperationsPage,
   assignments: AssignmentsPage,
   parts: PartsPage,

@@ -145,6 +145,59 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/sections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Sections */
+        get: operations["list_sections_api_sections_get"];
+        put?: never;
+        /** Create Section */
+        post: operations["create_section_api_sections_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sections/{section_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Update Section */
+        put: operations["update_section_api_sections__section_id__put"];
+        post?: never;
+        /** Delete Section */
+        delete: operations["delete_section_api_sections__section_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/users/section": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Assign Section */
+        put: operations["assign_section_api_users_section_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/parts/import/preview": {
         parameters: {
             query?: never;
@@ -977,6 +1030,13 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /** LedSectionOut */
+        LedSectionOut: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+        };
         /** LoginIn */
         LoginIn: {
             /** Employee Code */
@@ -1024,6 +1084,14 @@ export interface components {
             profession_id: number | null;
             /** Profession Name */
             profession_name: string | null;
+            /** Section Id */
+            section_id: number | null;
+            /** Section Name */
+            section_name: string | null;
+            /** Is Master */
+            is_master: boolean;
+            /** Led Sections */
+            led_sections: components["schemas"]["LedSectionOut"][];
             /** Pages */
             pages: components["schemas"]["PageOut"][];
         };
@@ -1759,6 +1827,59 @@ export interface components {
             /** Name */
             name: string;
         };
+        /** SectionAssignIn */
+        SectionAssignIn: {
+            /** User Ids */
+            user_ids: number[];
+            /** Section Id */
+            section_id: number | null;
+        };
+        /** SectionAssignOut */
+        SectionAssignOut: {
+            /** Changed */
+            changed: number;
+        };
+        /** SectionCreate */
+        SectionCreate: {
+            /** Name */
+            name: string;
+            /** Master Ids */
+            master_ids?: number[];
+        };
+        /** SectionMasterOut */
+        SectionMasterOut: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "active" | "disabled";
+        };
+        /** SectionOut */
+        SectionOut: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            /** Is Active */
+            is_active: boolean;
+            /** People Count */
+            people_count: number;
+            /** Masters */
+            masters: components["schemas"]["SectionMasterOut"][];
+        };
+        /** SectionUpdate */
+        SectionUpdate: {
+            /** Name */
+            name?: string | null;
+            /** Is Active */
+            is_active?: boolean | null;
+            /** Master Ids */
+            master_ids?: number[] | null;
+        };
         /** StepAssignIn */
         StepAssignIn: {
             /** User Id */
@@ -1848,6 +1969,10 @@ export interface components {
             qualification_level?: number | null;
             /** Profession Id */
             profession_id?: number | null;
+            /** Section Id */
+            section_id?: number | null;
+            /** Led Section Ids */
+            led_section_ids?: number[];
         };
         /** UserOut */
         UserOut: {
@@ -1883,6 +2008,14 @@ export interface components {
             profession_id: number | null;
             /** Profession Name */
             profession_name: string | null;
+            /** Section Id */
+            section_id: number | null;
+            /** Section Name */
+            section_name: string | null;
+            /** Is Master */
+            is_master: boolean;
+            /** Led Sections */
+            led_sections: components["schemas"]["LedSectionOut"][];
         };
         /** UserPatch */
         UserPatch: {
@@ -1904,6 +2037,10 @@ export interface components {
             qualification_level?: number | null;
             /** Profession Id */
             profession_id?: number | null;
+            /** Section Id */
+            section_id?: number | null;
+            /** Led Section Ids */
+            led_section_ids?: number[] | null;
         };
         /** ValidationError */
         ValidationError: {
@@ -2362,6 +2499,175 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProfessionAssignOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_sections_api_sections_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SectionOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_section_api_sections_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SectionCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SectionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_section_api_sections__section_id__put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                section_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SectionUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SectionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_section_api_sections__section_id__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                section_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    assign_section_api_users_section_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SectionAssignIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SectionAssignOut"];
                 };
             };
             /** @description Validation Error */
