@@ -765,6 +765,7 @@ export function PartsImportPage({ token, page }: PageProps) {
       )
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["parts"] }),
+        queryClient.invalidateQueries({ queryKey: ["parts-count"] }),
         queryClient.invalidateQueries({ queryKey: ["part-route"] }),
         queryClient.invalidateQueries({ queryKey: ["part-history"] }),
         queryClient.invalidateQueries({ queryKey: ["overview"] }),
@@ -848,11 +849,11 @@ export function PartsImportPage({ token, page }: PageProps) {
         <CardContent className="flex flex-col gap-4">
           <p className="text-muted-foreground text-sm">
             Аркуш «Довідник деталей» або файл 1С з маршрутами механічного цеху: нові деталі й
-            операції додаються, наявні маршрути оновлюються. Черговість маршруту: відрізна,
-            зачищення, токарна з ЧПК або токарна, далі решта операцій за списком. З 1С беруться
-            рядки з «Операци ТВ», перегляд звіряє їх зі спеціалізаціями виконавців. На перегляді
-            можна виправити нові й змінені позиції. Деталі, яких немає у файлі, лишаються в
-            довіднику.
+            операції додаються, наявні маршрути оновлюються. Порядок операцій береться з файлу; якщо
+            маршрут починається із зачищення, а за ним одразу йде відрізна, відрізна стає першою. З
+            1С беруться рядки з «Операци ТВ», перегляд звіряє їх зі спеціалізаціями виконавців. На
+            перегляді можна виправити нові й змінені позиції. Деталі, яких немає у файлі, лишаються
+            в довіднику.
           </p>
           <div
             className={cn(

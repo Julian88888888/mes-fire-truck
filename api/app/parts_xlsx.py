@@ -16,6 +16,8 @@ CODE_LIMIT = 64
 VARIANT_SEP = "·"
 MECH_SHOP = "механічний цех"
 OP_PREFIX = re.compile(r"^\d+_")
+# Word start only: "нарізання різьби" is threading, not a cut.
+CUT_WORD = re.compile(r"\bрізан")
 
 
 class CatalogImportError(Exception):
@@ -100,10 +102,9 @@ def _fold_operation(name: str) -> str:
 
 def _is_cut_operation(name: str) -> bool:
     folded = _fold_operation(name)
-    return any(
+    return CUT_WORD.search(folded) is not None or any(
         token in folded
         for token in (
-            "різан",
             "відріз",
             "отрез",
             "пило-",
@@ -118,31 +119,15 @@ def _is_deburr_operation(name: str) -> bool:
     return "зачищ" in folded or "зачист" in folded
 
 
-def _is_turn_operation(name: str) -> bool:
-    return "токар" in _fold_operation(name)
-
-
-def _is_cnc_operation(name: str) -> bool:
-    folded = _fold_operation(name)
-    return "чпк" in folded or "чпу" in folded
-
-
-def import_route_rank(name: str) -> int:
-    if _is_cut_operation(name):
-        return 0
-    if _is_deburr_operation(name):
-        return 1
-    if _is_turn_operation(name) and _is_cnc_operation(name):
-        return 2
-    if _is_turn_operation(name):
-        return 3
-    return 4
-
-
 def order_import_route(steps: list[dict[str, object]]) -> list[dict[str, object]]:
-    indexed = list(enumerate(steps))
-    indexed.sort(key=lambda item: (import_route_rank(str(item[1]["operation_name"])), item[0]))
-    return [step for _, step in indexed]
+    """Keep the file order; only put a cut before the deburring that opens the route."""
+    if (
+        len(steps) >= 2
+        and _is_deburr_operation(str(steps[0]["operation_name"]))
+        and _is_cut_operation(str(steps[1]["operation_name"]))
+    ):
+        return [steps[1], steps[0], *steps[2:]]
+    return steps
 
 
 def collapse_repeated_route(steps: list[dict[str, object]]) -> list[dict[str, object]]:

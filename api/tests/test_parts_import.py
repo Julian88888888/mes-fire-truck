@@ -1615,7 +1615,7 @@ async def test_preview_1c_sorts_steps_by_number_and_keeps_unchanged_route(
 
 
 @pytest.mark.asyncio
-async def test_preview_rebuilds_import_route_order(client, admin) -> None:
+async def test_preview_keeps_1c_step_order(client, admin) -> None:
     data = _xlsx_1c(
         [
             ("ORD-03_Вал", 1, "Токарна", MECH, 3, "хв"),
@@ -1628,10 +1628,10 @@ async def test_preview_rebuilds_import_route_order(client, admin) -> None:
     assert preview.status_code == 200, preview.text
     item = preview.json()["new_part_items"][0]
     assert [step["operation_name"] for step in item["steps"]] == [
-        "Відрізна",
-        "Зачищення",
         "Токарна",
         "Маркування",
+        "Зачищення",
+        "Відрізна",
     ]
     assert [step["step_no"] for step in item["steps"]] == [1, 2, 3, 4]
 

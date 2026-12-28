@@ -4392,6 +4392,47 @@ test("parts without-route tab clears the operation filter", async () => {
     expect(partsCalls.length).toBeGreaterThan(0)
     expect(partsCalls.at(-1)).not.toContain("operation_id=")
   })
+  const countCalls = requests.filter(
+    (url) => url.includes("has_route=false") && url.includes("limit=1") && !url.includes("limit=50"),
+  )
+  expect(countCalls.length).toBeGreaterThan(0)
+  expect(countCalls.some((url) => url.includes("operation_id="))).toBe(false)
+  expect(screen.getByRole("combobox", { name: "Фільтр за операцією" })).toBeDisabled()
+})
+
+test("parts list marks disabled parts", async () => {
+  const user = userEvent.setup()
+  const part = (id: number, code: string, is_active: boolean) => ({
+    id,
+    code,
+    name: "Вал",
+    description: "",
+    is_active,
+    route_step_count: 0,
+    max_complexity: null,
+    route_preview: [],
+    created_at: "2026-03-18T10:00:00Z",
+    updated_at: "2026-03-18T10:00:00Z",
+  })
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    const url = String(input)
+    if (url.endsWith("/api/auth/login")) {
+      return new Response(JSON.stringify({ token: "token", user: admin, pages: adminPages }))
+    }
+    if (url.includes("/api/parts")) {
+      const items = [part(1, "ON-1", true), part(2, "OFF-2", false)]
+      return new Response(JSON.stringify({ items, total: 2, limit: 50, offset: 0 }))
+    }
+    return new Response("[]")
+  })
+
+  render(<App />)
+  await enterAsAdmin(user)
+  await user.click(screen.getAllByRole("link", { name: "Деталі" })[0])
+  const disabledRow = (await screen.findByRole("cell", { name: "OFF-2" })).closest("tr")!
+  const activeRow = screen.getByRole("cell", { name: "ON-1" }).closest("tr")!
+  expect(within(disabledRow).getByText("Вимкнена")).toBeInTheDocument()
+  expect(within(activeRow).queryByText("Вимкнена")).not.toBeInTheDocument()
 })
 
 test("parts orders and accounting follow a changed url filter", async () => {
@@ -4934,4 +4975,64 @@ test("admin opens the operator page", async () => {
   await user.click(screen.getAllByRole("link", { name: "Оператор" })[0])
   expect(await screen.findByRole("heading", { name: "Оператор" })).toBeInTheDocument()
   expect(await screen.findByText("Для цього виконавця завдань немає")).toBeInTheDocument()
+})
+
+test("an unsaved route draft does not follow the user to another part", async () => {
+  const user = userEvent.setup()
+  const bare = (id: number, code: string) => ({
+    id,
+    code,
+    name: "Вал",
+    description: "",
+    is_active: true,
+    route_step_count: 0,
+    max_complexity: null,
+    route_preview: [],
+    created_at: "2026-03-18T10:00:00Z",
+    updated_at: "2026-03-18T10:00:00Z",
+  })
+  const saved: Array<{ url: string; body: unknown }> = []
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const url = String(input)
+    if (url.endsWith("/api/auth/login")) {
+      return new Response(JSON.stringify({ token: "token", user: admin, pages: adminPages }))
+    }
+    if (init?.method === "PUT") {
+      saved.push({ url, body: JSON.parse(String(init.body)) })
+      return new Response("[]")
+    }
+    if (url.includes("/api/parts?")) {
+      const items = [bare(1, "A-1"), bare(2, "B-2")]
+      return new Response(JSON.stringify({ items, total: 2, limit: 50, offset: 0 }))
+    }
+    if (url.includes("/api/operations")) return new Response(JSON.stringify([sampleOperation]))
+    return new Response("[]")
+  })
+
+  render(<App />)
+  await enterAsAdmin(user)
+  await user.click(screen.getAllByRole("link", { name: "Деталі" })[0])
+  await user.click(await screen.findByRole("cell", { name: "A-1" }))
+  await user.click(await screen.findByRole("button", { name: "Редагувати маршрут" }))
+  await user.click(screen.getByRole("button", { name: "Додати операцію" }))
+  expect(screen.getByLabelText("Норма операції 1")).toBeInTheDocument()
+
+  const confirmLeave = vi.spyOn(window, "confirm").mockReturnValue(false)
+  await user.click(screen.getByRole("cell", { name: "A-1" }))
+  expect(confirmLeave).not.toHaveBeenCalled()
+  expect(screen.getByLabelText("Норма операції 1")).toBeInTheDocument()
+  await user.click(screen.getByRole("cell", { name: "B-2" }))
+  await user.click(screen.getByRole("tab", { name: "Дублікати" }))
+  await user.click(screen.getByRole("button", { name: "Закрити" }))
+  expect(confirmLeave).toHaveBeenCalledTimes(3)
+  expect(screen.getByLabelText("Норма операції 1")).toBeInTheDocument()
+
+  confirmLeave.mockReturnValue(true)
+  await user.click(screen.getByRole("cell", { name: "B-2" }))
+  await user.click(await screen.findByRole("button", { name: "Редагувати маршрут" }))
+  expect(screen.queryByLabelText("Норма операції 1")).not.toBeInTheDocument()
+  await user.click(screen.getByRole("button", { name: "Зберегти маршрут" }))
+  await waitFor(() => expect(saved).toHaveLength(1))
+  expect(saved[0].url).toContain("/api/parts/2/route")
+  expect(saved[0].body).toEqual([])
 })

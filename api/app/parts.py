@@ -97,29 +97,17 @@ async def _route_previews(
     return previews
 
 
-def _escape_like_prefix(column):
-    return func.replace(
-        func.replace(func.replace(column, "\\", "\\\\"), "%", "\\%"),
-        "_",
-        "\\_",
-    )
-
-
 def _dupes_clause(active: str):
     other = aliased(Part)
-    variant_match = other.code.like(
-        func.concat(_escape_like_prefix(Part.code), VARIANT_SEP, "%"),
-        escape="\\",
+    # Uncorrelated on purpose: a per-row LIKE compares every part with every other one.
+    drawings = select(func.split_part(other.code, VARIANT_SEP, 1)).where(
+        other.code.contains(VARIANT_SEP)
     )
-    variant_filters = [variant_match]
     if active == "true":
-        variant_filters.append(other.is_active.is_(True))
+        drawings = drawings.where(other.is_active.is_(True))
     elif active == "false":
-        variant_filters.append(other.is_active.is_(False))
-    return or_(
-        Part.code.contains(VARIANT_SEP),
-        exists(select(other.id).where(*variant_filters)),
-    )
+        drawings = drawings.where(other.is_active.is_(False))
+    return or_(Part.code.contains(VARIANT_SEP), Part.code.in_(drawings))
 
 
 def to_step(row: PartRouteStep) -> PartRouteStepOut:

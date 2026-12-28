@@ -18,6 +18,7 @@ export function OperationSelect({
   ariaLabel,
   className,
   allLabel,
+  disabled,
   onChange,
 }: {
   id?: string
@@ -27,6 +28,7 @@ export function OperationSelect({
   ariaLabel: string
   className?: string
   allLabel?: string
+  disabled?: boolean
   onChange: (value: string) => void
 }) {
   const options = [
@@ -44,6 +46,7 @@ export function OperationSelect({
       placeholder={placeholder}
       ariaLabel={ariaLabel}
       className={className}
+      disabled={disabled}
       onChange={onChange}
     />
   )

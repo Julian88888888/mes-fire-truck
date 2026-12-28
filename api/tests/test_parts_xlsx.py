@@ -1,6 +1,7 @@
 from io import BytesIO
 
 import openpyxl
+import pytest
 from app.parts_xlsx import (
     CatalogImportError,
     collapse_repeated_route,
@@ -184,48 +185,65 @@ def test_1c_steps_are_sorted_by_step_no() -> None:
     assert [step["operation_name"] for step in steps] == ["Відрізна", "Токарна"]
 
 
-def test_order_import_route_puts_cut_deburr_then_turning() -> None:
-    steps = [
-        {"step_no": 1, "operation_name": "Свердлувальна", "norm_minutes": "1", "complexity": None},
-        {"step_no": 2, "operation_name": "Токарна", "norm_minutes": "2", "complexity": None},
-        {"step_no": 3, "operation_name": "Зачищення", "norm_minutes": "3", "complexity": None},
-        {"step_no": 4, "operation_name": "Відрізна", "norm_minutes": "4", "complexity": None},
-        {"step_no": 5, "operation_name": "Токарна з ЧПК", "norm_minutes": "5", "complexity": None},
-        {"step_no": 6, "operation_name": "Фрезерна", "norm_minutes": "6", "complexity": None},
-    ]
-    ordered = order_import_route(steps)
-    assert [step["operation_name"] for step in ordered] == [
-        "Відрізна",
+def _ordered_names(*names: str) -> list[str]:
+    steps = [{"operation_name": name, "norm_minutes": "1", "complexity": None} for name in names]
+    return [str(step["operation_name"]) for step in order_import_route(steps)]
+
+
+@pytest.mark.parametrize(
+    "names",
+    [
+        ("Зварювання", "Термічна", "Токарна"),
+        ("Заготівельна", "Токарна", "Шліфувальна"),
+        ("Відрізна", "Розмітка", "Свердлувальна", "Зачищення"),
+        ("Відрізна", "Токарна", "Відрізна", "Токарна"),
+        ("Токарна з ЧПК", "Відрізна"),
+        ("Токарна", "Зачищення", "Відрізна"),
+        ("Зачищення", "Нарізання різьби", "Контроль"),
+        ("Зачищення",),
+        (),
+    ],
+)
+def test_order_import_route_keeps_file_order(names) -> None:
+    assert _ordered_names(*names) == list(names)
+
+
+def test_order_import_route_puts_cut_before_opening_deburr() -> None:
+    assert _ordered_names("Зачищення", "Пило-відрізна", "Токарна", "Зачищення") == [
+        "Пило-відрізна",
         "Зачищення",
-        "Токарна з ЧПК",
         "Токарна",
-        "Свердлувальна",
-        "Фрезерна",
+        "Зачищення",
     ]
 
 
-def test_shop_sheet_builds_route_in_shop_order() -> None:
+@pytest.mark.parametrize("cut", ["Різання", "Заготівельна(різання)", "Відрізна", "Розрізування"])
+def test_order_import_route_recognises_cut_names(cut) -> None:
+    assert _ordered_names("Зачищення", cut) == [cut, "Зачищення"]
+
+
+def test_shop_sheet_keeps_file_order() -> None:
     payload = read_xlsx_bytes(
         _workbook(
             [
-                ("ORD-01_Вал", "Токарна", 3, 1),
-                ("ORD-01_Вал", "Фрезерна", 4, 1),
-                ("ORD-01_Вал", "Зачищення", 2, 1),
                 ("ORD-01_Вал", "Пило-відрізна", 1, 1),
+                ("ORD-01_Вал", "Фрезерна", 4, 1),
+                ("ORD-01_Вал", "Термічна", 2, 1),
+                ("ORD-01_Вал", "Токарна", 3, 1),
             ]
         )
     )
     steps = payload["parts"][0]["steps"]
     assert [step["operation_name"] for step in steps] == [
         "Пило-відрізна",
-        "Зачищення",
-        "Токарна",
         "Фрезерна",
+        "Термічна",
+        "Токарна",
     ]
     assert [step["step_no"] for step in steps] == [1, 2, 3, 4]
 
 
-def test_1c_rebuilds_route_order_and_keeps_step_numbers() -> None:
+def test_1c_swaps_opening_deburr_and_keeps_step_numbers() -> None:
     book = openpyxl.Workbook()
     sheet = book.active
     sheet.title = "TDSheet"
@@ -236,10 +254,10 @@ def test_1c_rebuilds_route_order_and_keeps_step_numbers() -> None:
     sheet.cell(1, 25, "Норма часу Тшт на одиницю")
     sheet.cell(1, 27, "Одиниця виміру норми часу")
     rows = [
-        (10, "Токарна"),
+        (10, "Зачищення"),
         (20, "Відрізна"),
-        (30, "Маркування"),
-        (40, "Зачищення"),
+        (30, "Термічна"),
+        (40, "Токарна"),
     ]
     for index, (step_no, name) in enumerate(rows, start=2):
         sheet.cell(index, 2, "ORD-02_Втулка")
@@ -254,7 +272,7 @@ def test_1c_rebuilds_route_order_and_keeps_step_numbers() -> None:
     assert [step["operation_name"] for step in steps] == [
         "Відрізна",
         "Зачищення",
+        "Термічна",
         "Токарна",
-        "Маркування",
     ]
     assert [step["step_no"] for step in steps] == [10, 20, 30, 40]

@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react"
+import { useCallback, useMemo, useState, type ReactNode } from "react"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { type ColumnDef } from "@tanstack/react-table"
@@ -171,6 +171,20 @@ function routeNormTotal(steps: Array<{ norm_minutes: string }>) {
   return steps.reduce((sum, step) => sum + Number(step.norm_minutes || 0), 0)
 }
 
+function routeFormValues(steps: RouteStep[] | undefined): RouteFormValues {
+  return {
+    steps: (steps ?? []).map((step) => ({
+      step_no: step.step_no,
+      operation_id: step.operation_id,
+      norm_minutes: formatNorm(step.norm_minutes),
+      complexity:
+        step.complexity === null || step.complexity === undefined
+          ? ""
+          : (String(step.complexity) as "1" | "2" | "3" | "4" | "5"),
+    })),
+  }
+}
+
 function tabFromRouteQuery(routeFromQuery: "all" | "true" | "false"): CatalogTab {
   return routeFromQuery === "false" ? "noroute" : "catalog"
 }
@@ -302,6 +316,7 @@ export function PartsPage({ token, page }: PageProps) {
     setRouteQuerySeen(routeFromQuery)
     setCatalogTab(tabFromRouteQuery(routeFromQuery))
     setHasRouteOnly(routeFromQuery === "true")
+    if (routeFromQuery === "false") setOperationFilter("all")
     setPageIndex(0)
   }
   if (queryFromUrl !== searchQuerySeen) {
@@ -346,7 +361,7 @@ export function PartsPage({ token, page }: PageProps) {
   })
 
   const withoutRouteCountQuery = useQuery({
-    queryKey: ["parts-count", "noroute", statusFilter, query, operationFilter],
+    queryKey: ["parts-count", "noroute", statusFilter, query],
     queryFn: () => {
       const params = new URLSearchParams({
         active: statusFilter,
@@ -354,7 +369,6 @@ export function PartsPage({ token, page }: PageProps) {
         q: query,
         limit: "1",
       })
-      if (operationFilter !== "all") params.set("operation_id", operationFilter)
       return apiJson<PartList>(`/api/parts?${params}`, { headers: authHeaders(token) })
     },
   })
@@ -433,18 +447,25 @@ export function PartsPage({ token, page }: PageProps) {
 
   const routeForm = useForm<RouteFormValues>({
     resolver: zodResolver(routeFormSchema),
-    values: {
-      steps: (routeQuery.data ?? []).map((step) => ({
-        step_no: step.step_no,
-        operation_id: step.operation_id,
-        norm_minutes: formatNorm(step.norm_minutes),
-        complexity:
-          step.complexity === null || step.complexity === undefined
-            ? ""
-            : (String(step.complexity) as "1" | "2" | "3" | "4" | "5"),
-      })),
-    },
+    values: routeFormValues(routeQuery.data),
   })
+  const routeDraftDirty = routeEditing && routeForm.formState.isDirty
+  const selectedId = selected?.id
+
+  const confirmLeaveRoute = useCallback(
+    () => !routeDraftDirty || window.confirm("Маршрут не збережено. Відкинути зміни?"),
+    [routeDraftDirty],
+  )
+
+  const openPart = useCallback(
+    (part: Part) => {
+      if (part.id === selectedId || !confirmLeaveRoute()) return
+      setSelected(part)
+      setRouteEditing(false)
+      setSimilarOpen(false)
+    },
+    [confirmLeaveRoute, selectedId],
+  )
 
   const { fields, append, remove } = useFieldArray({
     control: routeForm.control,
@@ -534,9 +555,8 @@ export function PartsPage({ token, page }: PageProps) {
   })
 
   const saveRouteMutation = useMutation({
-    mutationFn: async (values: RouteFormValues) => {
-      if (!selected) throw new Error("Немає деталі.")
-      return apiJson<RouteStep[]>(`/api/parts/${selected.id}/route`, {
+    mutationFn: async ({ partId, values }: { partId: number; values: RouteFormValues }) => {
+      return apiJson<RouteStep[]>(`/api/parts/${partId}/route`, {
         method: "PUT",
         headers: authHeaders(token, true),
         body: JSON.stringify(
@@ -549,11 +569,12 @@ export function PartsPage({ token, page }: PageProps) {
         ),
       })
     },
-    onSuccess: async (steps) => {
+    onSuccess: async (steps, { partId }) => {
       toast.success("Маршрут збережено.")
-      setRouteEditing(false)
+      // The user may have opened another part while the save was running.
+      if (selected?.id === partId) setRouteEditing(false)
       setSelected((current) => {
-        if (!current) return current
+        if (current?.id !== partId) return current
         const maxComplexity = steps.reduce<number | null>((max, step) => {
           if (step.complexity == null) return max
           return max == null ? step.complexity : Math.max(max, step.complexity)
@@ -569,8 +590,8 @@ export function PartsPage({ token, page }: PageProps) {
           })),
         }
       })
-      await queryClient.invalidateQueries({ queryKey: ["part-route", selected?.id] })
-      await queryClient.invalidateQueries({ queryKey: ["part-history", selected?.id] })
+      await queryClient.invalidateQueries({ queryKey: ["part-route", partId] })
+      await queryClient.invalidateQueries({ queryKey: ["part-history", partId] })
       await syncPartsPage()
     },
     onError: (error: Error) => toast.error(error.message),
@@ -588,6 +609,7 @@ export function PartsPage({ token, page }: PageProps) {
             <p className="text-muted-foreground leading-snug lg:text-foreground lg:font-medium">
               {row.original.name}
             </p>
+            {row.original.is_active ? null : <Badge variant="secondary">Вимкнена</Badge>}
             <RouteChips steps={row.original.route_preview ?? []} />
           </div>
         ),
@@ -610,13 +632,7 @@ export function PartsPage({ token, page }: PageProps) {
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
-                <DropdownMenuItem
-                  onSelect={() => {
-                    setSelected(row.original)
-                    setRouteEditing(false)
-                    setSimilarOpen(false)
-                  }}
-                >
+                <DropdownMenuItem onSelect={() => openPart(row.original)}>
                   {row.original.is_active ? "Маршрут" : "Переглянути маршрут"}
                 </DropdownMenuItem>
                 {row.original.is_active ? (
@@ -642,7 +658,7 @@ export function PartsPage({ token, page }: PageProps) {
         ),
       },
     ],
-    [activatePartMutation, disablePartMutation],
+    [activatePartMutation, disablePartMutation, openPart],
   )
 
   function nextStepNo() {
@@ -652,6 +668,7 @@ export function PartsPage({ token, page }: PageProps) {
   }
 
   function closeCard() {
+    if (!confirmLeaveRoute()) return
     setSelected(null)
     setRouteEditing(false)
     setSimilarOpen(false)
@@ -664,6 +681,8 @@ export function PartsPage({ token, page }: PageProps) {
     if (match) {
       setOpenedPartSeen(openPartId)
       setSelected(match)
+      setRouteEditing(false)
+      setSimilarOpen(false)
     }
   }
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE))
@@ -684,7 +703,12 @@ export function PartsPage({ token, page }: PageProps) {
 
   return (
     <div className="flex h-[calc(100svh-3.5rem)] min-h-0 w-full flex-col overflow-hidden">
-      <div className="border-border flex shrink-0 flex-col gap-3 border-b px-4 py-3 sm:px-6">
+      <div
+        className={cn(
+          "border-border flex shrink-0 flex-col gap-3 border-b px-4 py-3 sm:px-6",
+          selected ? "max-lg:hidden" : null,
+        )}
+      >
         <div className="flex flex-wrap items-end justify-between gap-4">
           <PageHeading title={page.title} />
           <Button type="button" onClick={() => setEditing("new")}>
@@ -708,6 +732,7 @@ export function PartsPage({ token, page }: PageProps) {
             operations={operationsQuery.data ?? []}
             value={operationFilter}
             allLabel="Усі операції"
+            disabled={catalogTab === "noroute"}
             placeholder="Операція в маршруті"
             ariaLabel="Фільтр за операцією"
             onChange={(value) => {
@@ -735,7 +760,10 @@ export function PartsPage({ token, page }: PageProps) {
 
         <Tabs
           value={catalogTab}
+          // Automatic activation fires again on focus and would ask twice about a draft.
+          activationMode="manual"
           onValueChange={(value) => {
+            if (!confirmLeaveRoute()) return
             const next = value as CatalogTab
             setCatalogTab(next)
             setHasRouteOnly(false)
@@ -772,13 +800,13 @@ export function PartsPage({ token, page }: PageProps) {
         ) : null}
       </div>
 
-      <div
-        className={cn(
-          "grid min-h-0 flex-1 lg:grid-cols-[minmax(0,1.15fr)_minmax(22rem,0.85fr)] lg:grid-rows-none",
-          selected ? "grid-rows-[minmax(0,1fr)_minmax(0,1fr)]" : "grid-rows-1",
-        )}
-      >
-        <section className="flex min-h-0 min-w-0 flex-col border-b lg:border-r lg:border-b-0">
+      <div className="grid min-h-0 flex-1 grid-rows-1 lg:grid-cols-[minmax(0,1.15fr)_minmax(22rem,0.85fr)] lg:grid-rows-none">
+        <section
+          className={cn(
+            "flex min-h-0 min-w-0 flex-col border-b lg:border-r lg:border-b-0",
+            selected ? "max-lg:hidden" : null,
+          )}
+        >
           <div className="min-h-0 flex-1 overflow-auto max-lg:[&_td:first-child]:hidden max-lg:[&_th:first-child]:hidden">
             {partsQuery.isLoading ? (
               <div className="grid gap-3 p-4">
@@ -795,11 +823,7 @@ export function PartsPage({ token, page }: PageProps) {
                 data={parts}
                 emptyMessage="Деталей немає."
                 isRowSelected={(row) => selected?.id === row.original.id}
-                onRowClick={(row) => {
-                  setSelected(row.original)
-                  setRouteEditing(false)
-                  setSimilarOpen(false)
-                }}
+                onRowClick={(row) => openPart(row.original)}
               />
             )}
           </div>
@@ -959,7 +983,14 @@ export function PartsPage({ token, page }: PageProps) {
                   </div>
                   {selected.is_active ? (
                     <div className="border-border flex shrink-0 flex-wrap gap-2 border-t px-4 py-3">
-                      <Button type="button" onClick={() => setRouteEditing(true)}>
+                      <Button
+                        type="button"
+                        onClick={() => {
+                          // An abandoned draft must not follow the user to another part.
+                          routeForm.reset(routeFormValues(routeQuery.data))
+                          setRouteEditing(true)
+                        }}
+                      >
                         Редагувати маршрут
                       </Button>
                       <Button type="button" variant="outline" onClick={() => setEditing(selected)}>
@@ -972,7 +1003,9 @@ export function PartsPage({ token, page }: PageProps) {
                 <Form {...routeForm}>
                   <form
                     className="flex min-h-0 flex-1 flex-col"
-                    onSubmit={routeForm.handleSubmit((values) => saveRouteMutation.mutate(values))}
+                    onSubmit={routeForm.handleSubmit((values) =>
+                      saveRouteMutation.mutate({ partId: selected.id, values }),
+                    )}
                   >
                     <div className="min-h-0 flex-1 overflow-y-auto p-4">
                       <div className="grid gap-3">
