@@ -16,6 +16,13 @@ def insert_role(name: str, code: str) -> int:
         return int(row[0])
 
 
+def role_id_of(code: str) -> int:
+    with psycopg.connect(_db_url(), autocommit=True) as connection:
+        row = connection.execute("SELECT id FROM roles WHERE code = %s", (code,)).fetchone()
+        assert row is not None
+        return int(row[0])
+
+
 def delete_role(role_id: int) -> None:
     with psycopg.connect(_db_url(), autocommit=True) as connection:
         connection.execute("DELETE FROM users WHERE role_id = %s", (role_id,))

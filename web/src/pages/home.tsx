@@ -10,6 +10,7 @@ type Block = { title: string; to?: string }
 const blocks: Record<string, Block[]> = {
   admin: [
     { title: "Люди", to: "/people" },
+    { title: "Професії", to: "/professions" },
     { title: "Операції", to: "/operations" },
     { title: "Виконавці", to: "/assignments" },
     { title: "Деталі", to: "/parts" },
@@ -22,6 +23,7 @@ const blocks: Record<string, Block[]> = {
   ],
   manager: [
     { title: "Люди", to: "/people" },
+    { title: "Професії", to: "/professions" },
     { title: "Операції", to: "/operations" },
     { title: "Виконавці", to: "/assignments" },
     { title: "Деталі", to: "/parts" },
@@ -37,6 +39,8 @@ const blocks: Record<string, Block[]> = {
     { title: "Імпорт", to: "/parts-import" },
     { title: "Техпроцеси" },
   ],
+  mechanic: [{ title: "Поломки" }],
+  storekeeper: [{ title: "Матеріали" }],
 }
 
 export function HomePage({ page }: PageProps) {

@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useState } from "react"
 
 import { queryClient } from "@/api/query-client"
+import { RowAction } from "@/components/row-action"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
@@ -198,36 +199,24 @@ export function OperationsPage({ token, page }: PageProps) {
               {rows.map((operation) => (
                 <TableRow key={operation.id}>
                   <TableCell>{operation.code}</TableCell>
-                  <TableCell>{operation.name}</TableCell>
+                  <TableCell className="min-w-48 whitespace-normal">{operation.name}</TableCell>
                   <TableCell>
                     <Badge variant={operation.is_active ? "secondary" : "outline"}>
                       {operation.is_active ? "Активна" : "Вимкнена"}
                     </Badge>
                   </TableCell>
                   <TableCell className="text-right">
-                    <div className="flex justify-end gap-2">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        aria-label={`Редагувати ${operation.name}`}
-                        onClick={() => openEdit(operation)}
-                      >
-                        Редагувати
-                      </Button>
+                    <div className="flex justify-end gap-1">
+                      <RowAction action="edit" target={operation.name} onClick={() => openEdit(operation)} />
                       {operation.is_active ? (
-                        <Button
-                          type="button"
-                          variant="destructive"
-                          size="sm"
-                          aria-label={`Видалити ${operation.name}`}
+                        <RowAction
+                          action="delete"
+                          target={operation.name}
                           onClick={() => {
                             setError("")
                             setRemoving(operation)
                           }}
-                        >
-                          Видалити
-                        </Button>
+                        />
                       ) : null}
                     </div>
                   </TableCell>

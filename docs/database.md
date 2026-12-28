@@ -1,6 +1,6 @@
 # База даних MES
 
-Схема PostgreSQL 18. Таблиці створює лише Alembic (`api/alembic/`), моделі — `api/app/models.py`. Цей документ описує **поточну** схему після ревізії `0027_parts_import_run_items`. Жива база `mes` і тестова `mes_test` мають ту саму структуру.
+Схема PostgreSQL 18. Таблиці створює лише Alembic (`api/alembic/`), моделі — `api/app/models.py`. Цей документ описує **поточну** схему після ревізії `0028_roles_professions`. Жива база `mes` і тестова `mes_test` мають ту саму структуру.
 
 Діаграми нижче — Mermaid ER. Їх малює GitHub і перегляд Markdown у редакторі. Повний розбір кожної таблиці йде після діаграм.
 
@@ -19,7 +19,7 @@
 
 | Група | Таблиці |
 |---|---|
-| Люди і ролі | `roles`, `users`, `user_operations` |
+| Люди і ролі | `roles`, `professions`, `users`, `user_operations` |
 | Довідник | `operations`, `parts`, `part_route_steps` |
 | Наряди | `orders`, `order_steps`, `order_step_assignees`, `order_step_exclusions` |
 | Черга і скасування | `executor_queue_items`, `operator_undo` |
@@ -34,6 +34,7 @@
 ```mermaid
 erDiagram
     roles ||--o{ users : "role_id"
+    professions |o--o{ users : "profession_id"
     users ||--o{ user_operations : "user_id CASCADE"
     operations ||--o{ user_operations : "operation_id"
     parts ||--o{ part_route_steps : "part_id CASCADE"
@@ -74,16 +75,23 @@ erDiagram
         varchar code UK
         varchar name UK
     }
+    professions {
+        int id PK
+        varchar name UK
+        boolean is_active
+    }
     users {
         int id PK
         varchar surname
         varchar name
+        varchar patronymic
         varchar phone
         varchar employee_code UK
         int role_id FK
         varchar status
         varchar absence
         int qualification_level
+        int profession_id FK
     }
     user_operations {
         int user_id PK_FK
@@ -96,11 +104,12 @@ erDiagram
         boolean is_active
     }
     roles ||--o{ users : "одна поточна роль"
+    professions |o--o{ users : "одна професія"
     users ||--o{ user_operations : "призначені операції"
     operations ||--o{ user_operations : ""
 ```
 
-Одна людина — одна роль (`users.role_id`). Код ролі стабільний (`admin`, `manager`, `technologist`, `executor`); назва лише напис. Навички — пари «людина + операція» в `user_operations`. Рівень кваліфікації лежить на людині (`qualification_level` 1–5), не на парі.
+Одна людина — одна роль (`users.role_id`). Код ролі стабільний, назва лише напис. Професія (`users.profession_id`) на доступ не впливає. Навички — пари «людина + операція» в `user_operations`. Рівень кваліфікації лежить на людині (`qualification_level` 1–5), не на парі.
 
 ## Довідник деталей і маршрутів
 
@@ -261,6 +270,7 @@ erDiagram
 | Звідки | Колонка | Куди | ON DELETE | Обов’язковий |
 |---|---|---|---|---|
 | `users` | `role_id` | `roles.id` | NO ACTION | так |
+| `users` | `profession_id` | `professions.id` | NO ACTION | ні |
 | `user_operations` | `user_id` | `users.id` | CASCADE | так |
 | `user_operations` | `operation_id` | `operations.id` | NO ACTION | так |
 | `part_route_steps` | `part_id` | `parts.id` | CASCADE | так |
@@ -291,7 +301,7 @@ erDiagram
 
 ### `roles` — довідник ролей
 
-Стартові чотири рядки сіє міграція `0001`, коди додає `0010` / `0011`.
+Стартові чотири рядки сіє міграція `0001`, коди додає `0010` / `0011`. `0028` перейменовує `manager` на «Начальник цеху» і додає дев’ять цехових ролей; їхній `id` видає база, тому шукай роль за `code`.
 
 | Колонка | Тип | Null | Зміст |
 |---|---|---|---|
@@ -309,11 +319,39 @@ erDiagram
 | id | code | name |
 |---|---|---|
 | 1 | `admin` | Адмін |
-| 2 | `manager` | Менеджер |
+| 2 | `manager` | Начальник цеху |
 | 3 | `technologist` | Технолог |
 | 4 | `executor` | Виконавець |
+| — | `deputy_manager` | Заступник начальника цеху |
+| — | `master_1` | Майстер 1 |
+| — | `master_2` | Майстер 2 |
+| — | `master_3` | Майстер 3 |
+| — | `work_distributor` | Розподілювач робіт |
+| — | `dispatcher` | Диспетчер |
+| — | `mechanic` | Механік |
+| — | `storekeeper_1` | Комірник 1 |
+| — | `storekeeper_2` | Комірник 2 |
 
 Зв’язки: одна роль → багато людей. Роль з людьми база не видалить.
+
+### `professions` — довідник професій
+
+Стартових рядків немає, довідник ведуть на сторінці «Професії».
+
+| Колонка | Тип | Null | Типово | Зміст |
+|---|---|---|---|---|
+| `id` | identity | ні | | номер |
+| `name` | varchar(200) | ні | | назва |
+| `is_active` | boolean | ні | `true` | вимкнену не призначають, але в людей вона лишається |
+| `created_at` | timestamptz | ні | `now()` | створення |
+| `updated_at` | timestamptz | ні | `now()` | остання зміна |
+
+| Обмеження | Правило |
+|---|---|
+| PK | `id` |
+| UNIQUE INDEX `uq_professions_name` | `lower(name)` |
+
+Професію, яку має хоч одна людина, база не видалить.
 
 ### `users` — люди
 
@@ -322,12 +360,14 @@ erDiagram
 | `id` | identity | ні | | номер |
 | `surname` | varchar(200) | ні | | прізвище |
 | `name` | varchar(200) | ні | | ім’я; порожній рядок, якщо не вказали |
-| `phone` | varchar(32) | ні | | один номер `+380` і 9 цифр; **може повторюватися** |
+| `patronymic` | varchar(200) | ні | `''` | по батькові |
+| `phone` | varchar(32) | ні | | один номер `+380` і 9 цифр або порожній рядок; **може повторюватися** |
 | `employee_code` | varchar(9) | ні | | код входу і сканування, унікальний і серед вимкнених |
 | `role_id` | integer | ні | | FK → `roles.id` |
 | `status` | varchar(16) | ні | | `active` або `disabled` |
 | `absence` | varchar(16) | ні | `none` | `none` на роботі, `vacation` відпустка, `sick` лікарняний |
 | `qualification_level` | integer | так | | 1–5 для виконавця; у інших ролей може лишатися зі старого призначення |
+| `profession_id` | integer | так | | FK → `professions.id` |
 
 | Обмеження | Правило |
 |---|---|
@@ -337,6 +377,7 @@ erDiagram
 | CHECK `ck_users_absence` | `absence IN ('none', 'vacation', 'sick')` |
 | CHECK `ck_users_qualification_level` | `NULL` або 1…5 |
 | FK | `role_id` → `roles.id` |
+| FK `fk_users_profession_id` | `profession_id` → `professions.id` |
 
 Індексів крім PK і унікального коду немає. Формат телефону й діапазон коду (6–9 символів) перевіряє API, не CHECK.
 
@@ -662,7 +703,7 @@ erDiagram
 
 ### `alembic_version` — службова
 
-Один рядок, колонка `version_num varchar(32)`, PK. Зараз: `0027_parts_import_run_items`. Продукт цю таблицю не читає; її веде Alembic при старті контейнера API.
+Один рядок, колонка `version_num varchar(32)`, PK. Зараз: `0028_roles_professions`. Продукт цю таблицю не читає; її веде Alembic при старті контейнера API.
 
 ### `orders_number_seq` — послідовність номерів
 
@@ -697,5 +738,6 @@ erDiagram
 | `0023` … `0025` | призначення кроку, черга, `operator_undo`, виключення передачі |
 | `0026` | `orders.dispatch_note` |
 | `0027` | списки деталей у `parts_import_runs` |
+| `0028` | `professions`, по батькові й професія людини, цехові ролі |
 
 Після нової міграції оновіть цей файл: таблиці, колонки, ключі й діаграми мають збігатися з `alembic upgrade head`.

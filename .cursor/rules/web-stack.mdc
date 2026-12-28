@@ -5,7 +5,7 @@ alwaysApply: true
 
 # Стек web (дані й форми)
 
-Нові й змінені екрани в `web/` пиши як на сторінці «Виконавці» (`web/src/pages/assignments.tsx`), не як старий ручний `fetch` у `people.tsx`. UI-примітиви — окреме правило `shadcn-ui.mdc`; каркас і реєстр — `roles.mdc`.
+Нові й змінені екрани в `web/` пиши як на сторінці «Виконавці» (`web/src/pages/assignments.tsx`) чи «Люди» (`web/src/pages/people.tsx`), без ручного `fetch` і `useState` для даних сервера. UI-примітиви — окреме правило `shadcn-ui.mdc`; каркас і реєстр — `roles.mdc`.
 
 ## HTTP і типи
 

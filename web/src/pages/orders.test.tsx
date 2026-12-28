@@ -25,9 +25,13 @@ const props: PageProps = {
     status: "active",
     absence: "none",
     qualification_level: null,
+    patronymic: "",
+    profession_id: null,
+    profession_name: null,
   },
   page,
   sessionRoutes: [],
+  sessionPages: [],
   onLogout: () => {},
 }
 

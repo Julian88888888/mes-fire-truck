@@ -50,6 +50,7 @@ function Session() {
     void fetch("/api/me", { headers: authHeaders(token) }).then(async (response) => {
       if (cancelled) return
       if (!response.ok) {
+        queryClient.clear()
         sessionStorage.removeItem("mes-token")
         setToken(null)
         setReady(true)
@@ -66,6 +67,8 @@ function Session() {
   }, [token, me])
 
   function enter(nextToken: string, user: Person, nextPages: AppPage[]) {
+    // Кеш спільний для вкладки: дані попередньої людини новій не показуємо.
+    queryClient.clear()
     sessionStorage.setItem("mes-token", nextToken)
     setToken(nextToken)
     setMe(user)
@@ -74,6 +77,7 @@ function Session() {
   }
 
   function logout() {
+    queryClient.clear()
     sessionStorage.removeItem("mes-token")
     setToken(null)
     setMe(null)
@@ -93,6 +97,7 @@ function Session() {
         me={me}
         page={page}
         sessionRoutes={pages.flatMap((item) => item.routes ?? [])}
+        sessionPages={pages.map((item) => item.id)}
         onLogout={logout}
       />
     </AppShell>

@@ -562,6 +562,277 @@
         }
       }
     },
+    "/api/professions": {
+      "get": {
+        "summary": "List Professions",
+        "operationId": "list_professions_api_professions_get",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ProfessionOut"
+                  },
+                  "title": "Response List Professions Api Professions Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Create Profession",
+        "operationId": "create_profession_api_professions_post",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfessionCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfessionOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/professions/{profession_id}": {
+      "put": {
+        "summary": "Update Profession",
+        "operationId": "update_profession_api_professions__profession_id__put",
+        "parameters": [
+          {
+            "name": "profession_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Profession Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfessionUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfessionOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Delete Profession",
+        "operationId": "delete_profession_api_professions__profession_id__delete",
+        "parameters": [
+          {
+            "name": "profession_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Profession Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/users/profession": {
+      "put": {
+        "summary": "Assign Profession",
+        "operationId": "assign_profession_api_users_profession_put",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfessionAssignIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfessionAssignOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/parts/import/preview": {
       "post": {
         "summary": "Preview Parts Import",
@@ -3685,12 +3956,23 @@
             "type": "string",
             "title": "Name"
           },
+          "patronymic": {
+            "type": "string",
+            "title": "Patronymic"
+          },
           "phone": {
             "type": "string",
             "title": "Phone"
           },
           "employee_code": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Employee Code"
           },
           "role_id": {
@@ -3729,6 +4011,28 @@
             ],
             "title": "Qualification Level"
           },
+          "profession_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profession Id"
+          },
+          "profession_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profession Name"
+          },
           "pages": {
             "items": {
               "$ref": "#/components/schemas/PageOut"
@@ -3742,6 +4046,7 @@
           "id",
           "surname",
           "name",
+          "patronymic",
           "phone",
           "employee_code",
           "role_id",
@@ -3749,6 +4054,8 @@
           "status",
           "absence",
           "qualification_level",
+          "profession_id",
+          "profession_name",
           "pages"
         ],
         "title": "MeOut"
@@ -5591,6 +5898,122 @@
         ],
         "title": "PartsImportStepOut"
       },
+      "ProfessionAssignIn": {
+        "properties": {
+          "user_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "User Ids"
+          },
+          "profession_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profession Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "user_ids",
+          "profession_id"
+        ],
+        "title": "ProfessionAssignIn"
+      },
+      "ProfessionAssignOut": {
+        "properties": {
+          "changed": {
+            "type": "integer",
+            "title": "Changed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "changed"
+        ],
+        "title": "ProfessionAssignOut"
+      },
+      "ProfessionCreate": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "ProfessionCreate"
+      },
+      "ProfessionOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "is_active": {
+            "type": "boolean",
+            "title": "Is Active"
+          },
+          "people_count": {
+            "type": "integer",
+            "title": "People Count"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "is_active",
+          "people_count"
+        ],
+        "title": "ProfessionOut"
+      },
+      "ProfessionUpdate": {
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "is_active": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Active"
+          }
+        },
+        "type": "object",
+        "title": "ProfessionUpdate"
+      },
       "RoleOut": {
         "properties": {
           "id": {
@@ -5773,11 +6196,17 @@
             "title": "Name",
             "default": ""
           },
+          "patronymic": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Patronymic",
+            "default": ""
+          },
           "phone": {
             "type": "string",
             "maxLength": 32,
-            "minLength": 1,
-            "title": "Phone"
+            "title": "Phone",
+            "default": ""
           },
           "role_id": {
             "type": "integer",
@@ -5802,12 +6231,22 @@
               }
             ],
             "title": "Qualification Level"
+          },
+          "profession_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profession Id"
           }
         },
         "type": "object",
         "required": [
           "surname",
-          "phone",
           "role_id"
         ],
         "title": "UserCreate"
@@ -5826,12 +6265,23 @@
             "type": "string",
             "title": "Name"
           },
+          "patronymic": {
+            "type": "string",
+            "title": "Patronymic"
+          },
           "phone": {
             "type": "string",
             "title": "Phone"
           },
           "employee_code": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Employee Code"
           },
           "role_id": {
@@ -5869,6 +6319,28 @@
               }
             ],
             "title": "Qualification Level"
+          },
+          "profession_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profession Id"
+          },
+          "profession_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profession Name"
           }
         },
         "type": "object",
@@ -5876,13 +6348,16 @@
           "id",
           "surname",
           "name",
+          "patronymic",
           "phone",
           "employee_code",
           "role_id",
           "role_name",
           "status",
           "absence",
-          "qualification_level"
+          "qualification_level",
+          "profession_id",
+          "profession_name"
         ],
         "title": "UserOut"
       },
@@ -5954,6 +6429,18 @@
             ],
             "title": "Name"
           },
+          "patronymic": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Patronymic"
+          },
           "phone": {
             "anyOf": [
               {
@@ -5976,6 +6463,17 @@
               }
             ],
             "title": "Qualification Level"
+          },
+          "profession_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profession Id"
           }
         },
         "type": "object",
