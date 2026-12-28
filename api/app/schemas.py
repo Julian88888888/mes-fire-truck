@@ -28,7 +28,7 @@ class UserOut(BaseModel):
     name: str
     patronymic: str
     phone: str
-    employee_code: str
+    employee_code: str | None
     role_id: int
     role_name: str
     status: Literal["active", "disabled"]
@@ -55,8 +55,8 @@ class ProfessionCreate(BaseModel):
 
 
 class ProfessionUpdate(BaseModel):
-    name: str = Field(min_length=1, max_length=200)
-    is_active: bool
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    is_active: bool | None = None
 
 
 class ProfessionOut(BaseModel):

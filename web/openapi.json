@@ -3965,7 +3965,14 @@
             "title": "Phone"
           },
           "employee_code": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Employee Code"
           },
           "role_id": {
@@ -5980,21 +5987,31 @@
       "ProfessionUpdate": {
         "properties": {
           "name": {
-            "type": "string",
-            "maxLength": 200,
-            "minLength": 1,
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Name"
           },
           "is_active": {
-            "type": "boolean",
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Is Active"
           }
         },
         "type": "object",
-        "required": [
-          "name",
-          "is_active"
-        ],
         "title": "ProfessionUpdate"
       },
       "RoleOut": {
@@ -6257,7 +6274,14 @@
             "title": "Phone"
           },
           "employee_code": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Employee Code"
           },
           "role_id": {

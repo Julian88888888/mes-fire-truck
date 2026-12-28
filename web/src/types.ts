@@ -6,7 +6,8 @@ export type Person = {
   name: string
   patronymic: string
   phone: string
-  employee_code: string
+  /** null — код адміна, якого сервер не показує. */
+  employee_code: string | null
   role_id: number
   role_name: string
   status: "active" | "disabled"
@@ -60,5 +61,7 @@ export type PageProps = {
   me: Person
   page: AppPage
   sessionRoutes: string[]
+  /** Ідентифікатори сторінок, які відкриває роль. */
+  sessionPages: string[]
   onLogout: () => void
 }

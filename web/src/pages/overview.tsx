@@ -56,13 +56,15 @@ function KpiLink({
   failed = false,
   tone = "default",
 }: {
-  to: string
+  /** Без адреси картка лишається звичайним лічильником. */
+  to?: string
   label: string
   value: string
   hint: string
   failed?: boolean
   tone?: "default" | "danger"
 }) {
+  if (!to) return <KpiStat label={label} value={value} hint={hint} failed={failed} tone={tone} />
   return (
     <Link to={to} aria-label={`${label}: ${value}`} className="block h-full">
       <Card size="sm" className="h-full transition-colors hover:bg-chart-hover">
@@ -111,7 +113,9 @@ function KpiStat({
   )
 }
 
-export function OverviewPage({ token, page }: PageProps) {
+export function OverviewPage({ token, page, sessionPages }: PageProps) {
+  // parts.list є і без сторінки «Деталі», тому дивимося на саму сторінку.
+  const partsLink = (path: string) => (sessionPages.includes("parts") ? path : undefined)
   const headers = { headers: authHeaders(token) }
   const withRouteQuery = useQuery({
     queryKey: ["overview", "parts", "true"],
@@ -175,14 +179,14 @@ export function OverviewPage({ token, page }: PageProps) {
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <KpiLink
-          to="/parts?has_route=true"
+          to={partsLink("/parts?has_route=true")}
           label="З маршрутом"
           value={countText(withRoute)}
           hint="Активні деталі з операціями"
           failed={withRouteQuery.isError}
         />
         <KpiLink
-          to="/parts?has_route=false"
+          to={partsLink("/parts?has_route=false")}
           label="Без маршруту"
           value={countText(withoutRoute)}
           hint="Ще без техпроцесу"
@@ -190,7 +194,7 @@ export function OverviewPage({ token, page }: PageProps) {
           failed={withoutRouteQuery.isError}
         />
         <KpiLink
-          to="/parts"
+          to={partsLink("/parts")}
           label="Деталі"
           value={countText(partsTotal)}
           hint="Усі активні в довіднику"

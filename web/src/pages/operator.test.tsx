@@ -30,6 +30,7 @@ const props: PageProps = {
   },
   page,
   sessionRoutes: [],
+  sessionPages: [],
   onLogout: () => {},
 }
 

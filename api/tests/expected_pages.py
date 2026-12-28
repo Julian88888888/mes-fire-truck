@@ -35,6 +35,7 @@ ADMIN_PAGES = [
         "routes": [
             "professions.list",
             "roles.list",
+            "users.admins",
             "users.create",
             "users.delete",
             "users.history",

@@ -1,4 +1,8 @@
+import asyncio
+
+import psycopg
 import pytest
+from app.settings import get_settings
 from tests.helpers import insert_user, role_id_of
 
 
@@ -150,3 +154,92 @@ async def test_only_shop_managers_keep_the_directory(client, role, allowed) -> N
     )
     codes = (listed.status_code, created.status_code, bulk.status_code)
     assert codes == ((200, 201, 200) if allowed else (403, 403, 403))
+
+
+@pytest.mark.asyncio
+async def test_update_changes_only_the_sent_field(client, admin) -> None:
+    turner = await create(client, admin, "Токар")
+    url = f"/api/professions/{turner['id']}"
+    disabled = await client.put(url, headers=admin, json={"is_active": False})
+    assert disabled.status_code == 200
+    # Хто тримає старий список, надсилає лише назву: вимкнення лишається.
+    renamed = await client.put(url, headers=admin, json={"name": "Токар-універсал"})
+    assert (renamed.json()["name"], renamed.json()["is_active"]) == ("Токар-універсал", False)
+    enabled = await client.put(url, headers=admin, json={"is_active": True})
+    assert (enabled.json()["name"], enabled.json()["is_active"]) == ("Токар-універсал", True)
+    for body in ({}, {"name": None}, {"is_active": None}, {"name": "Інша", "is_active": None}):
+        assert (await client.put(url, headers=admin, json=body)).status_code == 422
+    listed = (await client.get("/api/professions", headers=admin)).json()
+    assert [(row["name"], row["is_active"]) for row in listed] == [("Токар-універсал", True)]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "change",
+    [
+        "DELETE FROM professions WHERE id = %s",
+        "UPDATE professions SET is_active = false WHERE id = %s",
+    ],
+)
+@pytest.mark.parametrize("way", ["create", "patch", "bulk"])
+async def test_profession_removed_during_assignment_is_rejected(client, admin, change, way) -> None:
+    turner = await create(client, admin, "Токар")
+    person = await add_person(client, admin, "Горбань")
+    fields = {"profession_id": turner["id"]}
+    url = get_settings().alembic_database_url.replace("+psycopg", "", 1)
+    with psycopg.connect(url) as other:
+        # Так само, як _profession_or_404 в API.
+        other.execute("SELECT 1 FROM professions WHERE id = %s FOR UPDATE", (turner["id"],))
+        other.execute(change, (turner["id"],))
+        if way == "create":
+            call = client.post(
+                "/api/users",
+                headers=admin,
+                json={"surname": "Рой", "role_id": role_id_of("master_1"), **fields},
+            )
+        elif way == "patch":
+            call = client.patch(f"/api/users/{person['id']}", headers=admin, json=fields)
+        else:
+            call = client.put(
+                "/api/users/profession", headers=admin, json={"user_ids": [person["id"]], **fields}
+            )
+        request = asyncio.create_task(call)
+        await asyncio.sleep(0.5)
+        assert not request.done()
+        other.commit()
+        denied = await request
+    assert denied.status_code == 422
+    assert denied.json()["detail"] == "Оберіть професію зі списку."
+    people = (await client.get("/api/users", headers=admin)).json()
+    assert [row["profession_id"] for row in people] == [None, None]
+
+
+@pytest.mark.asyncio
+async def test_delete_waits_for_a_running_assignment(client, admin) -> None:
+    turner = await create(client, admin, "Токар")
+    person = await add_person(client, admin, "Горбань")
+    url = get_settings().alembic_database_url.replace("+psycopg", "", 1)
+    with psycopg.connect(url) as other:
+        other.execute(
+            "SELECT 1 FROM professions WHERE id = %s FOR KEY SHARE", (turner["id"],)
+        )
+        other.execute(
+            "UPDATE users SET profession_id = %s WHERE id = %s", (turner["id"], person["id"])
+        )
+        request = asyncio.create_task(
+            client.delete(f"/api/professions/{turner['id']}", headers=admin)
+        )
+        await asyncio.sleep(0.5)
+        assert not request.done()
+        other.commit()
+        denied = await request
+    assert denied.status_code == 409
+
+
+@pytest.mark.asyncio
+async def test_taken_code_is_retried_with_the_same_profession(client, admin, monkeypatch) -> None:
+    turner = await create(client, admin, "Токар")
+    codes = iter(["ADMIN1", "000777"])
+    monkeypatch.setattr("app.main.next_employee_code", lambda _codes: next(codes))
+    person = await add_person(client, admin, "Горбань", profession_id=turner["id"])
+    assert (person["employee_code"], person["profession_name"]) == ("000777", "Токар")

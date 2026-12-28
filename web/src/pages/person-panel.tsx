@@ -44,7 +44,7 @@ import { canonicalPhone, formatPhone, nationalDigits } from "@/phone"
 import type { Assignment, Operation, Person, Role } from "@/types"
 
 import { assignmentPayload, OperationChoices, withAssignedOperations } from "./operation-choices"
-import { absenceLabel, fullName, NO_PROFESSION, statusLabel } from "./people-list"
+import { absenceLabel, codeLabel, fullName, NO_PROFESSION, statusLabel } from "./people-list"
 import { PersonHistory } from "./person-history"
 import { SearchCombobox } from "./search-combobox"
 
@@ -131,6 +131,7 @@ export function PersonPanel({
   professions,
   mine = false,
   canEdit,
+  canManageAdmins,
   canAssign,
   canHistory,
   hasNext = false,
@@ -148,6 +149,7 @@ export function PersonPanel({
   professions: Profession[]
   mine?: boolean
   canEdit: boolean
+  canManageAdmins: boolean
   canAssign: boolean
   canHistory: boolean
   hasNext?: boolean
@@ -158,6 +160,8 @@ export function PersonPanel({
 }) {
   const queryClient = useQueryClient()
   const [saved, setSaved] = useState(person)
+  /** Значення при відкритті плюс уже збережене тут: з ними порівнюємо форму. */
+  const [baseline, setBaseline] = useState(person && personValues(person))
   const [operationIds, setOperationIds] = useState<number[] | null>(null)
   const [formRound, setFormRound] = useState(0)
   const [confirmClose, setConfirmClose] = useState(false)
@@ -268,7 +272,7 @@ export function PersonPanel({
       }
     }
     toast.success(
-      `${fullName(created)}: додано. Код для входу ${created.employee_code}.`,
+      `${fullName(created)}: додано. Код для входу ${codeLabel(created)}.`,
       toastPlace,
     )
     onCreated(created, { openCard: false, keepOpen: another })
@@ -294,23 +298,39 @@ export function PersonPanel({
       setSaved(current)
       onChanged(current)
     }
-    const before = personValues(target)
+    let before = baseline ?? personValues(target)
+    // Після часткового збереження повтор не має прийняти чужу зміну за свою.
+    const accept = (written: Partial<FormValues>) => {
+      before = { ...before, ...written }
+      setBaseline(before)
+    }
     try {
       // API змінює стан, роль і відсутність окремо, і лише в активної людини.
       if (before.status === "disabled" && values.status === "active") {
         await patch({ status: "active" })
+        accept({ status: "active" })
       }
-      if (values.roleId !== before.roleId) await patch({ role_id: Number(values.roleId) })
+      if (values.roleId !== before.roleId) {
+        await patch({ role_id: Number(values.roleId) })
+        accept({ roleId: values.roleId })
+      }
       const identity = identityChanges(before, values)
       const levelChanged = executor && values.level !== before.level
       if (Object.keys(identity).length > 0 || levelChanged) {
         await patch(
-          executor ? { ...identity, qualification_level: Number(values.level) } : identity,
+          levelChanged ? { ...identity, qualification_level: Number(values.level) } : identity,
         )
+        accept({
+          ...values,
+          level: executor ? values.level : before.level,
+          status: before.status,
+          absence: before.absence,
+        })
       }
       if (operationsChanged && showOperations) await saveOperations(target.id, selectedIds)
-      if (values.status === "active" && values.absence !== current.absence) {
+      if (values.status === "active" && values.absence !== before.absence) {
         await patch({ absence: values.absence })
+        accept({ absence: values.absence })
       }
       if (before.status === "active" && values.status === "disabled") {
         await patch({ status: "disabled" })
@@ -352,7 +372,7 @@ export function PersonPanel({
                   <ul className="mt-1 grid max-h-32 gap-1 overflow-y-auto">
                     {namesakes.map((item) => (
                       <li key={item.id}>
-                        {fullName(item)} · {item.employee_code} · {item.role_name} ·{" "}
+                        {fullName(item)} · {codeLabel(item)} · {item.role_name} ·{" "}
                         {statusLabel[item.status]}
                       </li>
                     ))}
@@ -404,17 +424,28 @@ export function PersonPanel({
               form={form}
               name="roleId"
               label="Роль"
-              disabled={mine || stillDisabled}
-              options={roles.map((role) => ({ value: String(role.id), label: role.name }))}
+              disabled={!canEdit || mine || stillDisabled}
+              options={roles
+                .filter(
+                  (role) =>
+                    canManageAdmins || role.code !== "admin" || role.id === saved?.role_id,
+                )
+                .map((role) => ({ value: String(role.id), label: role.name }))}
             />
             {executor ? (
-              <ChoiceInput form={form} name="level" label="Рівень кваліфікації" options={levels} />
+              <ChoiceInput
+                form={form}
+                name="level"
+                label="Рівень кваліфікації"
+                disabled={!canEdit}
+                options={levels}
+              />
             ) : null}
             <ChoiceInput
               form={form}
               name="status"
               label="Стан"
-              disabled={mine}
+              disabled={!canEdit || mine}
               options={labelOptions(statusLabel)}
             />
             {saved ? (
@@ -422,7 +453,7 @@ export function PersonPanel({
                 form={form}
                 name="absence"
                 label="Сьогодні"
-                disabled={status === "disabled"}
+                disabled={!canEdit || status === "disabled"}
                 options={labelOptions(absenceLabel)}
               />
             ) : null}
@@ -489,7 +520,7 @@ export function PersonPanel({
             <SheetTitle>{saved ? fullName(saved) : "Нова людина"}</SheetTitle>
             <SheetDescription>
               {saved
-                ? `Код ${saved.employee_code} · ${saved.profession_name ?? "без професії"}`
+                ? `Код ${codeLabel(saved)} · ${saved.profession_name ?? "без професії"}`
                 : "Код для входу поставить сервер."}
             </SheetDescription>
           </SheetHeader>

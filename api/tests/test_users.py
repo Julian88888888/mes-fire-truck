@@ -545,16 +545,50 @@ async def test_edit_rejects_empty_surname(client, admin) -> None:
 
 
 @pytest.mark.asyncio
-async def test_executor_edit_requires_qualification(client, admin) -> None:
-    created = await client.post("/api/users", headers=admin, json=person())
-    user_id = created.json()["id"]
+async def test_executor_edit_keeps_the_level_that_was_not_sent(client, admin) -> None:
+    created = await client.post("/api/users", headers=admin, json=person(qualification_level=2))
+    url = f"/api/users/{created.json()['id']}"
+    # Поки в одного керівника відкрита картка, інший підвищує рівень.
+    raised = await client.patch(url, headers=admin, json={"qualification_level": 4})
+    assert raised.json()["qualification_level"] == 4
+    saved = await client.patch(url, headers=admin, json={"phone": "0509998877"})
+    assert saved.status_code == 200
+    assert saved.json()["phone"] == "+380509998877"
+    assert saved.json()["qualification_level"] == 4
+    history = (await client.get(f"{url}/history", headers=admin)).json()
+    assert [row["field"] for row in history] == ["phone", "qualification_level", ""]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("level", [None, 0, 6])
+async def test_executor_edit_rejects_a_wrong_level(client, admin, level) -> None:
+    created = await client.post("/api/users", headers=admin, json=person(qualification_level=2))
     response = await client.patch(
-        f"/api/users/{user_id}",
+        f"/api/users/{created.json()['id']}",
         headers=admin,
-        json={"surname": "Новак"},
+        json={"surname": "Новак", "qualification_level": level},
     )
     assert response.status_code == 422
     assert response.json()["detail"] == "Вкажіть рівень кваліфікації."
+    row = (await client.get("/api/users", headers=admin)).json()[0]
+    assert (row["surname"], row["qualification_level"]) == ("Коваленко", 2)
+
+
+@pytest.mark.asyncio
+async def test_executor_without_a_level_must_get_one(client, admin) -> None:
+    created = await client.post(
+        "/api/users", headers=admin, json=person(role_id=role_id_of("master_1"))
+    )
+    url = f"/api/users/{created.json()['id']}"
+    executor = await client.patch(url, headers=admin, json={"role_id": 4})
+    assert executor.json()["qualification_level"] is None
+    denied = await client.patch(url, headers=admin, json={"surname": "Новак"})
+    assert denied.status_code == 422
+    assert denied.json()["detail"] == "Вкажіть рівень кваліфікації."
+    saved = await client.patch(
+        url, headers=admin, json={"surname": "Новак", "qualification_level": 3}
+    )
+    assert (saved.json()["surname"], saved.json()["qualification_level"]) == ("Новак", 3)
 
 
 @pytest.mark.asyncio

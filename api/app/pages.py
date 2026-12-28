@@ -1,5 +1,7 @@
 from dataclasses import dataclass
 
+ADMIN_ROLE = "admin"
+
 
 @dataclass(frozen=True)
 class Page:
@@ -106,10 +108,12 @@ _PART_IMPORT_ROUTES = frozenset(
         "parts.import.template",
     }
 )
+# users.admins — не маршрут, а право: надавати роль адміна, змінювати адмінів і бачити їхні коди.
 _PEOPLE_ADMIN = frozenset(
     {
         "roles.list",
         "users.list",
+        "users.admins",
         "users.create",
         "users.update",
         "users.delete",

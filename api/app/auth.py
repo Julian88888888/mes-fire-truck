@@ -45,6 +45,10 @@ def require_route(route_id: str):
     return checker
 
 
+def manages_admins(user: User) -> bool:
+    return allows(user.role.code, "users.admins")
+
+
 async def _user_from_header(authorization: str | None, session: AsyncSession) -> User | None:
     if authorization is None or not authorization.lower().startswith("bearer "):
         return None

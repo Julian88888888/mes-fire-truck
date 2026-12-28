@@ -35,6 +35,7 @@ import type { PageProps, Person, Role } from "@/types"
 
 import { PageHeading } from "./heading"
 import {
+  codeLabel,
   fullName,
   nextIncomplete,
   NO_PROFESSION,
@@ -73,6 +74,7 @@ export function PeoplePage({ token, me, page, sessionRoutes }: PageProps) {
   const routes = page.routes ?? []
   const canCreate = routes.includes("users.create")
   const canUpdate = routes.includes("users.update")
+  const canManageAdmins = routes.includes("users.admins")
   const canDelete = routes.includes("users.delete")
   const canHistory = routes.includes("users.history")
   const canAssign =
@@ -115,9 +117,19 @@ export function PeoplePage({ token, me, page, sessionRoutes }: PageProps) {
     sort,
     grouped,
   })
+  // Поки ролі не завантажено, нікого не вважаємо доступним для змін.
+  const canEditPerson = (person: Person) =>
+    canUpdate &&
+    (canManageAdmins ||
+      (roles.find((role) => role.id === person.role_id)?.code ?? "admin") !== "admin")
+  const editable = visible.filter(canEditPerson)
   // Масова дія зачіпає лише рядки, які людина бачить після фільтрів.
-  const selected = visible.filter((person) => selectedIds.includes(person.id))
-  const allSelected = visible.length > 0 && selected.length === visible.length
+  const selected = editable.filter((person) => selectedIds.includes(person.id))
+  const allSelected = editable.length > 0 && selected.length === editable.length
+  const bulkProfession = professions.find(
+    (item) => item.is_active && String(item.id) === bulkProfessionId,
+  )
+  const bulkReady = bulkProfessionId === "" || bulkProfession !== undefined
   const groupSizes = new Map<number | null, number>()
   for (const person of visible) {
     const key = person.profession_id ?? null
@@ -130,8 +142,13 @@ export function PeoplePage({ token, me, page, sessionRoutes }: PageProps) {
 
   function setPeople(change: (current: Person[]) => Person[]) {
     // Відповідь старого запиту не має перекрити щойно збережене.
-    void queryClient.cancelQueries({ queryKey: ["people"] })
-    queryClient.setQueryData<Person[]>(["people"], (current) => change(current ?? []))
+    const cancelled = queryClient.cancelQueries({ queryKey: ["people"] })
+    if (queryClient.getQueryData(["people"]) === undefined) {
+      // Змінювати ще нічого: беремо весь список із сервера.
+      void cancelled.then(() => queryClient.invalidateQueries({ queryKey: ["people"] }))
+    } else {
+      queryClient.setQueryData<Person[]>(["people"], (current) => current && change(current))
+    }
     refreshRelated()
   }
 
@@ -208,9 +225,10 @@ export function PeoplePage({ token, me, page, sessionRoutes }: PageProps) {
             header: () => (
               <Checkbox
                 aria-label="Вибрати всіх"
+                disabled={editable.length === 0}
                 checked={allSelected}
                 onCheckedChange={(checked) =>
-                  setSelectedIds(checked === true ? visible.map((person) => person.id) : [])
+                  setSelectedIds(checked === true ? editable.map((person) => person.id) : [])
                 }
               />
             ),
@@ -218,7 +236,8 @@ export function PeoplePage({ token, me, page, sessionRoutes }: PageProps) {
               <div className="flex" onClick={(event) => event.stopPropagation()}>
                 <Checkbox
                   aria-label={`Вибрати ${fullName(row.original)}`}
-                  checked={selectedIds.includes(row.original.id)}
+                  disabled={!canEditPerson(row.original)}
+                  checked={canEditPerson(row.original) && selectedIds.includes(row.original.id)}
                   onCheckedChange={(checked) =>
                     setSelectedIds((current) =>
                       checked === true
@@ -246,7 +265,7 @@ export function PeoplePage({ token, me, page, sessionRoutes }: PageProps) {
               )}
             </p>
             <p className="text-muted-foreground text-xs">
-              {person.employee_code} ·{" "}
+              {codeLabel(person)} ·{" "}
               {person.profession_name ?? <span className="text-destructive">немає професії</span>}
             </p>
           </div>
@@ -295,7 +314,7 @@ export function PeoplePage({ token, me, page, sessionRoutes }: PageProps) {
                 onClick={() => setPanel({ personId: person.id, tab: "history" })}
               />
             ) : null}
-            {canUpdate ? (
+            {canEditPerson(person) ? (
               <RowAction
                 action="edit"
                 target={target}
@@ -313,7 +332,7 @@ export function PeoplePage({ token, me, page, sessionRoutes }: PageProps) {
 
   const loadError = peopleQuery.error ?? rolesQuery.error
   const opened = people.find((person) => person.id === panel?.personId)
-  const next = opened ? nextIncomplete(visible, opened.id) : undefined
+  const next = opened ? nextIncomplete(editable, opened.id) : undefined
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 py-4 sm:px-6">
@@ -421,12 +440,11 @@ export function PeoplePage({ token, me, page, sessionRoutes }: PageProps) {
           />
           <Button
             type="button"
-            disabled={assignMutation.isPending || bulkProfessionId === null}
+            disabled={assignMutation.isPending || !bulkReady}
             onClick={() =>
               assignMutation.mutate({
                 ids: selected.map((person) => person.id),
-                profession:
-                  professions.find((item) => String(item.id) === bulkProfessionId) ?? null,
+                profession: bulkProfession ?? null,
               })
             }
           >
@@ -435,6 +453,11 @@ export function PeoplePage({ token, me, page, sessionRoutes }: PageProps) {
           <Button type="button" variant="outline" onClick={() => setSelectedIds([])}>
             Зняти вибір
           </Button>
+          {bulkProfessionId !== null && !bulkReady ? (
+            <p role="alert" className="text-destructive w-full text-sm">
+              Обраної професії вже немає серед активних. Оберіть іншу.
+            </p>
+          ) : null}
         </div>
       ) : null}
       <Card className="py-0">
@@ -479,7 +502,8 @@ export function PeoplePage({ token, me, page, sessionRoutes }: PageProps) {
           roles={roles}
           professions={professions}
           mine={opened?.id === me.id}
-          canEdit={opened ? canUpdate : canCreate}
+          canEdit={opened ? canEditPerson(opened) : canCreate}
+          canManageAdmins={canManageAdmins}
           canAssign={canAssign}
           canHistory={canHistory}
           hasNext={next !== undefined}
@@ -489,7 +513,10 @@ export function PeoplePage({ token, me, page, sessionRoutes }: PageProps) {
             if (openCard) setPanel({ personId: created.id, tab: "data" })
             else if (!keepOpen) setPanel(null)
           }}
-          onNext={() => setPanel(next ? { personId: next.id, tab: "data" } : null)}
+          onNext={() => {
+            refreshRelated()
+            setPanel(next ? { personId: next.id, tab: "data" } : null)
+          }}
           onClose={() => {
             refreshRelated()
             setPanel(null)

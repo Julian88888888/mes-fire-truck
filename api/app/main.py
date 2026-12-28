@@ -12,7 +12,7 @@ from starlette.responses import JSONResponse
 
 from app.accounting import router as accounting_router
 from app.audit import audit_text, record_audit
-from app.auth import get_session, issue_token, require_route, require_user
+from app.auth import get_session, issue_token, manages_admins, require_route, require_user
 from app.codes import next_employee_code, normalize_employee_code
 from app.db import Session
 from app.models import AuditEvent, Role, User
@@ -20,11 +20,11 @@ from app.operations import router as operations_router
 from app.operator import router as operator_router
 from app.orders import lock_dispatch, redispatch
 from app.orders import router as orders_router
-from app.pages import pages_for
+from app.pages import ADMIN_ROLE, pages_for
 from app.parts import router as parts_router
 from app.parts_import import router as parts_import_router
 from app.phones import normalize_phone
-from app.professions import profession_for_person, set_profession
+from app.professions import ADMINS_ONLY, profession_for_person, set_profession
 from app.professions import router as professions_router
 from app.schemas import (
     AuditEventOut,
@@ -71,6 +71,7 @@ async def rate_limit_exceeded(_request: Request, _exc: RateLimitExceeded) -> JSO
     )
 
 
+ADMIN_ROLE_ONLY = "Роль адміна надає лише адмін."
 PERSON_CARD = (selectinload(User.role), selectinload(User.profession))
 
 
@@ -81,14 +82,16 @@ def capital_first(value: str) -> str:
     return text[0].upper() + text[1:]
 
 
-def to_user(user: User) -> UserOut:
+def to_user(user: User, *, show_admin_code: bool) -> UserOut:
+    """Код — це вхід у систему, тому код адміна бачить лише той, хто керує адмінами."""
+    hidden = user.role.code == ADMIN_ROLE and not show_admin_code
     return UserOut(
         id=user.id,
         surname=user.surname,
         name=user.name,
         patronymic=user.patronymic,
         phone=user.phone,
-        employee_code=user.employee_code,
+        employee_code=None if hidden else user.employee_code,
         role_id=user.role_id,
         role_name=user.role.name,
         status=user.status,
@@ -112,7 +115,9 @@ def page_outs(role_code: str) -> list[PageOut]:
 
 
 def to_me(user: User) -> MeOut:
-    return MeOut(**to_user(user).model_dump(), pages=page_outs(user.role.code))
+    return MeOut(
+        **to_user(user, show_admin_code=True).model_dump(), pages=page_outs(user.role.code)
+    )
 
 
 def actor_display(user: User | None) -> str | None:
@@ -157,7 +162,11 @@ async def login(
         raise HTTPException(status_code=401, detail="Такого коду немає.")
     if user.status != "active":
         raise HTTPException(status_code=401, detail="Цей код вимкнений.")
-    return LoginOut(token=issue_token(user.id), user=to_user(user), pages=page_outs(user.role.code))
+    return LoginOut(
+        token=issue_token(user.id),
+        user=to_user(user, show_admin_code=True),
+        pages=page_outs(user.role.code),
+    )
 
 
 @app.get("/api/me", response_model=MeOut)
@@ -177,12 +186,13 @@ async def list_roles(
 @app.get("/api/users", response_model=list[UserOut])
 async def list_users(
     session: AsyncSession = Depends(get_session),
-    _: User = Depends(require_route("users.list")),
+    current: User = Depends(require_route("users.list")),
 ) -> list[UserOut]:
     result = await session.scalars(
         select(User).options(*PERSON_CARD).order_by(User.id.desc())
     )
-    return [to_user(user) for user in result]
+    show_admin_code = manages_admins(current)
+    return [to_user(user, show_admin_code=show_admin_code) for user in result]
 
 
 @app.post("/api/users", response_model=UserOut, status_code=201)
@@ -194,6 +204,9 @@ async def create_user(
     role = await session.get(Role, payload.role_id)
     if role is None:
         raise HTTPException(status_code=422, detail="Оберіть роль зі списку.")
+    can_manage_admins = manages_admins(current)
+    if role.code == ADMIN_ROLE and not can_manage_admins:
+        raise HTTPException(status_code=403, detail=ADMIN_ROLE_ONLY)
     surname = payload.surname.strip()
     if not surname:
         raise HTTPException(status_code=422, detail="Вкажіть прізвище.")
@@ -203,10 +216,12 @@ async def create_user(
         if qualification is None or qualification < 1 or qualification > 5:
             raise HTTPException(status_code=422, detail="Вкажіть рівень кваліфікації.")
     phone = normalize_phone(payload.phone)
-    profession = await profession_for_person(session, payload.profession_id)
-    profession_id = profession.id if profession is not None else None
+    # Після rollback об’єкти сесії застарівають, тому id беремо заздалегідь.
+    role_id, actor_id = role.id, current.id
     created_id: int | None = None
     for _ in range(5):
+        # Rollback знімає і блокування професії, тому перевіряємо її в кожній спробі.
+        profession = await profession_for_person(session, payload.profession_id)
         codes = list(await session.scalars(select(User.employee_code)))
         user = User(
             surname=capital_first(surname),
@@ -214,18 +229,18 @@ async def create_user(
             patronymic=capital_first(payload.patronymic),
             phone=phone,
             employee_code=next_employee_code(codes),
-            role_id=role.id,
+            role_id=role_id,
             status=payload.status,
             absence="none",
             qualification_level=qualification,
-            profession_id=profession_id,
+            profession_id=profession.id if profession is not None else None,
         )
         session.add(user)
         try:
             await session.flush()
             record_audit(
                 session,
-                actor_id=current.id,
+                actor_id=actor_id,
                 entity_type="user",
                 entity_id=user.id,
                 action="created",
@@ -243,7 +258,7 @@ async def create_user(
         .options(*PERSON_CARD)
         .where(User.id == created_id)
     )
-    return to_user(created)
+    return to_user(created, show_admin_code=can_manage_admins)
 
 
 @app.get("/api/users/{user_id}/history", response_model=list[AuditEventOut])
@@ -272,10 +287,19 @@ async def update_user(
     current: User = Depends(require_route("users.update")),
 ) -> UserOut:
     fields = payload.model_fields_set
-    user = await session.get(User, user_id)
+    can_manage_admins = manages_admins(current)
+    # Блокуємо рядок, щоб людину не зробили адміном між перевіркою і збереженням.
+    user = await session.get(User, user_id, with_for_update={"key_share": True})
     if user is None:
         raise HTTPException(status_code=404, detail="Такої людини немає.")
     current_role = await session.get(Role, user.role_id)
+    if not can_manage_admins:
+        if current_role is not None and current_role.code == ADMIN_ROLE:
+            raise HTTPException(status_code=403, detail=ADMINS_ONLY)
+        if payload.role_id is not None:
+            next_role = await session.get(Role, payload.role_id)
+            if next_role is not None and next_role.code == ADMIN_ROLE:
+                raise HTTPException(status_code=403, detail=ADMIN_ROLE_ONLY)
     executor = current_role is not None and current_role.code == "executor"
     identity_keys = {"surname", "name", "patronymic", "phone", "profession_id"}
     if executor:
@@ -347,8 +371,13 @@ async def update_user(
             )
             await set_profession(session, user, profession, current.id)
         if executor:
-            level = payload.qualification_level
-            if "qualification_level" not in fields or level is None or level < 1 or level > 5:
+            # Не надісланий рівень лишаємо, щоб стара картка не повернула попередній.
+            level = (
+                payload.qualification_level
+                if "qualification_level" in fields
+                else user.qualification_level
+            )
+            if level is None or level < 1 or level > 5:
                 raise HTTPException(status_code=422, detail="Вкажіть рівень кваліфікації.")
             if level != user.qualification_level:
                 record_audit(
@@ -445,7 +474,7 @@ async def update_user(
     updated = await session.scalar(
         select(User).options(*PERSON_CARD).where(User.id == user.id)
     )
-    return to_user(updated)
+    return to_user(updated, show_admin_code=can_manage_admins)
 
 
 @app.delete("/api/users/{user_id}", status_code=204)

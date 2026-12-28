@@ -46,6 +46,10 @@ export function fullName(person: Person) {
   return [person.surname, person.name, person.patronymic].filter(Boolean).join(" ")
 }
 
+export function codeLabel(person: Person) {
+  return person.employee_code ?? "—"
+}
+
 export function todayLabel(person: Person) {
   return active(person) ? absenceLabel[person.absence] : statusLabel.disabled
 }
@@ -69,7 +73,7 @@ export function selectPeople(
   const needle = options.search.trim().toLocaleLowerCase("uk-UA")
   const view = peopleViews.find((item) => item.id === options.view) ?? peopleViews[0]
   const text = (person: Person) =>
-    `${fullName(person)} ${person.employee_code} ${person.profession_name ?? ""} ${person.role_name}`
+    `${fullName(person)} ${person.employee_code ?? ""} ${person.profession_name ?? ""} ${person.role_name}`
   const compare = (left: string, right: string) => left.localeCompare(right, "uk-UA")
   const sortValue = {
     surname: fullName,

@@ -25,6 +25,7 @@ const peoplePage = {
     "users.update",
     "users.delete",
     "users.history",
+    "users.admins",
   ],
 }
 
@@ -461,10 +462,9 @@ test("admin corrects a typed name and phone", async () => {
         surname: string
         name: string
         phone: string
-        qualification_level: number
       }
       expect(body.phone).toBe("+380509998877")
-      expect(body.qualification_level).toBe(2)
+      expect(body).not.toHaveProperty("qualification_level")
       return new Response(JSON.stringify({ ...other, ...body }))
     }
     return new Response(JSON.stringify([other, admin]))
@@ -5344,7 +5344,7 @@ test("save and next walks through unfinished people and unsaved edits are guarde
   await user.type(within(await screen.findByRole("dialog")).getByLabelText("Ім’я"), "Іван")
   await user.click(screen.getByRole("button", { name: "Зберегти й далі" }))
   expect(await screen.findByRole("heading", { name: "Гнатюк" })).toBeInTheDocument()
-  expect(sent).toEqual([["/api/users/2", { name: "Іван", qualification_level: 2 }]])
+  expect(sent).toEqual([["/api/users/2", { name: "Іван" }]])
 
   await user.type(screen.getByLabelText("Ім’я"), "Олег")
   await user.keyboard("{Escape}")

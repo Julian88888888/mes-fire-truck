@@ -4,10 +4,12 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.audit import record_audit
-from app.auth import get_session, require_route
+from app.auth import get_session, manages_admins, require_route
 from app.models import Profession, User
+from app.pages import ADMIN_ROLE
 from app.schemas import (
     ProfessionAssignIn,
     ProfessionAssignOut,
@@ -19,6 +21,7 @@ from app.schemas import (
 router = APIRouter()
 
 NAME_TAKEN = "Така професія вже є."
+ADMINS_ONLY = "Картку адміна змінює лише адмін."
 
 
 def _clean_name(value: str) -> str:
@@ -54,10 +57,16 @@ async def _profession_or_404(session: AsyncSession, profession_id: int) -> Profe
 async def profession_for_person(
     session: AsyncSession, profession_id: int | None, current_id: int | None = None
 ) -> Profession | None:
-    """Вимкнену професію лишаємо тому, хто вже її має, але нікому не призначаємо."""
+    """Вимкнену професію лишаємо тому, хто вже її має, але нікому не призначаємо.
+
+    FOR KEY SHARE тримає рядок до кінця транзакції: вимкнення й видалення беруть
+    FOR UPDATE, тож одне з двох дочекається іншого і побачить свіжий стан.
+    """
     if profession_id is None:
         return None
-    profession = await session.get(Profession, profession_id)
+    profession = await session.get(
+        Profession, profession_id, with_for_update={"read": True, "key_share": True}
+    )
     if profession is None or (not profession.is_active and profession.id != current_id):
         raise HTTPException(status_code=422, detail="Оберіть професію зі списку.")
     return profession
@@ -136,8 +145,11 @@ async def update_profession(
     session: AsyncSession = Depends(get_session),
     current: User = Depends(require_route("professions.update")),
 ) -> ProfessionOut:
+    fields = payload.model_fields_set
+    if not fields or any(getattr(payload, field) is None for field in fields):
+        raise HTTPException(status_code=422, detail="Вкажіть назву або стан.")
     profession = await _profession_or_404(session, profession_id)
-    name = _clean_name(payload.name)
+    name = profession.name if payload.name is None else _clean_name(payload.name)
     if profession.name != name:
         record_audit(
             session,
@@ -150,7 +162,7 @@ async def update_profession(
             new_value=name,
         )
         profession.name = name
-    if profession.is_active != payload.is_active:
+    if payload.is_active is not None and profession.is_active != payload.is_active:
         record_audit(
             session,
             actor_id=current.id,
@@ -203,11 +215,23 @@ async def assign_profession(
     session: AsyncSession = Depends(get_session),
     current: User = Depends(require_route("users.update")),
 ) -> ProfessionAssignOut:
-    profession = await profession_for_person(session, payload.profession_id)
+    can_manage_admins = manages_admins(current)
     ids = set(payload.user_ids)
-    people = list(await session.scalars(select(User).where(User.id.in_(ids)).order_by(User.id)))
+    people = list(
+        await session.scalars(
+            select(User)
+            .options(selectinload(User.role))
+            .where(User.id.in_(ids))
+            .order_by(User.id)
+            .with_for_update(key_share=True)
+            .execution_options(populate_existing=True)
+        )
+    )
     if len(people) != len(ids):
         raise HTTPException(status_code=404, detail="Такої людини немає.")
+    if not can_manage_admins and any(person.role.code == ADMIN_ROLE for person in people):
+        raise HTTPException(status_code=403, detail=ADMINS_ONLY)
+    profession = await profession_for_person(session, payload.profession_id)
     changed = 0
     for person in people:
         changed += await set_profession(session, person, profession, current.id)

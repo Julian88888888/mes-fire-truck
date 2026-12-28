@@ -1003,7 +1003,7 @@ export interface components {
             /** Phone */
             phone: string;
             /** Employee Code */
-            employee_code: string;
+            employee_code: string | null;
             /** Role Id */
             role_id: number;
             /** Role Name */
@@ -1746,9 +1746,9 @@ export interface components {
         /** ProfessionUpdate */
         ProfessionUpdate: {
             /** Name */
-            name: string;
+            name?: string | null;
             /** Is Active */
-            is_active: boolean;
+            is_active?: boolean | null;
         };
         /** RoleOut */
         RoleOut: {
@@ -1862,7 +1862,7 @@ export interface components {
             /** Phone */
             phone: string;
             /** Employee Code */
-            employee_code: string;
+            employee_code: string | null;
             /** Role Id */
             role_id: number;
             /** Role Name */

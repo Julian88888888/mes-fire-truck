@@ -60,7 +60,7 @@ export function ProfessionsPage({ token, page }: PageProps) {
       apiJson<Profession>(target ? `/api/professions/${target.id}` : "/api/professions", {
         method: target ? "PUT" : "POST",
         headers: authHeaders(token, true),
-        body: JSON.stringify(target ? { name, is_active: target.is_active } : { name }),
+        body: JSON.stringify({ name }),
       }),
     onSuccess: async (_saved, { target }) => {
       toast.success(target ? "Професію змінено." : "Професію додано.")
@@ -75,7 +75,7 @@ export function ProfessionsPage({ token, page }: PageProps) {
       apiJson<Profession>(`/api/professions/${profession.id}`, {
         method: "PUT",
         headers: authHeaders(token, true),
-        body: JSON.stringify({ name: profession.name, is_active: !profession.is_active }),
+        body: JSON.stringify({ is_active: !profession.is_active }),
       }),
     onSuccess: async (saved) => {
       toast.success(saved.is_active ? "Професію увімкнено." : "Професію вимкнено.")
