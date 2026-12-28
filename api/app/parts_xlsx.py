@@ -16,6 +16,8 @@ CODE_LIMIT = 64
 VARIANT_SEP = "·"
 MECH_SHOP = "механічний цех"
 OP_PREFIX = re.compile(r"^\d+_")
+# Word start only: "нарізання різьби" is threading, not a cut.
+CUT_WORD = re.compile(r"\bрізан")
 
 
 class CatalogImportError(Exception):
@@ -92,6 +94,40 @@ def parse_norm(value: object, where: str) -> str:
     if number < 0:
         raise CatalogImportError(f"{where}: норма не може бути від’ємною.")
     return format(number, "f")
+
+
+def _fold_operation(name: str) -> str:
+    return " ".join(str(name).casefold().replace("ё", "е").split())
+
+
+def _is_cut_operation(name: str) -> bool:
+    folded = _fold_operation(name)
+    return CUT_WORD.search(folded) is not None or any(
+        token in folded
+        for token in (
+            "відріз",
+            "отрез",
+            "пило-",
+            "розрізуван",
+            "заготівельна(різ",
+        )
+    )
+
+
+def _is_deburr_operation(name: str) -> bool:
+    folded = _fold_operation(name)
+    return "зачищ" in folded or "зачист" in folded
+
+
+def order_import_route(steps: list[dict[str, object]]) -> list[dict[str, object]]:
+    """Keep the file order; only put a cut before the deburring that opens the route."""
+    if (
+        len(steps) >= 2
+        and _is_deburr_operation(str(steps[0]["operation_name"]))
+        and _is_cut_operation(str(steps[1]["operation_name"]))
+    ):
+        return [steps[1], steps[0], *steps[2:]]
+    return steps
 
 
 def collapse_repeated_route(steps: list[dict[str, object]]) -> list[dict[str, object]]:
@@ -252,18 +288,23 @@ def _payload_from_variants(
                 source_steps,
                 key=lambda step: int(step.get("step_no") or 0),
             )
-        raw_steps = collapse_repeated_route(source_steps)
+        raw_steps = order_import_route(collapse_repeated_route(source_steps))
         route_collapsed = len(raw_steps) < len(source_steps)
         if route_collapsed:
             collapsed += 1
         steps = []
         numbers = [int(step["step_no"]) for step in raw_steps if step.get("step_no")]
-        renumber = (not keep_step_no) or len(numbers) != len(set(numbers)) or not numbers
-        for index, step in enumerate(raw_steps, start=1):
+        keep_numbers = (
+            keep_step_no
+            and len(numbers) == len(raw_steps)
+            and len(numbers) == len(set(numbers))
+        )
+        ordered_numbers = sorted(numbers) if keep_numbers else list(range(1, len(raw_steps) + 1))
+        for index, step in enumerate(raw_steps):
             operation_names.add(str(step["operation_name"]))
             steps.append(
                 {
-                    "step_no": index if renumber else int(step["step_no"]),
+                    "step_no": ordered_numbers[index],
                     "operation_name": step["operation_name"],
                     "norm_minutes": step["norm_minutes"],
                     "complexity": step["complexity"],

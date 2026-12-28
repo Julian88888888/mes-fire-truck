@@ -191,10 +191,109 @@ async def test_parts_list_pagination_and_invalid_query(client, admin) -> None:
         ("limit=201", "Ліміт має бути від 1 до 200."),
         ("offset=-1", "Зсув не може бути від’ємним."),
         ("has_route=maybe", "Оберіть фільтр маршруту."),
+        ("dupes=maybe", "Оберіть фільтр дублікатів."),
     ):
         rejected = await client.get(f"/api/parts?{query}", headers=admin)
         assert rejected.status_code == 422
         assert rejected.json()["detail"] == detail
+
+
+@pytest.mark.asyncio
+async def test_parts_list_route_preview_and_drawing_variants(client, admin) -> None:
+    primary = await client.post(
+        "/api/parts",
+        headers=admin,
+        json=part_body(code="131-11-00-02", name="Ізолятор"),
+    )
+    variant = await client.post(
+        "/api/parts",
+        headers=admin,
+        json=part_body(code="131-11-00-02·Ізолятор", name="Ізолятор"),
+    )
+    other = await client.post(
+        "/api/parts",
+        headers=admin,
+        json=part_body(code="164-00-00-04", name="Болт"),
+    )
+    assert primary.status_code == 201
+    assert variant.status_code == 201
+    assert other.status_code == 201
+    catalog = await client.get("/api/operations?active=true&sort=code&order=asc", headers=admin)
+    first = catalog.json()[0]
+    saved = await client.put(
+        f"/api/parts/{primary.json()['id']}/route",
+        headers=admin,
+        json=[{"step_no": 10, "operation_id": first["id"], "norm_minutes": "7.5"}],
+    )
+    assert saved.status_code == 200
+
+    listed = await client.get("/api/parts?q=131-11-00-02", headers=admin)
+    assert listed.status_code == 200
+    by_code = {row["code"]: row for row in listed.json()["items"]}
+    assert by_code["131-11-00-02"]["route_preview"][0]["operation_name"] == first["name"]
+    assert by_code["131-11-00-02"]["route_preview"][0]["step_no"] == 10
+    assert by_code["131-11-00-02·Ізолятор"]["route_preview"] == []
+
+    dupes = await client.get("/api/parts?dupes=true&sort=code&order=asc", headers=admin)
+    assert dupes.status_code == 200
+    assert [row["code"] for row in dupes.json()["items"]] == [
+        "131-11-00-02",
+        "131-11-00-02·Ізолятор",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_parts_dupes_escape_underscore_and_respect_active_variant(client, admin) -> None:
+    underscore = await client.post(
+        "/api/parts",
+        headers=admin,
+        json=part_body(code="A_B", name="Підкреслення"),
+    )
+    lookalike = await client.post(
+        "/api/parts",
+        headers=admin,
+        json=part_body(code="AXB·Інша", name="Інша"),
+    )
+    primary = await client.post(
+        "/api/parts",
+        headers=admin,
+        json=part_body(code="VAR-01", name="Основна"),
+    )
+    variant = await client.post(
+        "/api/parts",
+        headers=admin,
+        json=part_body(code="VAR-01·Варіант", name="Варіант"),
+    )
+    assert underscore.status_code == 201
+    assert lookalike.status_code == 201
+    assert primary.status_code == 201
+    assert variant.status_code == 201
+
+    dupes = await client.get("/api/parts?dupes=true&sort=code&order=asc", headers=admin)
+    assert dupes.status_code == 200
+    codes = [row["code"] for row in dupes.json()["items"]]
+    assert "A_B" not in codes
+    assert "AXB·Інша" in codes
+    assert "VAR-01" in codes
+    assert "VAR-01·Варіант" in codes
+
+    hidden = await client.delete(f"/api/parts/{variant.json()['id']}", headers=admin)
+    assert hidden.status_code == 204
+    active_dupes = await client.get(
+        "/api/parts?dupes=true&active=true&sort=code&order=asc",
+        headers=admin,
+    )
+    assert active_dupes.status_code == 200
+    active_codes = [row["code"] for row in active_dupes.json()["items"]]
+    assert "VAR-01" not in active_codes
+    assert "VAR-01·Варіант" not in active_codes
+
+    inactive_dupes = await client.get(
+        "/api/parts?dupes=true&active=false&sort=code&order=asc",
+        headers=admin,
+    )
+    assert inactive_dupes.status_code == 200
+    assert [row["code"] for row in inactive_dupes.json()["items"]] == ["VAR-01·Варіант"]
 
 
 @pytest.mark.asyncio

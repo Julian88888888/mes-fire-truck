@@ -67,6 +67,7 @@ import { cn } from "@/lib/utils"
 import type { PageProps } from "@/types"
 
 import { PageHeading } from "./heading"
+import { SearchCombobox } from "./search-combobox"
 import { formatWhen } from "./order-time"
 
 type ImportResult = components["schemas"]["PartsImportOut"]
@@ -260,7 +261,7 @@ function partHref(partId: number | null | undefined, code: string | null | undef
   return `/parts?${params}`
 }
 
-const MAX_IMPORT_BYTES = 5 * 1024 * 1024
+const MAX_IMPORT_BYTES = 10 * 1024 * 1024
 const LIST_PAGE_SIZE = 20
 
 function matchesPartQuery(item: PartItem, query: string) {
@@ -560,20 +561,14 @@ function ImportPartEditor({
                     name={`steps.${index}.operation_name`}
                     render={({ field: opField }) => (
                       <FormItem>
-                        <Select value={opField.value} onValueChange={opField.onChange}>
-                          <FormControl>
-                            <SelectTrigger aria-label={`Операція ${index + 1}`}>
-                              <SelectValue placeholder="Оберіть операцію" />
-                            </SelectTrigger>
-                          </FormControl>
-                          <SelectContent>
-                            {names.map((name) => (
-                              <SelectItem key={name} value={name}>
-                                {name}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
+                        <SearchCombobox
+                          value={opField.value}
+                          options={names.map((name) => ({ value: name, label: name }))}
+                          placeholder="Оберіть операцію"
+                          searchPlaceholder="Назва операції"
+                          ariaLabel={`Операція ${index + 1}`}
+                          onChange={opField.onChange}
+                        />
                         <FormMessage />
                       </FormItem>
                     )}
@@ -770,6 +765,7 @@ export function PartsImportPage({ token, page }: PageProps) {
       )
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["parts"] }),
+        queryClient.invalidateQueries({ queryKey: ["parts-count"] }),
         queryClient.invalidateQueries({ queryKey: ["part-route"] }),
         queryClient.invalidateQueries({ queryKey: ["part-history"] }),
         queryClient.invalidateQueries({ queryKey: ["overview"] }),
@@ -853,9 +849,11 @@ export function PartsImportPage({ token, page }: PageProps) {
         <CardContent className="flex flex-col gap-4">
           <p className="text-muted-foreground text-sm">
             Аркуш «Довідник деталей» або файл 1С з маршрутами механічного цеху: нові деталі й
-            операції додаються, наявні маршрути оновлюються. З 1С беруться рядки з «Операци ТВ»,
-            перегляд звіряє їх зі спеціалізаціями виконавців. На перегляді можна виправити нові й
-            змінені позиції. Деталі, яких немає у файлі, лишаються в довіднику.
+            операції додаються, наявні маршрути оновлюються. Порядок операцій береться з файлу; якщо
+            маршрут починається із зачищення, а за ним одразу йде відрізна, відрізна стає першою. З
+            1С беруться рядки з «Операци ТВ», перегляд звіряє їх зі спеціалізаціями виконавців. На
+            перегляді можна виправити нові й змінені позиції. Деталі, яких немає у файлі, лишаються
+            в довіднику.
           </p>
           <div
             className={cn(
@@ -875,7 +873,7 @@ export function PartsImportPage({ token, page }: PageProps) {
           >
             <Label htmlFor="parts-import-file">Файл Excel</Label>
             <p className="text-muted-foreground text-sm">
-              Перетягніть файл .xlsx до 5 МБ або оберіть його нижче.
+              Перетягніть файл .xlsx до 10 МБ або оберіть його нижче.
             </p>
             <Input
               id="parts-import-file"

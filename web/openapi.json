@@ -903,6 +903,16 @@
             }
           },
           {
+            "name": "dupes",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "false",
+              "title": "Dupes"
+            }
+          },
+          {
             "name": "operation_id",
             "in": "query",
             "required": false,
@@ -4826,6 +4836,13 @@
             ],
             "title": "Max Complexity"
           },
+          "route_preview": {
+            "items": {
+              "$ref": "#/components/schemas/PartRoutePreviewStep"
+            },
+            "type": "array",
+            "title": "Route Preview"
+          },
           "created_at": {
             "type": "string",
             "format": "date-time",
@@ -4848,6 +4865,29 @@
           "updated_at"
         ],
         "title": "PartOut"
+      },
+      "PartRoutePreviewStep": {
+        "properties": {
+          "step_no": {
+            "type": "integer",
+            "title": "Step No"
+          },
+          "operation_name": {
+            "type": "string",
+            "title": "Operation Name"
+          },
+          "norm_minutes": {
+            "type": "string",
+            "title": "Norm Minutes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "step_no",
+          "operation_name",
+          "norm_minutes"
+        ],
+        "title": "PartRoutePreviewStep"
       },
       "PartRouteStepIn": {
         "properties": {

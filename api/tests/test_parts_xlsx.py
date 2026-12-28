@@ -1,9 +1,11 @@
 from io import BytesIO
 
 import openpyxl
+import pytest
 from app.parts_xlsx import (
     CatalogImportError,
     collapse_repeated_route,
+    order_import_route,
     read_xlsx_bytes,
     variant_code,
 )
@@ -181,3 +183,96 @@ def test_1c_steps_are_sorted_by_step_no() -> None:
     steps = payload["parts"][0]["steps"]
     assert [step["step_no"] for step in steps] == [1, 2]
     assert [step["operation_name"] for step in steps] == ["Відрізна", "Токарна"]
+
+
+def _ordered_names(*names: str) -> list[str]:
+    steps = [{"operation_name": name, "norm_minutes": "1", "complexity": None} for name in names]
+    return [str(step["operation_name"]) for step in order_import_route(steps)]
+
+
+@pytest.mark.parametrize(
+    "names",
+    [
+        ("Зварювання", "Термічна", "Токарна"),
+        ("Заготівельна", "Токарна", "Шліфувальна"),
+        ("Відрізна", "Розмітка", "Свердлувальна", "Зачищення"),
+        ("Відрізна", "Токарна", "Відрізна", "Токарна"),
+        ("Токарна з ЧПК", "Відрізна"),
+        ("Токарна", "Зачищення", "Відрізна"),
+        ("Зачищення", "Нарізання різьби", "Контроль"),
+        ("Зачищення",),
+        (),
+    ],
+)
+def test_order_import_route_keeps_file_order(names) -> None:
+    assert _ordered_names(*names) == list(names)
+
+
+def test_order_import_route_puts_cut_before_opening_deburr() -> None:
+    assert _ordered_names("Зачищення", "Пило-відрізна", "Токарна", "Зачищення") == [
+        "Пило-відрізна",
+        "Зачищення",
+        "Токарна",
+        "Зачищення",
+    ]
+
+
+@pytest.mark.parametrize("cut", ["Різання", "Заготівельна(різання)", "Відрізна", "Розрізування"])
+def test_order_import_route_recognises_cut_names(cut) -> None:
+    assert _ordered_names("Зачищення", cut) == [cut, "Зачищення"]
+
+
+def test_shop_sheet_keeps_file_order() -> None:
+    payload = read_xlsx_bytes(
+        _workbook(
+            [
+                ("ORD-01_Вал", "Пило-відрізна", 1, 1),
+                ("ORD-01_Вал", "Фрезерна", 4, 1),
+                ("ORD-01_Вал", "Термічна", 2, 1),
+                ("ORD-01_Вал", "Токарна", 3, 1),
+            ]
+        )
+    )
+    steps = payload["parts"][0]["steps"]
+    assert [step["operation_name"] for step in steps] == [
+        "Пило-відрізна",
+        "Фрезерна",
+        "Термічна",
+        "Токарна",
+    ]
+    assert [step["step_no"] for step in steps] == [1, 2, 3, 4]
+
+
+def test_1c_swaps_opening_deburr_and_keeps_step_numbers() -> None:
+    book = openpyxl.Workbook()
+    sheet = book.active
+    sheet.title = "TDSheet"
+    sheet.cell(1, 2, "РС")
+    sheet.cell(1, 20, "№ операції")
+    sheet.cell(1, 22, "Операція")
+    sheet.cell(1, 23, "Підрозділ")
+    sheet.cell(1, 25, "Норма часу Тшт на одиницю")
+    sheet.cell(1, 27, "Одиниця виміру норми часу")
+    rows = [
+        (10, "Зачищення"),
+        (20, "Відрізна"),
+        (30, "Термічна"),
+        (40, "Токарна"),
+    ]
+    for index, (step_no, name) in enumerate(rows, start=2):
+        sheet.cell(index, 2, "ORD-02_Втулка")
+        sheet.cell(index, 20, step_no)
+        sheet.cell(index, 22, name)
+        sheet.cell(index, 23, "204. Механічний цех")
+        sheet.cell(index, 25, 1)
+        sheet.cell(index, 27, "хв")
+    buffer = BytesIO()
+    book.save(buffer)
+    steps = read_xlsx_bytes(buffer.getvalue())["parts"][0]["steps"]
+    assert [step["operation_name"] for step in steps] == [
+        "Відрізна",
+        "Зачищення",
+        "Термічна",
+        "Токарна",
+    ]
+    assert [step["step_no"] for step in steps] == [10, 20, 30, 40]
