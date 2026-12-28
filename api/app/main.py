@@ -24,6 +24,8 @@ from app.pages import pages_for
 from app.parts import router as parts_router
 from app.parts_import import router as parts_import_router
 from app.phones import normalize_phone
+from app.professions import profession_for_person, set_profession
+from app.professions import router as professions_router
 from app.schemas import (
     AuditEventOut,
     LoginIn,
@@ -52,6 +54,7 @@ limiter = Limiter(key_func=get_remote_address)
 app = FastAPI(title="MES", lifespan=lifespan)
 app.state.limiter = limiter
 app.include_router(operations_router)
+app.include_router(professions_router)
 app.include_router(parts_import_router)
 app.include_router(parts_router)
 app.include_router(orders_router)
@@ -68,6 +71,9 @@ async def rate_limit_exceeded(_request: Request, _exc: RateLimitExceeded) -> JSO
     )
 
 
+PERSON_CARD = (selectinload(User.role), selectinload(User.profession))
+
+
 def capital_first(value: str) -> str:
     text = value.strip()
     if not text:
@@ -80,6 +86,7 @@ def to_user(user: User) -> UserOut:
         id=user.id,
         surname=user.surname,
         name=user.name,
+        patronymic=user.patronymic,
         phone=user.phone,
         employee_code=user.employee_code,
         role_id=user.role_id,
@@ -87,6 +94,8 @@ def to_user(user: User) -> UserOut:
         status=user.status,
         absence=user.absence,
         qualification_level=user.qualification_level,
+        profession_id=user.profession_id,
+        profession_name=user.profession.name if user.profession is not None else None,
     )
 
 
@@ -142,7 +151,7 @@ async def login(
 ) -> LoginOut:
     code = normalize_employee_code(payload.employee_code)
     user = await session.scalar(
-        select(User).options(selectinload(User.role)).where(User.employee_code == code)
+        select(User).options(*PERSON_CARD).where(User.employee_code == code)
     )
     if user is None:
         raise HTTPException(status_code=401, detail="Такого коду немає.")
@@ -171,7 +180,7 @@ async def list_users(
     _: User = Depends(require_route("users.list")),
 ) -> list[UserOut]:
     result = await session.scalars(
-        select(User).options(selectinload(User.role)).order_by(User.id.desc())
+        select(User).options(*PERSON_CARD).order_by(User.id.desc())
     )
     return [to_user(user) for user in result]
 
@@ -194,18 +203,22 @@ async def create_user(
         if qualification is None or qualification < 1 or qualification > 5:
             raise HTTPException(status_code=422, detail="Вкажіть рівень кваліфікації.")
     phone = normalize_phone(payload.phone)
+    profession = await profession_for_person(session, payload.profession_id)
+    profession_id = profession.id if profession is not None else None
     created_id: int | None = None
     for _ in range(5):
         codes = list(await session.scalars(select(User.employee_code)))
         user = User(
             surname=capital_first(surname),
             name=capital_first(payload.name),
+            patronymic=capital_first(payload.patronymic),
             phone=phone,
             employee_code=next_employee_code(codes),
             role_id=role.id,
             status=payload.status,
             absence="none",
             qualification_level=qualification,
+            profession_id=profession_id,
         )
         session.add(user)
         try:
@@ -227,7 +240,7 @@ async def create_user(
         raise HTTPException(status_code=409, detail="Такий код уже є.")
     created = await session.scalar(
         select(User)
-        .options(selectinload(User.role))
+        .options(*PERSON_CARD)
         .where(User.id == created_id)
     )
     return to_user(created)
@@ -264,7 +277,7 @@ async def update_user(
         raise HTTPException(status_code=404, detail="Такої людини немає.")
     current_role = await session.get(Role, user.role_id)
     executor = current_role is not None and current_role.code == "executor"
-    identity_keys = {"surname", "name", "phone"}
+    identity_keys = {"surname", "name", "patronymic", "phone", "profession_id"}
     if executor:
         identity_keys.add("qualification_level")
     identity = fields & identity_keys
@@ -300,6 +313,20 @@ async def update_user(
                     new_value=next_name,
                 )
             user.name = next_name
+        if "patronymic" in fields:
+            next_patronymic = capital_first(payload.patronymic or "")
+            if next_patronymic != user.patronymic:
+                record_audit(
+                    session,
+                    actor_id=current.id,
+                    entity_type="user",
+                    entity_id=user.id,
+                    action="updated",
+                    field="patronymic",
+                    old_value=user.patronymic,
+                    new_value=next_patronymic,
+                )
+            user.patronymic = next_patronymic
         if "phone" in fields:
             next_phone = normalize_phone(payload.phone or "")
             if next_phone != user.phone:
@@ -314,6 +341,11 @@ async def update_user(
                     new_value=next_phone,
                 )
             user.phone = next_phone
+        if "profession_id" in fields:
+            profession = await profession_for_person(
+                session, payload.profession_id, user.profession_id
+            )
+            await set_profession(session, user, profession, current.id)
         if executor:
             level = payload.qualification_level
             if "qualification_level" not in fields or level is None or level < 1 or level > 5:
@@ -411,7 +443,7 @@ async def update_user(
         await redispatch(session)
     await session.commit()
     updated = await session.scalar(
-        select(User).options(selectinload(User.role)).where(User.id == user.id)
+        select(User).options(*PERSON_CARD).where(User.id == user.id)
     )
     return to_user(updated)
 
@@ -434,7 +466,7 @@ async def delete_user(
         entity_type="user",
         entity_id=user.id,
         action="deleted",
-        old_value=f"{user.surname} {user.name}".strip(),
+        old_value=" ".join(filter(None, (user.surname, user.name, user.patronymic))),
     )
     await session.delete(user)
     await session.flush()

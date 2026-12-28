@@ -9,7 +9,7 @@ import App from "./App"
 
 const roles = [
   { id: 1, code: "admin", name: "Адмін" },
-  { id: 2, code: "manager", name: "Менеджер" },
+  { id: 2, code: "manager", name: "Начальник цеху" },
   { id: 3, code: "technologist", name: "Технолог" },
   { id: 4, code: "executor", name: "Виконавець" },
 ]
@@ -86,7 +86,12 @@ const operatorRoutes = [
   "orders.update",
 ]
 
-const operatorPage = { id: "operator", path: "/operator", title: "Оператор", routes: operatorRoutes }
+const operatorPage = {
+  id: "operator",
+  path: "/operator",
+  title: "Оператор",
+  routes: operatorRoutes,
+}
 
 const accountingPage = {
   id: "accounting",
@@ -137,7 +142,7 @@ const managerPeople = {
 }
 
 const managerPages = [
-  { id: "manager", path: "/manager", title: "Менеджер", routes: [] },
+  { id: "manager", path: "/manager", title: "Начальник цеху", routes: [] },
   managerPeople,
   { id: "operations", path: "/operations", title: "Операції", routes: operationRoutes },
   { id: "assignments", path: "/assignments", title: "Виконавці", routes: assignmentRoutes },
@@ -243,7 +248,9 @@ test("admin registers a person and the row appears", async () => {
   render(<App />)
   await enterAsAdmin(user)
 
-  expect(await screen.findByRole("button", { name: "Зареєструвати" })).toBeInTheDocument()
+  expect(await screen.findByRole("row", { name: /Тест/ })).toBeInTheDocument()
+  expect(screen.queryByLabelText("Прізвище")).not.toBeInTheDocument()
+  await user.click(await screen.findByRole("button", { name: "Додати людину" }))
   await user.type(screen.getByLabelText("Прізвище"), "Коваленко")
   await user.type(screen.getByLabelText("Ім’я"), "Іван")
   fireEvent.change(screen.getByLabelText("Телефон"), { target: { value: "+380501112233" } })
@@ -253,10 +260,10 @@ test("admin registers a person and the row appears", async () => {
   await user.click(await screen.findByRole("option", { name: "3" }))
   await user.click(screen.getByRole("button", { name: "Зареєструвати" }))
 
-  expect(await screen.findByText("Коваленко")).toBeInTheDocument()
-  expect(screen.getByText("Іван")).toBeInTheDocument()
-  expect(screen.getByText("+380 50 111 22 33")).toBeInTheDocument()
-  expect(screen.getByText("000001")).toBeInTheDocument()
+  const row = await screen.findByRole("row", { name: /Коваленко Іван/ })
+  expect(within(row).getByText("+380 50 111 22 33")).toBeInTheDocument()
+  expect(within(row).getByText(/000001/)).toBeInTheDocument()
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
   expect(screen.getByText("+380 50 111 00 00")).toBeInTheDocument()
 })
 
@@ -286,6 +293,7 @@ test("registration surname hints existing people with the same surname", async (
 
   render(<App />)
   await enterAsAdmin(user)
+  await user.click(await screen.findByRole("button", { name: "Додати людину" }))
   await user.type(await screen.findByLabelText("Прізвище"), "Ковал")
   expect(await screen.findByText("Уже є з таким прізвищем:")).toBeInTheDocument()
   expect(screen.getByText("Коваленко Іван · 000002 · Виконавець · Активний")).toBeInTheDocument()
@@ -320,6 +328,7 @@ test("registration surname hints stay in a short scrollable list", async () => {
 
   render(<App />)
   await enterAsAdmin(user)
+  await user.click(await screen.findByRole("button", { name: "Додати людину" }))
   await user.type(await screen.findByLabelText("Прізвище"), "Ковал")
   const hint = (await screen.findByText("Уже є з таким прізвищем:")).parentElement
   expect(hint?.querySelector("ul")).toHaveClass("max-h-32", "overflow-y-auto")
@@ -361,6 +370,7 @@ test("admin can register a person without a name", async () => {
 
   render(<App />)
   await enterAsAdmin(user)
+  await user.click(await screen.findByRole("button", { name: "Додати людину" }))
   await user.type(await screen.findByLabelText("Прізвище"), "Коваленко")
   fireEvent.change(screen.getByLabelText("Телефон"), { target: { value: "+380501112233" } })
   expect(screen.queryByRole("combobox", { name: "Операції" })).not.toBeInTheDocument()
@@ -368,7 +378,8 @@ test("admin can register a person without a name", async () => {
   await user.click(await screen.findByRole("option", { name: "2" }))
   await user.click(screen.getByRole("button", { name: "Зареєструвати" }))
 
-  expect(await screen.findAllByText("Коваленко")).not.toHaveLength(0)
+  const row = await screen.findByRole("row", { name: /Коваленко/ })
+  expect(within(row).getByText("немає імені")).toBeInTheDocument()
   expect(screen.queryByText("Вкажіть ім’я.")).not.toBeInTheDocument()
 })
 
@@ -384,6 +395,7 @@ test("admin changes the status of an existing person and the row stays", async (
     role_name: "Виконавець",
     status: "active" as "active" | "disabled",
     absence: "none" as const,
+    qualification_level: 2,
   }
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const url = String(input)
@@ -405,20 +417,23 @@ test("admin changes the status of an existing person and the row stays", async (
 
   render(<App />)
   await enterAsAdmin(user)
-  await user.click(await screen.findByRole("combobox", { name: "Стан Коваленко" }))
-  await user.click(await screen.findByRole("option", { name: "Вимкнений" }))
+  const choose = async (field: string, option: string) => {
+    await user.click(await screen.findByRole("row", { name: /Коваленко/ }))
+    const card = await screen.findByRole("dialog")
+    await user.click(within(card).getByRole("combobox", { name: field }))
+    await user.click(await screen.findByRole("option", { name: option }))
+    await user.click(within(card).getByRole("button", { name: "Зберегти" }))
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
+  }
+  await choose("Стан", "Вимкнений")
 
   const row = () => screen.getByRole("row", { name: /Коваленко/ })
-  expect(within(row()).getByRole("combobox", { name: "Стан Коваленко" })).toHaveTextContent(
-    "Вимкнений",
-  )
+  expect(within(row()).getByText("Вимкнений")).toBeInTheDocument()
   expect(within(row()).getByText("Виконавець")).toBeInTheDocument()
   expect(screen.getByRole("row", { name: /Тест/ })).toBeInTheDocument()
 
-  await user.click(screen.getByRole("combobox", { name: "Стан Коваленко" }))
-  await user.click(await screen.findByRole("option", { name: "Активний" }))
-  expect(screen.getByRole("combobox", { name: "Стан Коваленко" })).toHaveTextContent("Активний")
-  expect(screen.getByRole("combobox", { name: "Роль Коваленко" })).toHaveTextContent("Виконавець")
+  await choose("Стан", "Активний")
+  expect(within(row()).getByText("На роботі")).toBeInTheDocument()
 })
 
 test("admin corrects a typed name and phone", async () => {
@@ -450,24 +465,22 @@ test("admin corrects a typed name and phone", async () => {
       }
       expect(body.phone).toBe("+380509998877")
       expect(body.qualification_level).toBe(2)
-      return new Response(
-        JSON.stringify({ ...other, surname: "Петренко", name: body.name, phone: body.phone }),
-      )
+      return new Response(JSON.stringify({ ...other, ...body }))
     }
     return new Response(JSON.stringify([other, admin]))
   })
 
   render(<App />)
   await enterAsAdmin(user)
-  await user.click(await screen.findByRole("button", { name: "Редагувати Коваленко" }))
+  await user.click(await screen.findByRole("button", { name: "Редагувати Коваленко Іван" }))
   const dialog = await screen.findByRole("dialog")
   await user.clear(within(dialog).getByLabelText("Прізвище"))
   await user.type(within(dialog).getByLabelText("Прізвище"), "Петренко")
   fireEvent.change(within(dialog).getByLabelText("Телефон"), { target: { value: "+380509998877" } })
   await user.click(within(dialog).getByRole("button", { name: "Зберегти" }))
 
-  expect(await screen.findByText("Петренко")).toBeInTheDocument()
-  expect(screen.getByText("000001")).toBeInTheDocument()
+  const row = await screen.findByRole("row", { name: /Петренко Іван/ })
+  expect(within(row).getByText(/000001/)).toBeInTheDocument()
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
 })
 
@@ -496,17 +509,20 @@ test("admin deletes an accidental person", async () => {
 
   render(<App />)
   await enterAsAdmin(user)
-  await user.click(await screen.findByRole("button", { name: "Видалити Коваленко" }))
+  await user.click(await screen.findByRole("button", { name: "Видалити Коваленко Іван" }))
   const dialog = await screen.findByRole("dialog")
   await user.click(within(dialog).getByRole("button", { name: "Видалити" }))
 
-  expect(screen.queryByText("Коваленко")).not.toBeInTheDocument()
+  await waitFor(() =>
+    expect(screen.queryByRole("row", { name: /Коваленко/ })).not.toBeInTheDocument(),
+  )
   expect(screen.getByRole("row", { name: /Тест/ })).toBeInTheDocument()
-  expect(screen.queryByRole("button", { name: "Видалити Тест" })).not.toBeInTheDocument()
+  expect(screen.queryByRole("button", { name: /^Видалити Тест/ })).not.toBeInTheDocument()
 })
 
 test("admin sets vacation and changes the role of an active person", async () => {
   const user = userEvent.setup()
+  const sent: unknown[] = []
   let current = {
     id: 2,
     surname: "Коваленко",
@@ -526,6 +542,7 @@ test("admin sets vacation and changes the role of an active person", async () =>
     if (url.endsWith("/api/roles")) return new Response(JSON.stringify(roles))
     if (init?.method === "PATCH") {
       const body = JSON.parse(String(init.body)) as { absence?: "vacation"; role_id?: number }
+      sent.push(body)
       if (body.absence) current = { ...current, absence: body.absence }
       if (body.role_id) {
         const role = roles.find((item) => item.id === body.role_id)
@@ -538,17 +555,20 @@ test("admin sets vacation and changes the role of an active person", async () =>
 
   render(<App />)
   await enterAsAdmin(user)
-  await user.click(await screen.findByRole("combobox", { name: "Відсутність Коваленко" }))
+  await user.click(await screen.findByRole("row", { name: /Коваленко/ }))
+  const card = await screen.findByRole("dialog")
+  await user.click(within(card).getByRole("combobox", { name: "Сьогодні" }))
   await user.click(await screen.findByRole("option", { name: "Відпустка" }))
-  await user.click(screen.getByRole("combobox", { name: "Роль Коваленко" }))
+  await user.click(within(card).getByRole("combobox", { name: "Роль" }))
   await user.click(await screen.findByRole("option", { name: "Технолог" }))
+  expect(sent).toEqual([])
+  await user.click(within(card).getByRole("button", { name: "Зберегти" }))
 
-  expect(screen.getByRole("combobox", { name: "Відсутність Коваленко" })).toHaveTextContent(
-    "Відпустка",
-  )
-  expect(screen.getByRole("combobox", { name: "Роль Коваленко" })).toHaveTextContent("Технолог")
-  expect(screen.getByText("Коваленко")).toBeInTheDocument()
-  expect(screen.getAllByText("Активний").length).toBeGreaterThan(0)
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
+  const row = screen.getByRole("row", { name: /Коваленко/ })
+  expect(within(row).getByText("Відпустка")).toBeInTheDocument()
+  expect(within(row).getByText("Технолог")).toBeInTheDocument()
+  expect(sent).toEqual([{ role_id: 3 }, { absence: "vacation" }])
 })
 
 const executorPerson = {
@@ -595,6 +615,7 @@ test("admin registers an executor together with an operation", async () => {
   render(<App />)
   await enterAsAdmin(user)
   await user.click((await screen.findAllByRole("link", { name: "Люди" }))[0])
+  await user.click(await screen.findByRole("button", { name: "Додати людину" }))
   await user.type(await screen.findByLabelText("Прізвище"), "Коваленко")
   await user.type(screen.getByLabelText("Ім’я"), "Іван")
   fireEvent.change(screen.getByLabelText("Телефон"), { target: { value: "+380501112233" } })
@@ -608,7 +629,7 @@ test("admin registers an executor together with an operation", async () => {
   const invalidate = vi.spyOn(queryClient, "invalidateQueries")
   await user.click(screen.getByRole("button", { name: "Зареєструвати" }))
 
-  expect(await screen.findByText("000001")).toBeInTheDocument()
+  expect(await screen.findByText(/^000001/)).toBeInTheDocument()
   expect(invalidate).toHaveBeenCalledWith({ queryKey: ["accounting-history"] })
 })
 
@@ -628,6 +649,7 @@ test("operation search chips can be removed and empty query shows a message", as
   render(<App />)
   await enterAsAdmin(user)
   await user.click((await screen.findAllByRole("link", { name: "Люди" }))[0])
+  await user.click(await screen.findByRole("button", { name: "Додати людину" }))
   await user.click(await screen.findByRole("combobox", { name: "Операції" }))
   await user.click(await screen.findByRole("option", { name: /Балансування/ }))
   await user.click(screen.getByRole("button", { name: "Додати вибрані" }))
@@ -675,6 +697,7 @@ test("admin registration hides operations unless the role is executor", async ()
   render(<App />)
   await enterAsAdmin(user)
   await user.click((await screen.findAllByRole("link", { name: "Люди" }))[0])
+  await user.click(await screen.findByRole("button", { name: "Додати людину" }))
   expect(await screen.findByRole("combobox", { name: "Операції" })).toBeInTheDocument()
   expect(screen.getByRole("combobox", { name: "Рівень кваліфікації" })).toBeInTheDocument()
   await user.click(screen.getByRole("combobox", { name: "Роль" }))
@@ -684,7 +707,7 @@ test("admin registration hides operations unless the role is executor", async ()
   await user.type(screen.getByLabelText("Прізвище"), "Коваленко")
   fireEvent.change(screen.getByLabelText("Телефон"), { target: { value: "+380501112233" } })
   await user.click(screen.getByRole("button", { name: "Зареєструвати" }))
-  expect(await screen.findAllByText("Коваленко")).not.toHaveLength(0)
+  expect(await screen.findByRole("row", { name: /Коваленко/ })).toBeInTheDocument()
 })
 
 test("admin replaces an executor's operations from the person form", async () => {
@@ -717,7 +740,7 @@ test("admin replaces an executor's operations from the person form", async () =>
   render(<App />)
   await enterAsAdmin(user)
   await user.click((await screen.findAllByRole("link", { name: "Люди" }))[0])
-  await user.click(await screen.findByRole("button", { name: "Редагувати Коваленко" }))
+  await user.click(await screen.findByRole("button", { name: "Редагувати Коваленко Іван" }))
   const dialog = await screen.findByRole("dialog")
   expect(
     await within(dialog).findByRole("button", { name: "Прибрати Балансування" }),
@@ -728,7 +751,9 @@ test("admin replaces an executor's operations from the person form", async () =>
   await user.click(within(dialog).getByRole("combobox", { name: "Рівень кваліфікації" }))
   await user.click(await screen.findByRole("option", { name: "4" }))
   await user.click(within(dialog).getByRole("button", { name: "Зберегти" }))
-  expect(await screen.findByRole("button", { name: "Редагувати Коваленко" })).toBeInTheDocument()
+  expect(
+    await screen.findByRole("button", { name: "Редагувати Коваленко Іван" }),
+  ).toBeInTheDocument()
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
 })
 
@@ -740,7 +765,7 @@ test("manager edits executor operations and cannot register a person", async () 
       return new Response(
         JSON.stringify({
           token: "token",
-          user: { ...admin, role_name: "Менеджер" },
+          user: { ...admin, role_name: "Начальник цеху" },
           pages: managerPages,
         }),
       )
@@ -768,8 +793,8 @@ test("manager edits executor operations and cannot register a person", async () 
   render(<App />)
   await enterAsAdmin(user)
   await user.click((await screen.findAllByRole("link", { name: "Люди" }))[0])
-  expect(screen.queryByRole("button", { name: "Зареєструвати" })).not.toBeInTheDocument()
-  await user.click(await screen.findByRole("button", { name: "Редагувати Коваленко" }))
+  expect(screen.queryByRole("button", { name: "Додати людину" })).not.toBeInTheDocument()
+  await user.click(await screen.findByRole("button", { name: "Редагувати Коваленко Іван" }))
   const dialog = await screen.findByRole("dialog")
   expect(
     await within(dialog).findByRole("button", { name: "Прибрати Балансування" }),
@@ -788,7 +813,7 @@ test("manager sees an assigned disabled operation when editing a person", async 
       return new Response(
         JSON.stringify({
           token: "token",
-          user: { ...admin, role_name: "Менеджер" },
+          user: { ...admin, role_name: "Начальник цеху" },
           pages: managerPages,
         }),
       )
@@ -814,7 +839,7 @@ test("manager sees an assigned disabled operation when editing a person", async 
   render(<App />)
   await enterAsAdmin(user)
   await user.click((await screen.findAllByRole("link", { name: "Люди" }))[0])
-  await user.click(await screen.findByRole("button", { name: "Редагувати Коваленко" }))
+  await user.click(await screen.findByRole("button", { name: "Редагувати Коваленко Іван" }))
   const dialog = await screen.findByRole("dialog")
   expect(await within(dialog).findByRole("button", { name: "Прибрати Крышка" })).toBeInTheDocument()
   expect(within(dialog).getByText("039 Крышка · вимкнена")).toBeInTheDocument()
@@ -847,7 +872,7 @@ test("editing a person shows an error when the operations catalog fails", async 
   render(<App />)
   await enterAsAdmin(user)
   await user.click((await screen.findAllByRole("link", { name: "Люди" }))[0])
-  await user.click(await screen.findByRole("button", { name: "Редагувати Коваленко" }))
+  await user.click(await screen.findByRole("button", { name: "Редагувати Коваленко Іван" }))
   const dialog = await screen.findByRole("dialog")
   expect(await within(dialog).findByRole("alert")).toHaveTextContent("Немає доступу.")
   expect(
@@ -891,12 +916,17 @@ test("changing an executor to another role keeps operations in place", async () 
   render(<App />)
   await enterAsAdmin(user)
   await user.click((await screen.findAllByRole("link", { name: "Люди" }))[0])
-  await user.click(await screen.findByRole("combobox", { name: "Роль Коваленко" }))
+  await user.click(await screen.findByRole("row", { name: /Коваленко/ }))
+  const card = await screen.findByRole("dialog")
+  await user.click(within(card).getByRole("combobox", { name: "Роль" }))
   await user.click(await screen.findByRole("option", { name: "Технолог" }))
 
-  expect(await screen.findByRole("combobox", { name: "Роль Коваленко" })).toHaveTextContent(
-    "Технолог",
-  )
+  await user.click(within(card).getByRole("button", { name: "Зберегти" }))
+
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
+  expect(
+    within(screen.getByRole("row", { name: /Коваленко/ })).getByText("Технолог"),
+  ).toBeInTheDocument()
   expect(calls).toEqual(["patch"])
 })
 
@@ -945,11 +975,11 @@ test("admin opens person history dialog", async () => {
   render(<App />)
   await enterAsAdmin(user)
   await user.click((await screen.findAllByRole("link", { name: "Люди" }))[0])
-  await user.click(await screen.findByRole("button", { name: "Історія Коваленко" }))
+  await user.click(await screen.findByRole("button", { name: "Історія Коваленко Іван" }))
 
   const dialog = await screen.findByRole("dialog")
-  expect(within(dialog).getByText("Історія Коваленко")).toBeInTheDocument()
-  expect(within(dialog).getByText("Роль: Виконавець → Менеджер")).toBeInTheDocument()
+  expect(within(dialog).getByRole("heading", { name: "Коваленко Іван" })).toBeInTheDocument()
+  expect(await within(dialog).findByText("Роль: Виконавець → Начальник цеху")).toBeInTheDocument()
   expect(within(dialog).getByText("Створено")).toBeInTheDocument()
   expect(within(dialog).getAllByText(/Тест Адмін/).length).toBeGreaterThan(0)
 })
@@ -1019,22 +1049,22 @@ test("history dialog keeps the later person's response", async () => {
   render(<App />)
   await enterAsAdmin(user)
   await user.click((await screen.findAllByRole("link", { name: "Люди" }))[0])
-  await user.click(await screen.findByRole("button", { name: "Історія Коваленко" }))
+  await user.click(await screen.findByRole("button", { name: "Історія Коваленко Іван" }))
   expect(await screen.findByText("Завантаження…")).toBeInTheDocument()
   await user.keyboard("{Escape}")
   await waitFor(() => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
   })
-  await user.click(await screen.findByRole("button", { name: "Історія Петренко" }))
+  await user.click(await screen.findByRole("button", { name: "Історія Петренко Олег" }))
 
   const dialog = await screen.findByRole("dialog")
-  expect(within(dialog).getByText("Історія Петренко")).toBeInTheDocument()
-  expect(within(dialog).getByText("Створено")).toBeInTheDocument()
+  expect(within(dialog).getByRole("heading", { name: "Петренко Олег" })).toBeInTheDocument()
+  expect(await within(dialog).findByText("Створено")).toBeInTheDocument()
   releaseFirst?.()
   await waitFor(() => {
     expect(within(dialog).queryByText("Стан: Активний → Вимкнений")).not.toBeInTheDocument()
   })
-  expect(within(dialog).getByText("Історія Петренко")).toBeInTheDocument()
+  expect(within(dialog).getByRole("heading", { name: "Петренко Олег" })).toBeInTheDocument()
   expect(within(dialog).getByText("Створено")).toBeInTheDocument()
 })
 
@@ -1046,7 +1076,7 @@ test("manager home links to people and keeps later modules closed", async () => 
       return new Response(
         JSON.stringify({
           token: "token",
-          user: { ...admin, role_name: "Менеджер" },
+          user: { ...admin, role_name: "Начальник цеху" },
           pages: managerPages,
         }),
       )
@@ -1075,16 +1105,18 @@ test("manager home links to people and keeps later modules closed", async () => 
   render(<App />)
   await enterAsAdmin(user)
 
-  expect(await screen.findByRole("heading", { name: "Менеджер" })).toBeInTheDocument()
+  expect(await screen.findByRole("heading", { name: "Начальник цеху" })).toBeInTheDocument()
   expect(screen.getByText("Звіти")).toBeInTheDocument()
   expect(screen.getAllByRole("link", { name: "Завдання" }).length).toBeGreaterThan(0)
   expect(screen.getAllByText("Ще не підключено.").length).toBeGreaterThan(0)
 
   await user.click(screen.getAllByRole("link", { name: "Люди" })[0])
 
-  expect(await screen.findByRole("button", { name: "Редагувати Коваленко" })).toBeInTheDocument()
-  expect(screen.queryByRole("button", { name: "Зареєструвати" })).not.toBeInTheDocument()
-  expect(screen.queryByRole("button", { name: "Видалити Коваленко" })).not.toBeInTheDocument()
+  expect(
+    await screen.findByRole("button", { name: "Редагувати Коваленко Іван" }),
+  ).toBeInTheDocument()
+  expect(screen.queryByRole("button", { name: "Додати людину" })).not.toBeInTheDocument()
+  expect(screen.queryByRole("button", { name: "Видалити Коваленко Іван" })).not.toBeInTheDocument()
 })
 
 test("technologist sees parts link and process placeholder", async () => {
@@ -2276,7 +2308,7 @@ test("restores the people page from the saved token", async () => {
 
   render(<App />)
 
-  expect(await screen.findByRole("button", { name: "Зареєструвати" })).toBeInTheDocument()
+  expect(await screen.findByRole("button", { name: "Додати людину" })).toBeInTheDocument()
 })
 
 test("admin parts list returns to the previous page after disabling the last row", async () => {
@@ -3162,8 +3194,12 @@ test("admin opens compact overview with load bars", async () => {
   expect(
     screen.queryByRole("img", { name: "Маршрути довідника: 8 з маршрутом, 2 без маршруту" }),
   ).not.toBeInTheDocument()
-  expect(await screen.findByRole("img", { name: "Бахмач: 120 хв, 1 операція, 12,5%" })).toBeInTheDocument()
-  expect(screen.getByRole("img", { name: "Прийма: 1100 хв, 4 операції, 114,6%" })).toBeInTheDocument()
+  expect(
+    await screen.findByRole("img", { name: "Бахмач: 120 хв, 1 операція, 12,5%" }),
+  ).toBeInTheDocument()
+  expect(
+    screen.getByRole("img", { name: "Прийма: 1100 хв, 4 операції, 114,6%" }),
+  ).toBeInTheDocument()
   expect(screen.getByText("Відпустка")).toBeInTheDocument()
   expect(screen.getByText("Понад ліміт")).toBeInTheDocument()
 
@@ -4286,9 +4322,7 @@ test("parts catalog shows route chips and loads drawing variants", async () => {
       const dupes = parsed.searchParams.get("dupes") ?? "false"
       seenDupes.push(dupes)
       const items = dupes === "true" ? [variant] : [routed, variant]
-      return new Response(
-        JSON.stringify({ items, total: items.length, limit: 50, offset: 0 }),
-      )
+      return new Response(JSON.stringify({ items, total: items.length, limit: 50, offset: 0 }))
     }
     if (url.includes("/api/operations")) return new Response(JSON.stringify([sampleOperation]))
     return new Response("[]")
@@ -4338,7 +4372,11 @@ test("parts catalog can leave the with-route filter from overview", async () => 
       const parsed = new URL(url, "http://localhost")
       const hasRoute = parsed.searchParams.get("has_route")
       const items =
-        hasRoute === "true" ? [withRoute] : hasRoute === "false" ? [withoutRoute] : [withRoute, withoutRoute]
+        hasRoute === "true"
+          ? [withRoute]
+          : hasRoute === "false"
+            ? [withoutRoute]
+            : [withRoute, withoutRoute]
       return new Response(JSON.stringify({ items, total: items.length, limit: 50, offset: 0 }))
     }
     if (url.includes("/api/operations")) return new Response(JSON.stringify([sampleOperation]))
@@ -4388,12 +4426,16 @@ test("parts without-route tab clears the operation filter", async () => {
   })
   await user.click(screen.getByRole("tab", { name: "Без маршруту" }))
   await waitFor(() => {
-    const partsCalls = requests.filter((url) => url.includes("/api/parts?") && url.includes("has_route=false") && url.includes("limit=50"))
+    const partsCalls = requests.filter(
+      (url) =>
+        url.includes("/api/parts?") && url.includes("has_route=false") && url.includes("limit=50"),
+    )
     expect(partsCalls.length).toBeGreaterThan(0)
     expect(partsCalls.at(-1)).not.toContain("operation_id=")
   })
   const countCalls = requests.filter(
-    (url) => url.includes("has_route=false") && url.includes("limit=1") && !url.includes("limit=50"),
+    (url) =>
+      url.includes("has_route=false") && url.includes("limit=1") && !url.includes("limit=50"),
   )
   expect(countCalls.length).toBeGreaterThan(0)
   expect(countCalls.some((url) => url.includes("operation_id="))).toBe(false)
@@ -4513,10 +4555,7 @@ test("parts orders and accounting follow a changed url filter", async () => {
   await enterAsAdmin(user)
   await user.click(screen.getAllByRole("link", { name: "Деталі" })[0])
   expect(await screen.findByRole("heading", { name: "Деталі" })).toBeInTheDocument()
-  expect(screen.getByRole("tab", { name: "Каталог" })).toHaveAttribute(
-    "aria-selected",
-    "true",
-  )
+  expect(screen.getByRole("tab", { name: "Каталог" })).toHaveAttribute("aria-selected", "true")
   await act(async () => {
     window.history.pushState({}, "", "/parts?has_route=false")
     window.dispatchEvent(new PopStateEvent("popstate"))
@@ -4787,7 +4826,9 @@ test("import history distinguishes unsaved lists from an empty apply", async () 
   await enterAsAdmin(user)
   await user.click(screen.getAllByRole("link", { name: "Імпорт" })[0])
   await user.click(await screen.findByText("old.xlsx"))
-  expect(await screen.findByText("Для цього застосування список деталей не збережено.")).toBeInTheDocument()
+  expect(
+    await screen.findByText("Для цього застосування список деталей не збережено."),
+  ).toBeInTheDocument()
   await user.click(screen.getByRole("button", { name: "Закрити" }))
   await user.click(await screen.findByText("same.xlsx"))
   expect(await screen.findByText("Деталей не додано й не змінено.")).toBeInTheDocument()
@@ -5035,4 +5076,303 @@ test("an unsaved route draft does not follow the user to another part", async ()
   await waitFor(() => expect(saved).toHaveLength(1))
   expect(saved[0].url).toContain("/api/parts/2/route")
   expect(saved[0].body).toEqual([])
+})
+
+const professionsPage = {
+  id: "professions",
+  path: "/professions",
+  title: "Професії",
+  routes: ["professions.create", "professions.delete", "professions.list", "professions.update"],
+}
+
+const peopleWithProfessions = {
+  ...peoplePage,
+  routes: [...peoplePage.routes, "professions.list"],
+}
+
+test("professions are added, disabled and deleted only when unused", async () => {
+  const user = userEvent.setup()
+  let rows = [{ id: 1, name: "Токар", is_active: true, people_count: 2 }]
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const url = String(input)
+    if (url.endsWith("/api/auth/login")) {
+      return new Response(JSON.stringify({ token: "token", user: admin, pages: [professionsPage] }))
+    }
+    if (url.endsWith("/api/professions") && init?.method === "POST") {
+      const body = JSON.parse(String(init.body)) as { name: string }
+      if (body.name === "Токар") {
+        return new Response(JSON.stringify({ detail: "Така професія вже є." }), { status: 409 })
+      }
+      const created = { id: 2, name: body.name, is_active: true, people_count: 0 }
+      rows = [...rows, created]
+      return new Response(JSON.stringify(created), { status: 201 })
+    }
+    if (url.endsWith("/api/professions/1") && init?.method === "PUT") {
+      rows = rows.map((row) => (row.id === 1 ? { ...row, ...JSON.parse(String(init.body)) } : row))
+      return new Response(JSON.stringify(rows[0]))
+    }
+    if (url.endsWith("/api/professions/2") && init?.method === "DELETE") {
+      rows = rows.filter((row) => row.id !== 2)
+      return new Response(null, { status: 204 })
+    }
+    if (url.endsWith("/api/professions")) return new Response(JSON.stringify(rows))
+    return new Response("[]")
+  })
+
+  render(<App />)
+  await enterAsAdmin(user)
+  expect(await screen.findByRole("cell", { name: "Токар" })).toBeInTheDocument()
+  expect(screen.queryByRole("button", { name: "Видалити Токар" })).not.toBeInTheDocument()
+
+  await user.click(screen.getByRole("button", { name: "Додати" }))
+  await user.type(screen.getByLabelText("Назва"), "Токар")
+  await user.click(screen.getByRole("button", { name: "Зберегти" }))
+  expect(await screen.findByText("Така професія вже є.")).toBeInTheDocument()
+  await user.clear(screen.getByLabelText("Назва"))
+  await user.type(screen.getByLabelText("Назва"), "Слюсар")
+  await user.click(screen.getByRole("button", { name: "Зберегти" }))
+  expect(await screen.findByRole("cell", { name: "Слюсар" })).toBeInTheDocument()
+
+  await user.click(screen.getByRole("button", { name: "Вимкнути Токар" }))
+  expect(await screen.findByRole("button", { name: "Увімкнути Токар" })).toBeInTheDocument()
+
+  await user.click(screen.getByRole("button", { name: "Видалити Слюсар" }))
+  await user.click(
+    within(await screen.findByRole("dialog")).getByRole("button", { name: "Видалити" }),
+  )
+  await waitFor(() =>
+    expect(screen.queryByRole("cell", { name: "Слюсар" })).not.toBeInTheDocument(),
+  )
+})
+
+test("profession is assigned only to selected people that the filter still shows", async () => {
+  const user = userEvent.setup()
+  const executor = {
+    ...admin,
+    role_id: 4,
+    role_name: "Виконавець",
+    patronymic: "",
+    profession_id: null,
+    profession_name: null,
+  }
+  const people = [
+    { ...executor, id: 2, surname: "Горбань", name: "Олександр", employee_code: "000002" },
+    { ...executor, id: 3, surname: "Рой", name: "Олександр", employee_code: "000003" },
+    { ...executor, id: 4, surname: "Мовчан", name: "Микола", employee_code: "000004" },
+  ]
+  const sent: unknown[] = []
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const url = String(input)
+    if (url.endsWith("/api/auth/login")) {
+      return new Response(
+        JSON.stringify({ token: "token", user: admin, pages: [peopleWithProfessions] }),
+      )
+    }
+    if (url.endsWith("/api/roles")) return new Response(JSON.stringify(roles))
+    if (url.endsWith("/api/professions")) {
+      return new Response(
+        JSON.stringify([
+          { id: 7, name: "Токар", is_active: true, people_count: 0 },
+          { id: 8, name: "Стара", is_active: false, people_count: 0 },
+        ]),
+      )
+    }
+    if (url.endsWith("/api/users/profession")) {
+      sent.push(JSON.parse(String(init?.body)))
+      return new Response(JSON.stringify({ changed: 2 }))
+    }
+    return new Response(JSON.stringify(people))
+  })
+
+  render(<App />)
+  await enterAsAdmin(user)
+  await screen.findByText("Мовчан Микола")
+  await user.click(screen.getByRole("checkbox", { name: "Вибрати всіх" }))
+  expect(screen.getByText("Вибрано: 3")).toBeInTheDocument()
+  await user.type(screen.getByLabelText("Пошук людей"), "олександр")
+  expect(screen.queryByText("Мовчан Микола")).not.toBeInTheDocument()
+  expect(screen.getByText("Вибрано: 2")).toBeInTheDocument()
+
+  expect(screen.getByRole("button", { name: "Призначити" })).toBeDisabled()
+  await user.click(screen.getByRole("combobox", { name: "Професія для вибраних" }))
+  expect(await screen.findByRole("option", { name: "Токар" })).toBeInTheDocument()
+  expect(screen.queryByRole("option", { name: /Стара/ })).not.toBeInTheDocument()
+  await user.click(screen.getByRole("option", { name: "Токар" }))
+  await user.click(screen.getByRole("button", { name: "Призначити" }))
+
+  await waitFor(() => expect(sent).toEqual([{ user_ids: [2, 3], profession_id: 7 }]))
+  const row = await screen.findByRole("row", { name: /Горбань/ })
+  await waitFor(() => expect(within(row).getByText(/Токар/)).toBeInTheDocument())
+  expect(screen.queryByText(/Вибрано:/)).not.toBeInTheDocument()
+})
+
+test("person is saved with patronymic, profession and no phone", async () => {
+  const user = userEvent.setup()
+  let sent: Record<string, unknown> = {}
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const url = String(input)
+    if (url.endsWith("/api/auth/login")) {
+      return new Response(
+        JSON.stringify({ token: "token", user: admin, pages: [peopleWithProfessions] }),
+      )
+    }
+    if (url.endsWith("/api/roles")) return new Response(JSON.stringify(roles))
+    if (url.endsWith("/api/professions")) {
+      return new Response(
+        JSON.stringify([{ id: 7, name: "Токар", is_active: true, people_count: 0 }]),
+      )
+    }
+    if (url.endsWith("/api/users") && init?.method === "POST") {
+      sent = JSON.parse(String(init.body)) as Record<string, unknown>
+      return new Response(
+        JSON.stringify({
+          ...admin,
+          ...sent,
+          id: 2,
+          employee_code: "000001",
+          role_name: "Технолог",
+          profession_name: "Токар",
+        }),
+        { status: 201 },
+      )
+    }
+    return new Response(JSON.stringify([admin]))
+  })
+
+  render(<App />)
+  await enterAsAdmin(user)
+  await user.click(await screen.findByRole("button", { name: "Додати людину" }))
+  await user.type(await screen.findByLabelText("Прізвище"), "Горбань")
+  await user.type(screen.getByLabelText("По батькові"), "Леонідович")
+  await user.click(screen.getByRole("combobox", { name: "Роль" }))
+  await user.click(await screen.findByRole("option", { name: "Технолог" }))
+  await user.click(screen.getByRole("combobox", { name: "Професія" }))
+  await user.click(await screen.findByRole("option", { name: "Токар" }))
+  fireEvent.change(screen.getByLabelText("Телефон"), { target: { value: "+380 50" } })
+  await user.click(screen.getByRole("button", { name: "Зареєструвати" }))
+  expect(await screen.findByRole("alert")).toHaveTextContent("Вкажіть телефон у форматі +380.")
+  fireEvent.change(screen.getByLabelText("Телефон"), { target: { value: "" } })
+  await user.click(screen.getByRole("button", { name: "Зареєструвати" }))
+
+  const row = await screen.findByRole("row", { name: /Горбань/ })
+  expect(within(row).getByText(/Леонідович/)).toBeInTheDocument()
+  expect(within(row).getByText(/Токар/)).toBeInTheDocument()
+  expect(sent).toMatchObject({ patronymic: "Леонідович", profession_id: 7, phone: "" })
+})
+
+function mockPeople(people: unknown[], onWrite?: (url: string, body: unknown) => unknown) {
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const url = String(input)
+    if (url.endsWith("/api/auth/login")) {
+      return new Response(
+        JSON.stringify({ token: "token", user: admin, pages: [peopleWithProfessions] }),
+      )
+    }
+    if (url.endsWith("/api/roles")) return new Response(JSON.stringify(roles))
+    if (url.endsWith("/api/professions")) {
+      return new Response(
+        JSON.stringify([
+          { id: 7, name: "Токар", is_active: true, people_count: 1 },
+          { id: 8, name: "Слюсар", is_active: true, people_count: 1 },
+        ]),
+      )
+    }
+    if (init?.method === "PATCH") {
+      return new Response(JSON.stringify(onWrite?.(url, JSON.parse(String(init.body)))))
+    }
+    return new Response(JSON.stringify(people))
+  })
+}
+
+test("people counters filter the table and groups follow professions", async () => {
+  const user = userEvent.setup()
+  const turner = { ...executorPerson, patronymic: "", profession_id: 7, profession_name: "Токар" }
+  mockPeople([
+    { ...turner, id: 2, surname: "Яковенко", absence: "sick" },
+    { ...turner, id: 3, surname: "Бойко", profession_id: 8, profession_name: "Слюсар" },
+    { ...turner, id: 4, surname: "Гнатюк", name: "", profession_id: null, profession_name: null },
+    { ...turner, id: 5, surname: "Дорош", phone: "", status: "disabled" },
+  ])
+  render(<App />)
+  await enterAsAdmin(user)
+
+  await screen.findByRole("row", { name: /Яковенко/ })
+  const cells = () =>
+    screen
+      .getAllByRole("row")
+      .slice(1)
+      .map((row) => row.textContent)
+  expect(cells()[0]).toBe("Слюсар · 1")
+  expect(cells()[2]).toBe("Токар · 2")
+  expect(cells()[5]).toBe("Без професії · 1")
+  const views = within(screen.getByRole("group", { name: "Кого показати" }))
+  // Вимкнені не рахуються серед незаповнених і відсутніх.
+  expect(views.getByRole("button", { name: "Без телефону 0" })).toBeInTheDocument()
+  await user.click(views.getByRole("button", { name: "Відсутні 1" }))
+  expect(screen.getByRole("row", { name: /Яковенко/ })).toBeInTheDocument()
+  expect(screen.queryByRole("row", { name: /Бойко/ })).not.toBeInTheDocument()
+  await user.click(views.getByRole("button", { name: "Вимкнені 1" }))
+  expect(screen.getByRole("row", { name: /Дорош/ })).toBeInTheDocument()
+
+  await user.click(views.getByRole("button", { name: "Усі 4" }))
+  await user.click(screen.getByRole("checkbox", { name: "За професіями" }))
+  expect(cells().map((text) => text?.slice(0, 5))).toEqual(["Бойко", "Гнатю", "Дорош", "Якове"])
+  await user.click(screen.getByRole("button", { name: "Людина, за зростанням" }))
+  expect(cells()[0]).toContain("Яковенко")
+})
+
+test("save and next walks through unfinished people and unsaved edits are guarded", async () => {
+  const user = userEvent.setup()
+  const base = {
+    ...executorPerson,
+    name: "",
+    patronymic: "",
+    profession_id: 7,
+    profession_name: "Токар",
+  }
+  const first = { ...base, id: 2, surname: "Бойко" }
+  const second = { ...base, id: 3, surname: "Гнатюк" }
+  const sent: unknown[] = []
+  mockPeople([first, second], (url, body) => {
+    sent.push([url, body])
+    return { ...first, ...(body as object) }
+  })
+  render(<App />)
+  await enterAsAdmin(user)
+
+  await user.click(await screen.findByRole("row", { name: /Бойко/ }))
+  await user.type(within(await screen.findByRole("dialog")).getByLabelText("Ім’я"), "Іван")
+  await user.click(screen.getByRole("button", { name: "Зберегти й далі" }))
+  expect(await screen.findByRole("heading", { name: "Гнатюк" })).toBeInTheDocument()
+  expect(sent).toEqual([["/api/users/2", { name: "Іван", qualification_level: 2 }]])
+
+  await user.type(screen.getByLabelText("Ім’я"), "Олег")
+  await user.keyboard("{Escape}")
+  expect(await screen.findByText("Закрити без збереження?")).toBeInTheDocument()
+  await user.click(screen.getByRole("button", { name: "Повернутися" }))
+  expect(screen.getByLabelText("Ім’я")).toHaveValue("Олег")
+  await user.keyboard("{Escape}")
+  await user.click(await screen.findByRole("button", { name: "Закрити без збереження" }))
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
+  expect(sent).toHaveLength(1)
+})
+
+test("mechanic opens a home page under the shared menu", async () => {
+  const user = userEvent.setup()
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) =>
+    String(input).endsWith("/api/auth/login")
+      ? new Response(
+          JSON.stringify({
+            token: "token",
+            user: { ...admin, role_name: "Механік" },
+            pages: [{ id: "mechanic", path: "/mechanic", title: "Механік", routes: [] }],
+          }),
+        )
+      : new Response("[]"),
+  )
+
+  render(<App />)
+  await enterAsAdmin(user)
+  expect(await screen.findByRole("heading", { name: "Механік" })).toBeInTheDocument()
+  expect(screen.getByText("Поломки")).toBeInTheDocument()
 })

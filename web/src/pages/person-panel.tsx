@@ -1,0 +1,623 @@
+import { type ReactNode, useState } from "react"
+import { zodResolver } from "@hookform/resolvers/zod"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { useForm, useWatch } from "react-hook-form"
+import { toast } from "sonner"
+import { z } from "zod"
+
+import { apiJson, authHeaders } from "@/api/client"
+import type { components } from "@/api/schema"
+import { Button } from "@/components/ui/button"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import {
+  Form,
+  FormControl,
+  FormField,
+  FormItem,
+  FormLabel,
+  FormMessage,
+} from "@/components/ui/form"
+import { Input } from "@/components/ui/input"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { canonicalPhone, formatPhone, nationalDigits } from "@/phone"
+import type { Assignment, Operation, Person, Role } from "@/types"
+
+import { assignmentPayload, OperationChoices, withAssignedOperations } from "./operation-choices"
+import { absenceLabel, fullName, NO_PROFESSION, statusLabel } from "./people-list"
+import { PersonHistory } from "./person-history"
+import { SearchCombobox } from "./search-combobox"
+
+type Profession = components["schemas"]["ProfessionOut"]
+
+const EXECUTOR = "executor"
+/** Внизу праворуч повідомлення накрило б кнопки картки, яка лишається відкритою. */
+const toastPlace = { position: "top-left" } as const
+const levels = ["1", "2", "3", "4", "5"].map((level) => ({ value: level, label: level }))
+
+function formSchema(roles: Role[]) {
+  return z
+    .object({
+      surname: z.string().trim().min(1, "Вкажіть прізвище.").max(200, "Прізвище задовге."),
+      name: z.string().trim().max(200, "Ім’я задовге."),
+      patronymic: z.string().trim().max(200, "По батькові задовге."),
+      phone: z
+        .string()
+        .refine(
+          (value) => nationalDigits(value) === "" || canonicalPhone(value) !== null,
+          "Вкажіть телефон у форматі +380.",
+        ),
+      professionId: z.string(),
+      roleId: z.string().min(1, "Оберіть роль зі списку."),
+      level: z.string(),
+      status: z.enum(["active", "disabled"]),
+      absence: z.enum(["none", "vacation", "sick"]),
+    })
+    .superRefine((values, context) => {
+      const role = roles.find((item) => String(item.id) === values.roleId)
+      if (role?.code === EXECUTOR && !values.level) {
+        context.addIssue({
+          code: "custom",
+          path: ["level"],
+          message: "Вкажіть рівень кваліфікації.",
+        })
+      }
+    })
+}
+
+type FormValues = z.infer<ReturnType<typeof formSchema>>
+
+function personValues(person: Person): FormValues {
+  return {
+    surname: person.surname,
+    name: person.name,
+    patronymic: person.patronymic ?? "",
+    phone: person.phone,
+    professionId: person.profession_id ? String(person.profession_id) : "",
+    roleId: String(person.role_id),
+    level: person.qualification_level ? String(person.qualification_level) : "",
+    status: person.status,
+    absence: person.absence,
+  }
+}
+
+/** Порівнюємо з тим, що було при відкритті: чужих правок у незмінених полях не затираємо. */
+function identityChanges(before: FormValues, values: FormValues) {
+  const body: Record<string, string | number | null> = {}
+  if (values.surname !== before.surname) body.surname = values.surname
+  if (values.name !== before.name) body.name = values.name
+  if (values.patronymic !== before.patronymic) body.patronymic = values.patronymic
+  if (nationalDigits(values.phone) !== nationalDigits(before.phone)) {
+    body.phone = canonicalPhone(values.phone) ?? ""
+  }
+  if (values.professionId !== before.professionId) {
+    body.profession_id = values.professionId ? Number(values.professionId) : null
+  }
+  return body
+}
+
+function sameIds(left: number[], right: number[]) {
+  return left.length === right.length && left.every((id) => right.includes(id))
+}
+
+export type PanelTab = "data" | "history"
+
+export function PersonPanel({
+  token,
+  person,
+  initialTab = "data",
+  people,
+  roles,
+  professions,
+  mine = false,
+  canEdit,
+  canAssign,
+  canHistory,
+  hasNext = false,
+  onChanged,
+  onCreated,
+  onNext,
+  onClose,
+}: {
+  token: string
+  /** Без людини панель реєструє нову. */
+  person?: Person
+  initialTab?: PanelTab
+  people: Person[]
+  roles: Role[]
+  professions: Profession[]
+  mine?: boolean
+  canEdit: boolean
+  canAssign: boolean
+  canHistory: boolean
+  hasNext?: boolean
+  onChanged: (person: Person) => void
+  onCreated: (person: Person, options: { openCard: boolean; keepOpen: boolean }) => void
+  onNext?: () => void
+  onClose: () => void
+}) {
+  const queryClient = useQueryClient()
+  const [saved, setSaved] = useState(person)
+  const [operationIds, setOperationIds] = useState<number[] | null>(null)
+  const [formRound, setFormRound] = useState(0)
+  const [confirmClose, setConfirmClose] = useState(false)
+
+  const form = useForm<FormValues>({
+    resolver: zodResolver(formSchema(roles)),
+    defaultValues: person
+      ? personValues(person)
+      : {
+          surname: "",
+          name: "",
+          patronymic: "",
+          phone: "",
+          professionId: "",
+          roleId: String(roles.find((role) => role.code === EXECUTOR)?.id ?? ""),
+          level: "",
+          status: "active",
+          absence: "none",
+        },
+  })
+  const [roleId, status, surname] = useWatch({
+    control: form.control,
+    name: ["roleId", "status", "surname"],
+  })
+  const { isDirty, isSubmitting, errors } = form.formState
+
+  const roleCode = (id: string | number) =>
+    roles.find((role) => String(role.id) === String(id))?.code
+  const executor = roleCode(roleId) === EXECUTOR
+  const savedExecutor = saved !== undefined && roleCode(saved.role_id) === EXECUTOR
+  const showOperations = canAssign && executor && (saved === undefined || savedExecutor)
+  const personId = person?.id
+
+  const operationsQuery = useQuery({
+    queryKey: ["person-operations", personId ?? "new"],
+    enabled: showOperations,
+    staleTime: 0,
+    queryFn: async () => {
+      const [catalog, assigned] = await Promise.all([
+        apiJson<Operation[]>("/api/operations?active=true&sort=name&order=asc", {
+          headers: authHeaders(token),
+        }),
+        personId === undefined
+          ? []
+          : apiJson<Assignment[]>(`/api/users/${personId}/operations`, {
+              headers: authHeaders(token),
+            }),
+      ])
+      return {
+        catalog: withAssignedOperations(catalog, assigned),
+        assigned: assigned.map((row) => row.operation_id),
+      }
+    },
+  })
+  const loadedIds = operationsQuery.data?.assigned ?? []
+  const selectedIds = operationIds ?? loadedIds
+  const operationsChanged = operationIds !== null && !sameIds(operationIds, loadedIds)
+  const dirty = isDirty || operationsChanged
+
+  const needle = surname.trim().toLocaleLowerCase("uk-UA")
+  const namesakes =
+    person || !needle
+      ? []
+      : people.filter((item) => item.surname.toLocaleLowerCase("uk-UA").startsWith(needle))
+
+  async function saveOperations(id: number, ids: number[]) {
+    await apiJson(`/api/users/${id}/operations`, {
+      method: "PUT",
+      headers: authHeaders(token, true),
+      body: JSON.stringify(assignmentPayload(ids)),
+    })
+    await queryClient.invalidateQueries({ queryKey: ["person-operations", id] })
+    void queryClient.invalidateQueries({ queryKey: ["executor-operations", id] })
+  }
+
+  async function create(values: FormValues, another: boolean) {
+    let created: Person
+    try {
+      created = await apiJson<Person>("/api/users", {
+        method: "POST",
+        headers: authHeaders(token, true),
+        body: JSON.stringify({
+          surname: values.surname,
+          name: values.name,
+          patronymic: values.patronymic,
+          phone: canonicalPhone(values.phone) ?? "",
+          profession_id: values.professionId ? Number(values.professionId) : null,
+          role_id: Number(values.roleId),
+          status: values.status,
+          ...(executor ? { qualification_level: Number(values.level) } : {}),
+        }),
+      })
+    } catch (error) {
+      form.setError("root", { message: (error as Error).message })
+      return
+    }
+    if (showOperations && selectedIds.length > 0) {
+      try {
+        await saveOperations(created.id, selectedIds)
+      } catch (error) {
+        // Людина вже є: відкриваємо її картку, щоб повтор не створив другу.
+        toast.error(
+          `Людину додано, але операції не збережено: ${(error as Error).message}`,
+          toastPlace,
+        )
+        onCreated(created, { openCard: true, keepOpen: false })
+        return
+      }
+    }
+    toast.success(
+      `${fullName(created)}: додано. Код для входу ${created.employee_code}.`,
+      toastPlace,
+    )
+    onCreated(created, { openCard: false, keepOpen: another })
+    if (another) {
+      form.reset({
+        ...form.formState.defaultValues,
+        roleId: values.roleId,
+        professionId: values.professionId,
+      } as FormValues)
+      setOperationIds(null)
+      setFormRound((round) => round + 1)
+    }
+  }
+
+  async function update(target: Person, values: FormValues, next: boolean) {
+    let current = target
+    const patch = async (body: Record<string, unknown>) => {
+      current = await apiJson<Person>(`/api/users/${target.id}`, {
+        method: "PATCH",
+        headers: authHeaders(token, true),
+        body: JSON.stringify(body),
+      })
+      setSaved(current)
+      onChanged(current)
+    }
+    const before = personValues(target)
+    try {
+      // API змінює стан, роль і відсутність окремо, і лише в активної людини.
+      if (before.status === "disabled" && values.status === "active") {
+        await patch({ status: "active" })
+      }
+      if (values.roleId !== before.roleId) await patch({ role_id: Number(values.roleId) })
+      const identity = identityChanges(before, values)
+      const levelChanged = executor && values.level !== before.level
+      if (Object.keys(identity).length > 0 || levelChanged) {
+        await patch(
+          executor ? { ...identity, qualification_level: Number(values.level) } : identity,
+        )
+      }
+      if (operationsChanged && showOperations) await saveOperations(target.id, selectedIds)
+      if (values.status === "active" && values.absence !== current.absence) {
+        await patch({ absence: values.absence })
+      }
+      if (before.status === "active" && values.status === "disabled") {
+        await patch({ status: "disabled" })
+      }
+    } catch (error) {
+      const partly = current !== target ? " Частину змін уже збережено." : ""
+      form.setError("root", { message: `${(error as Error).message}${partly}` })
+      return
+    }
+    toast.success("Зміни збережено.", toastPlace)
+    if (next && onNext) onNext()
+    else onClose()
+  }
+
+  const submit = (more: boolean) =>
+    form.handleSubmit((values) => (saved ? update(saved, values, more) : create(values, more)))
+
+  function requestClose() {
+    if (isSubmitting) return
+    if (dirty && canEdit) setConfirmClose(true)
+    else onClose()
+  }
+
+  const stillDisabled = saved?.status === "disabled" && status === "disabled"
+
+  const fields = (
+    <Form {...form}>
+      <form className="flex min-h-0 flex-1 flex-col" onSubmit={submit(false)}>
+        <fieldset
+          disabled={!canEdit || isSubmitting}
+          className="min-h-0 flex-1 overflow-y-auto p-4"
+        >
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid content-start gap-2">
+              <TextInput form={form} name="surname" label="Прізвище" />
+              {namesakes.length > 0 ? (
+                <div className="border-border bg-muted/40 rounded-lg border p-2 text-sm">
+                  <p className="text-muted-foreground">Уже є з таким прізвищем:</p>
+                  <ul className="mt-1 grid max-h-32 gap-1 overflow-y-auto">
+                    {namesakes.map((item) => (
+                      <li key={item.id}>
+                        {fullName(item)} · {item.employee_code} · {item.role_name} ·{" "}
+                        {statusLabel[item.status]}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+            </div>
+            <TextInput form={form} name="name" label="Ім’я" />
+            <TextInput form={form} name="patronymic" label="По батькові" />
+            <FormField
+              control={form.control}
+              name="phone"
+              render={({ field }) => (
+                <FormItem className="content-start">
+                  <FormLabel>Телефон</FormLabel>
+                  <FormControl>
+                    <Input
+                      {...field}
+                      inputMode="numeric"
+                      autoComplete="off"
+                      value={formatPhone(field.value)}
+                      onChange={(event) => field.onChange(nationalDigits(event.target.value))}
+                    />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <FormField
+              control={form.control}
+              name="professionId"
+              render={({ field }) => (
+                <FormItem className="content-start">
+                  <FormLabel htmlFor="person-profession">Професія</FormLabel>
+                  <SearchCombobox
+                    id="person-profession"
+                    ariaLabel="Професія"
+                    value={field.value}
+                    placeholder={NO_PROFESSION}
+                    searchPlaceholder="Назва"
+                    options={professionOptions(professions, field.value)}
+                    onChange={field.onChange}
+                  />
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <ChoiceInput
+              form={form}
+              name="roleId"
+              label="Роль"
+              disabled={mine || stillDisabled}
+              options={roles.map((role) => ({ value: String(role.id), label: role.name }))}
+            />
+            {executor ? (
+              <ChoiceInput form={form} name="level" label="Рівень кваліфікації" options={levels} />
+            ) : null}
+            <ChoiceInput
+              form={form}
+              name="status"
+              label="Стан"
+              disabled={mine}
+              options={labelOptions(statusLabel)}
+            />
+            {saved ? (
+              <ChoiceInput
+                form={form}
+                name="absence"
+                label="Сьогодні"
+                disabled={status === "disabled"}
+                options={labelOptions(absenceLabel)}
+              />
+            ) : null}
+          </div>
+          {canAssign && executor && saved && !savedExecutor ? (
+            <p className="text-muted-foreground mt-4 text-sm">
+              Операції можна буде призначити після збереження ролі.
+            </p>
+          ) : null}
+          {showOperations ? (
+            <div className="mt-4">
+              {operationsQuery.isError ? (
+                <p role="alert" className="text-destructive text-sm">
+                  {operationsQuery.error.message}
+                </p>
+              ) : operationsQuery.data ? (
+                <OperationChoices
+                  key={formRound}
+                  id="person-operations"
+                  operations={operationsQuery.data.catalog}
+                  selected={selectedIds}
+                  onChange={setOperationIds}
+                />
+              ) : (
+                <p className="text-muted-foreground text-sm">Завантаження операцій…</p>
+              )}
+            </div>
+          ) : null}
+        </fieldset>
+        {canEdit ? (
+          <div className="border-border flex shrink-0 flex-wrap items-center gap-2 border-t p-4">
+            <Button type="submit" disabled={isSubmitting}>
+              {saved ? "Зберегти" : "Зареєструвати"}
+            </Button>
+            {!saved || hasNext ? (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={isSubmitting}
+                onClick={() => void submit(true)()}
+              >
+                {saved ? "Зберегти й далі" : "Зареєструвати й додати ще"}
+              </Button>
+            ) : null}
+            {errors.root ? (
+              <p role="alert" className="text-destructive w-full text-sm">
+                {errors.root.message}
+              </p>
+            ) : null}
+          </div>
+        ) : null}
+      </form>
+    </Form>
+  )
+
+  return (
+    <>
+      <Sheet open onOpenChange={(open) => !open && requestClose()}>
+        <SheetContent
+          side="right"
+          className="flex h-full flex-col gap-0 data-[side=right]:w-full data-[side=right]:max-w-none data-[side=right]:sm:max-w-xl"
+        >
+          <SheetHeader className="border-border shrink-0 border-b pr-12">
+            <SheetTitle>{saved ? fullName(saved) : "Нова людина"}</SheetTitle>
+            <SheetDescription>
+              {saved
+                ? `Код ${saved.employee_code} · ${saved.profession_name ?? "без професії"}`
+                : "Код для входу поставить сервер."}
+            </SheetDescription>
+          </SheetHeader>
+          {saved && canHistory ? (
+            <Tabs defaultValue={initialTab} className="flex min-h-0 flex-1 flex-col gap-0">
+              <TabsList className="mx-4 mt-4 shrink-0">
+                <TabsTrigger value="data">Дані</TabsTrigger>
+                <TabsTrigger value="history">Історія</TabsTrigger>
+              </TabsList>
+              <TabsContent
+                value="data"
+                forceMount
+                className="flex min-h-0 flex-1 flex-col data-[state=inactive]:hidden"
+              >
+                {fields}
+              </TabsContent>
+              <TabsContent value="history" className="min-h-0 flex-1 overflow-y-auto p-4">
+                <PersonHistory token={token} personId={saved.id} roles={roles} />
+              </TabsContent>
+            </Tabs>
+          ) : (
+            fields
+          )}
+        </SheetContent>
+      </Sheet>
+      <Dialog open={confirmClose} onOpenChange={setConfirmClose}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Закрити без збереження?</DialogTitle>
+            <DialogDescription>Зміни в картці не збережено.</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setConfirmClose(false)}>
+              Повернутися
+            </Button>
+            <Button type="button" variant="destructive" onClick={onClose}>
+              Закрити без збереження
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
+  )
+}
+
+type PersonForm = ReturnType<typeof useForm<FormValues>>
+type Option = { value: string; label: string }
+
+function labelOptions(labels: Record<string, string>): Option[] {
+  return Object.entries(labels).map(([value, label]) => ({ value, label }))
+}
+
+/** Вимкнену професію видно лише в того, хто її вже має. */
+function professionOptions(professions: Profession[], current: string): Option[] {
+  return [
+    { value: "", label: NO_PROFESSION },
+    ...professions
+      .filter((profession) => profession.is_active || String(profession.id) === current)
+      .map((profession) => ({
+        value: String(profession.id),
+        label: profession.is_active ? profession.name : `${profession.name} (вимкнена)`,
+      })),
+  ]
+}
+
+function TextInput({
+  form,
+  name,
+  label,
+}: {
+  form: PersonForm
+  name: "surname" | "name" | "patronymic"
+  label: string
+}): ReactNode {
+  return (
+    <FormField
+      control={form.control}
+      name={name}
+      render={({ field }) => (
+        <FormItem className="content-start">
+          <FormLabel>{label}</FormLabel>
+          <FormControl>
+            <Input {...field} autoComplete="off" />
+          </FormControl>
+          <FormMessage />
+        </FormItem>
+      )}
+    />
+  )
+}
+
+function ChoiceInput({
+  form,
+  name,
+  label,
+  options,
+  disabled,
+}: {
+  form: PersonForm
+  name: "roleId" | "level" | "status" | "absence"
+  label: string
+  options: Option[]
+  disabled?: boolean
+}): ReactNode {
+  return (
+    <FormField
+      control={form.control}
+      name={name}
+      render={({ field }) => (
+        <FormItem className="content-start">
+          <FormLabel>{label}</FormLabel>
+          <Select value={field.value} onValueChange={field.onChange} disabled={disabled}>
+            <FormControl>
+              <SelectTrigger className="w-full" aria-label={label}>
+                <SelectValue placeholder="Оберіть" />
+              </SelectTrigger>
+            </FormControl>
+            <SelectContent>
+              {options.map((option) => (
+                <SelectItem key={option.value} value={option.value}>
+                  {option.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <FormMessage />
+        </FormItem>
+      )}
+    />
+  )
+}

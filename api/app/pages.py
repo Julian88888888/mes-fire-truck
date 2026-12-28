@@ -18,6 +18,14 @@ _OPERATION_ROUTES = frozenset(
         "operations.delete",
     }
 )
+_PROFESSION_ROUTES = frozenset(
+    {
+        "professions.list",
+        "professions.create",
+        "professions.update",
+        "professions.delete",
+    }
+)
 _ASSIGNMENT_ROUTES = frozenset(
     {
         "executors.list",
@@ -106,6 +114,7 @@ _PEOPLE_ADMIN = frozenset(
         "users.update",
         "users.delete",
         "users.history",
+        "professions.list",
     }
 )
 _PEOPLE_MANAGER = frozenset(
@@ -114,13 +123,44 @@ _PEOPLE_MANAGER = frozenset(
         "users.list",
         "users.update",
         "users.history",
+        "professions.list",
     }
 )
+
+
+
+
+def _shop_manager_pages(role: str, title: str) -> tuple[Page, ...]:
+    """Начальник цеху і заступник мають однаковий доступ."""
+    return (
+        Page(role, "manager", "/manager", title, frozenset()),
+        Page(role, "people", "/people", "Люди", _PEOPLE_MANAGER),
+        Page(role, "professions", "/professions", "Професії", _PROFESSION_ROUTES),
+        Page(role, "operations", "/operations", "Операції", _OPERATION_ROUTES),
+        Page(role, "assignments", "/assignments", "Виконавці", _ASSIGNMENT_ROUTES),
+        Page(role, "parts", "/parts", "Деталі", _PART_ROUTES),
+        Page(role, "orders", "/orders", "Завдання", _ORDER_ROUTES),
+        Page(role, "operator", "/operator", "Оператор", _OPERATOR_ROUTES),
+        Page(role, "accounting", "/accounting", "Облік", _ACCOUNTING_ROUTES),
+        Page(role, "overview", "/overview", "Огляд", _OVERVIEW_ROUTES),
+        Page(role, "parts-import", "/parts-import", "Імпорт", _PART_IMPORT_ROUTES),
+    )
+
+
+def _shift_pages(role: str) -> tuple[Page, ...]:
+    """Стартовий доступ майстрів, розподілювача і диспетчера; далі ролі можуть розійтися."""
+    return (
+        Page(role, "orders", "/orders", "Завдання", _ORDER_ROUTES),
+        Page(role, "operator", "/operator", "Оператор", _OPERATOR_ROUTES),
+        Page(role, "accounting", "/accounting", "Облік", _ACCOUNTING_ROUTES),
+        Page(role, "overview", "/overview", "Огляд", _OVERVIEW_ROUTES),
+    )
 
 
 PAGES: tuple[Page, ...] = (
     Page("admin", "admin", "/admin", "Керування", frozenset()),
     Page("admin", "people", "/people", "Люди", _PEOPLE_ADMIN),
+    Page("admin", "professions", "/professions", "Професії", _PROFESSION_ROUTES),
     Page("admin", "operations", "/operations", "Операції", _OPERATION_ROUTES),
     Page("admin", "assignments", "/assignments", "Виконавці", _ASSIGNMENT_ROUTES),
     Page("admin", "parts", "/parts", "Деталі", _PART_ROUTES),
@@ -129,16 +169,16 @@ PAGES: tuple[Page, ...] = (
     Page("admin", "accounting", "/accounting", "Облік", _ACCOUNTING_ROUTES),
     Page("admin", "overview", "/overview", "Огляд", _OVERVIEW_ROUTES),
     Page("admin", "parts-import", "/parts-import", "Імпорт", _PART_IMPORT_ROUTES),
-    Page("manager", "manager", "/manager", "Менеджер", frozenset()),
-    Page("manager", "people", "/people", "Люди", _PEOPLE_MANAGER),
-    Page("manager", "operations", "/operations", "Операції", _OPERATION_ROUTES),
-    Page("manager", "assignments", "/assignments", "Виконавці", _ASSIGNMENT_ROUTES),
-    Page("manager", "parts", "/parts", "Деталі", _PART_ROUTES),
-    Page("manager", "orders", "/orders", "Завдання", _ORDER_ROUTES),
-    Page("manager", "operator", "/operator", "Оператор", _OPERATOR_ROUTES),
-    Page("manager", "accounting", "/accounting", "Облік", _ACCOUNTING_ROUTES),
-    Page("manager", "overview", "/overview", "Огляд", _OVERVIEW_ROUTES),
-    Page("manager", "parts-import", "/parts-import", "Імпорт", _PART_IMPORT_ROUTES),
+    *_shop_manager_pages("manager", "Начальник цеху"),
+    *_shop_manager_pages("deputy_manager", "Заступник начальника цеху"),
+    *_shift_pages("master_1"),
+    *_shift_pages("master_2"),
+    *_shift_pages("master_3"),
+    *_shift_pages("work_distributor"),
+    *_shift_pages("dispatcher"),
+    Page("mechanic", "mechanic", "/mechanic", "Механік", frozenset()),
+    Page("storekeeper_1", "storekeeper", "/storekeeper", "Комірник 1", frozenset()),
+    Page("storekeeper_2", "storekeeper", "/storekeeper", "Комірник 2", frozenset()),
     Page("technologist", "technologist", "/technologist", "Технолог", frozenset()),
     Page("technologist", "parts", "/parts", "Деталі", _PART_ROUTES),
     Page("technologist", "parts-import", "/parts-import", "Імпорт", _PART_IMPORT_ROUTES),

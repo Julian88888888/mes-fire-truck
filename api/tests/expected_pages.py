@@ -14,6 +14,18 @@ PARTS_PAGE = {
     ],
 }
 
+PROFESSIONS_PAGE = {
+    "id": "professions",
+    "path": "/professions",
+    "title": "Професії",
+    "routes": [
+        "professions.create",
+        "professions.delete",
+        "professions.list",
+        "professions.update",
+    ],
+}
+
 ADMIN_PAGES = [
     {"id": "admin", "path": "/admin", "title": "Керування", "routes": []},
     {
@@ -21,6 +33,7 @@ ADMIN_PAGES = [
         "path": "/people",
         "title": "Люди",
         "routes": [
+            "professions.list",
             "roles.list",
             "users.create",
             "users.delete",
@@ -29,6 +42,7 @@ ADMIN_PAGES = [
             "users.update",
         ],
     },
+    PROFESSIONS_PAGE,
     {
         "id": "operations",
         "path": "/operations",
@@ -130,21 +144,31 @@ ADMIN_PAGES = [
 ]
 
 MANAGER_PAGES = [
-    {"id": "manager", "path": "/manager", "title": "Менеджер", "routes": []},
+    {"id": "manager", "path": "/manager", "title": "Начальник цеху", "routes": []},
     {
         "id": "people",
         "path": "/people",
         "title": "Люди",
-        "routes": ["roles.list", "users.history", "users.list", "users.update"],
+        "routes": [
+            "professions.list",
+            "roles.list",
+            "users.history",
+            "users.list",
+            "users.update",
+        ],
     },
-    ADMIN_PAGES[2],
-    ADMIN_PAGES[3],
-    PARTS_PAGE,
-    ADMIN_PAGES[5],
-    ADMIN_PAGES[6],
-    ADMIN_PAGES[7],
-    ADMIN_PAGES[8],
-    ADMIN_PAGES[9],
+    *ADMIN_PAGES[2:],
+]
+
+DEPUTY_PAGES = [
+    {"id": "manager", "path": "/manager", "title": "Заступник начальника цеху", "routes": []},
+    *MANAGER_PAGES[1:],
+]
+
+SHIFT_PAGES = [
+    page
+    for page in ADMIN_PAGES
+    if page["id"] in {"orders", "operator", "accounting", "overview"}
 ]
 
 TECHNOLOGIST_PAGE = {
@@ -154,7 +178,7 @@ TECHNOLOGIST_PAGE = {
     "routes": [],
 }
 
-TECHNOLOGIST_PAGES = [TECHNOLOGIST_PAGE, PARTS_PAGE, ADMIN_PAGES[9]]
+TECHNOLOGIST_PAGES = [TECHNOLOGIST_PAGE, PARTS_PAGE, ADMIN_PAGES[-1]]
 
 EXECUTOR_PAGE = {
     "id": "executor",

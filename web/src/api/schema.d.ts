@@ -92,6 +92,59 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/professions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Professions */
+        get: operations["list_professions_api_professions_get"];
+        put?: never;
+        /** Create Profession */
+        post: operations["create_profession_api_professions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/professions/{profession_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Update Profession */
+        put: operations["update_profession_api_professions__profession_id__put"];
+        post?: never;
+        /** Delete Profession */
+        delete: operations["delete_profession_api_professions__profession_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/users/profession": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Assign Profession */
+        put: operations["assign_profession_api_users_profession_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/parts/import/preview": {
         parameters: {
             query?: never;
@@ -945,6 +998,8 @@ export interface components {
             surname: string;
             /** Name */
             name: string;
+            /** Patronymic */
+            patronymic: string;
             /** Phone */
             phone: string;
             /** Employee Code */
@@ -965,6 +1020,10 @@ export interface components {
             absence: "none" | "vacation" | "sick";
             /** Qualification Level */
             qualification_level: number | null;
+            /** Profession Id */
+            profession_id: number | null;
+            /** Profession Name */
+            profession_name: string | null;
             /** Pages */
             pages: components["schemas"]["PageOut"][];
         };
@@ -1656,6 +1715,41 @@ export interface components {
             /** Complexity */
             complexity?: number | null;
         };
+        /** ProfessionAssignIn */
+        ProfessionAssignIn: {
+            /** User Ids */
+            user_ids: number[];
+            /** Profession Id */
+            profession_id: number | null;
+        };
+        /** ProfessionAssignOut */
+        ProfessionAssignOut: {
+            /** Changed */
+            changed: number;
+        };
+        /** ProfessionCreate */
+        ProfessionCreate: {
+            /** Name */
+            name: string;
+        };
+        /** ProfessionOut */
+        ProfessionOut: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            /** Is Active */
+            is_active: boolean;
+            /** People Count */
+            people_count: number;
+        };
+        /** ProfessionUpdate */
+        ProfessionUpdate: {
+            /** Name */
+            name: string;
+            /** Is Active */
+            is_active: boolean;
+        };
         /** RoleOut */
         RoleOut: {
             /** Id */
@@ -1732,7 +1826,15 @@ export interface components {
              * @default
              */
             name: string;
-            /** Phone */
+            /**
+             * Patronymic
+             * @default
+             */
+            patronymic: string;
+            /**
+             * Phone
+             * @default
+             */
             phone: string;
             /** Role Id */
             role_id: number;
@@ -1744,6 +1846,8 @@ export interface components {
             status: "active" | "disabled";
             /** Qualification Level */
             qualification_level?: number | null;
+            /** Profession Id */
+            profession_id?: number | null;
         };
         /** UserOut */
         UserOut: {
@@ -1753,6 +1857,8 @@ export interface components {
             surname: string;
             /** Name */
             name: string;
+            /** Patronymic */
+            patronymic: string;
             /** Phone */
             phone: string;
             /** Employee Code */
@@ -1773,6 +1879,10 @@ export interface components {
             absence: "none" | "vacation" | "sick";
             /** Qualification Level */
             qualification_level: number | null;
+            /** Profession Id */
+            profession_id: number | null;
+            /** Profession Name */
+            profession_name: string | null;
         };
         /** UserPatch */
         UserPatch: {
@@ -1786,10 +1896,14 @@ export interface components {
             surname?: string | null;
             /** Name */
             name?: string | null;
+            /** Patronymic */
+            patronymic?: string | null;
             /** Phone */
             phone?: string | null;
             /** Qualification Level */
             qualification_level?: number | null;
+            /** Profession Id */
+            profession_id?: number | null;
         };
         /** ValidationError */
         ValidationError: {
@@ -2079,6 +2193,175 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AssignmentOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_professions_api_professions_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProfessionOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_profession_api_professions_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProfessionCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProfessionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_profession_api_professions__profession_id__put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                profession_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProfessionUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProfessionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_profession_api_professions__profession_id__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                profession_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    assign_profession_api_users_profession_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProfessionAssignIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProfessionAssignOut"];
                 };
             };
             /** @description Validation Error */

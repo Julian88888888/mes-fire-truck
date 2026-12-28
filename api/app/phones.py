@@ -2,6 +2,8 @@ from fastapi import HTTPException
 
 
 def normalize_phone(value: str) -> str:
+    if not value.strip():
+        return ""
     digits = "".join(ch for ch in value if ch.isdigit())
     if digits.startswith("380"):
         national = digits[3:]

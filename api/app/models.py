@@ -9,12 +9,14 @@ from sqlalchemy import (
     Date,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     Numeric,
     String,
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
@@ -32,19 +34,39 @@ class Role(Base):
     name: Mapped[str] = mapped_column(String(100), unique=True)
 
 
+class Profession(Base):
+    __tablename__ = "professions"
+    __table_args__ = (Index("uq_professions_name", func.lower(text("name")), unique=True),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(200))
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
 class User(Base):
     __tablename__ = "users"
 
     id: Mapped[int] = mapped_column(primary_key=True)
     surname: Mapped[str] = mapped_column(String(200))
     name: Mapped[str] = mapped_column(String(200))
+    patronymic: Mapped[str] = mapped_column(String(200), default="", server_default="")
     phone: Mapped[str] = mapped_column(String(32))
     employee_code: Mapped[str] = mapped_column(String(9), unique=True)
     role_id: Mapped[int] = mapped_column(ForeignKey("roles.id"))
     status: Mapped[str] = mapped_column(String(16))
     absence: Mapped[str] = mapped_column(String(16), default="none", server_default="none")
     qualification_level: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    profession_id: Mapped[int | None] = mapped_column(
+        ForeignKey("professions.id", name="fk_users_profession_id"), nullable=True
+    )
     role: Mapped[Role] = relationship()
+    profession: Mapped[Profession | None] = relationship()
 
 
 class Operation(Base):

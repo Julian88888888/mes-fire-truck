@@ -4,6 +4,7 @@ export type Person = {
   id: number
   surname: string
   name: string
+  patronymic: string
   phone: string
   employee_code: string
   role_id: number
@@ -11,6 +12,8 @@ export type Person = {
   status: "active" | "disabled"
   absence: "none" | "vacation" | "sick"
   qualification_level: number | null
+  profession_id: number | null
+  profession_name: string | null
 }
 
 export type AppPage = { id: string; path: string; title: string; routes?: string[] }

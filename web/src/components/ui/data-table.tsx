@@ -21,6 +21,8 @@ type DataTableProps<TData, TValue> = {
   columns: ColumnDef<TData, TValue>[]
   data: TData[]
   emptyMessage?: string
+  /** Рядок-заголовок перед першим рядком кожної групи; дані мають бути вже впорядковані. */
+  getGroup?: (row: Row<TData>) => { key: string; label: string }
   getRowClassName?: (row: Row<TData>) => string | undefined
   isRowSelected?: (row: Row<TData>) => boolean
   onRowClick?: (row: Row<TData>) => void
@@ -31,6 +33,7 @@ export function DataTable<TData, TValue>({
   columns,
   data,
   emptyMessage = "Немає рядків.",
+  getGroup,
   getRowClassName,
   isRowSelected,
   onRowClick,
@@ -59,11 +62,23 @@ export function DataTable<TData, TValue>({
       </TableHeader>
       <TableBody>
         {table.getRowModel().rows.length ? (
-          table.getRowModel().rows.map((row) => {
+          table.getRowModel().rows.map((row, index, rows) => {
+            const group = getGroup?.(row)
+            const startsGroup =
+              group !== undefined && (index === 0 || getGroup?.(rows[index - 1]).key !== group.key)
+            const groupRow = startsGroup ? (
+              <TableRow className="bg-muted/50 hover:bg-muted/50">
+                <TableCell colSpan={columns.length} className="py-1.5 text-xs font-medium">
+                  {group.label}
+                </TableCell>
+              </TableRow>
+            ) : null
             const selected = isRowSelected?.(row) ?? false
             const extra = renderAfterRow?.(row)
             const rowClass = cn(
-              onRowClick ? "cursor-pointer focus-visible:bg-muted/70 focus-visible:outline-none" : undefined,
+              onRowClick
+                ? "cursor-pointer focus-visible:bg-muted/70 focus-visible:outline-none"
+                : undefined,
               selected ? "bg-muted/70" : undefined,
               getRowClassName?.(row),
               extra ? "border-b-0" : undefined,
@@ -94,25 +109,28 @@ export function DataTable<TData, TValue>({
                 ))}
               </TableRow>
             )
-            if (!extra) return mainRow
+            if (!extra && !groupRow) return mainRow
             return (
               <Fragment key={row.id}>
+                {groupRow}
                 {mainRow}
-                <TableRow
-                  data-state={selected ? "selected" : undefined}
-                  className={cn(rowClass, "border-b")}
-                  onClick={openRow}
-                >
-                  <TableCell colSpan={columns.length} className="whitespace-normal pt-0 pb-4">
-                    {extra}
-                  </TableCell>
-                </TableRow>
+                {extra ? (
+                  <TableRow
+                    data-state={selected ? "selected" : undefined}
+                    className={cn(rowClass, "border-b")}
+                    onClick={openRow}
+                  >
+                    <TableCell colSpan={columns.length} className="pt-0 pb-4 whitespace-normal">
+                      {extra}
+                    </TableCell>
+                  </TableRow>
+                ) : null}
               </Fragment>
             )
           })
         ) : (
           <TableRow>
-            <TableCell colSpan={columns.length} className="h-24 text-center text-muted-foreground">
+            <TableCell colSpan={columns.length} className="text-muted-foreground h-24 text-center">
               {emptyMessage}
             </TableCell>
           </TableRow>

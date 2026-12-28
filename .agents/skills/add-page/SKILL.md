@@ -16,7 +16,7 @@ description: >-
    Page("admin", "parts", "/parts", "Деталі", frozenset({"parts.list", "parts.create"}))
    ```
 
-   `role` — `code` ролі (`admin` / `manager` / `technologist` / `executor`), не назва з екрана.
+   `role` — `code` ролі (`admin`, `manager`, `master_1` …; повний список у `.cursor/rules/roles.mdc`), не назва з екрана.
 
 3. **Маршрути API** — кожен id у `routes` має мати `require_route` на бекенді. Немає маршруту → «Немає доступу.» Сховати кнопку недостатньо.
 4. **Компонент** — `web/src/pages/<id>.tsx` з `PageProps`. Написи українською, UI з shadcn.

@@ -14,16 +14,19 @@ class RoleOut(BaseModel):
 class UserCreate(BaseModel):
     surname: str = Field(min_length=1, max_length=200)
     name: str = Field(default="", max_length=200)
-    phone: str = Field(min_length=1, max_length=32)
+    patronymic: str = Field(default="", max_length=200)
+    phone: str = Field(default="", max_length=32)
     role_id: int
     status: Literal["active", "disabled"] = "active"
     qualification_level: int | None = None
+    profession_id: int | None = None
 
 
 class UserOut(BaseModel):
     id: int
     surname: str
     name: str
+    patronymic: str
     phone: str
     employee_code: str
     role_id: int
@@ -31,6 +34,8 @@ class UserOut(BaseModel):
     status: Literal["active", "disabled"]
     absence: Literal["none", "vacation", "sick"]
     qualification_level: int | None
+    profession_id: int | None
+    profession_name: str | None
 
 
 class UserPatch(BaseModel):
@@ -39,8 +44,35 @@ class UserPatch(BaseModel):
     role_id: int | None = None
     surname: str | None = Field(default=None, max_length=200)
     name: str | None = Field(default=None, max_length=200)
+    patronymic: str | None = Field(default=None, max_length=200)
     phone: str | None = Field(default=None, max_length=32)
     qualification_level: int | None = None
+    profession_id: int | None = None
+
+
+class ProfessionCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+
+
+class ProfessionUpdate(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    is_active: bool
+
+
+class ProfessionOut(BaseModel):
+    id: int
+    name: str
+    is_active: bool
+    people_count: int
+
+
+class ProfessionAssignIn(BaseModel):
+    user_ids: list[int] = Field(min_length=1, max_length=500)
+    profession_id: int | None
+
+
+class ProfessionAssignOut(BaseModel):
+    changed: int
 
 
 class LoginIn(BaseModel):

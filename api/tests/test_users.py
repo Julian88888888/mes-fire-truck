@@ -1,6 +1,16 @@
 import pytest
-from tests.expected_pages import EXECUTOR_PAGE, MANAGER_PAGES, TECHNOLOGIST_PAGES
-from tests.helpers import delete_role, insert_role, insert_user
+from tests.expected_pages import (
+    DEPUTY_PAGES,
+    EXECUTOR_PAGE,
+    MANAGER_PAGES,
+    SHIFT_PAGES,
+    TECHNOLOGIST_PAGES,
+)
+from tests.helpers import delete_role, insert_role, insert_user, role_id_of
+
+
+def home_page(page_id: str, title: str) -> dict[str, object]:
+    return {"id": page_id, "path": f"/{page_id}", "title": title, "routes": []}
 
 
 def person(**overrides: object) -> dict[str, object]:
@@ -21,12 +31,22 @@ def person(**overrides: object) -> dict[str, object]:
 async def test_roles_keep_stable_codes(client, admin) -> None:
     response = await client.get("/api/roles", headers=admin)
     assert response.status_code == 200
-    assert [(role["id"], role["code"], role["name"]) for role in response.json()] == [
-        (1, "admin", "Адмін"),
-        (2, "manager", "Менеджер"),
-        (3, "technologist", "Технолог"),
-        (4, "executor", "Виконавець"),
+    assert [(role["code"], role["name"]) for role in response.json()] == [
+        ("admin", "Адмін"),
+        ("manager", "Начальник цеху"),
+        ("technologist", "Технолог"),
+        ("executor", "Виконавець"),
+        ("deputy_manager", "Заступник начальника цеху"),
+        ("master_1", "Майстер 1"),
+        ("master_2", "Майстер 2"),
+        ("master_3", "Майстер 3"),
+        ("work_distributor", "Розподілювач робіт"),
+        ("dispatcher", "Диспетчер"),
+        ("mechanic", "Механік"),
+        ("storekeeper_1", "Комірник 1"),
+        ("storekeeper_2", "Комірник 2"),
     ]
+    assert [role["id"] for role in response.json()][:4] == [1, 2, 3, 4]
 
 
 @pytest.mark.asyncio
@@ -191,15 +211,24 @@ async def test_manager_edits_people_but_cannot_add_or_remove(client, admin) -> N
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("role_id", "phone", "code", "pages"),
+    ("role", "phone", "code", "pages"),
     [
-        (3, "+380502220002", "TECH01", TECHNOLOGIST_PAGES),
-        (4, "+380502220003", "EXEC01", [EXECUTOR_PAGE]),
+        ("technologist", "+380502220002", "TECH01", TECHNOLOGIST_PAGES),
+        ("executor", "+380502220003", "EXEC01", [EXECUTOR_PAGE]),
+        ("master_1", "", "MASTR1", SHIFT_PAGES),
+        ("master_2", "", "MASTR2", SHIFT_PAGES),
+        ("master_3", "", "MASTR3", SHIFT_PAGES),
+        ("work_distributor", "", "DISTR1", SHIFT_PAGES),
+        ("dispatcher", "", "DISPT1", SHIFT_PAGES),
+        ("mechanic", "", "MECHN1", [home_page("mechanic", "Механік")]),
+        ("storekeeper_1", "", "STORE1", [home_page("storekeeper", "Комірник 1")]),
+        ("storekeeper_2", "", "STORE2", [home_page("storekeeper", "Комірник 2")]),
     ],
 )
 async def test_role_opens_its_page_and_cannot_manage_people(
-    client, role_id, phone, code, pages
+    client, role, phone, code, pages
 ) -> None:
+    role_id = role_id_of(role)
     insert_user(surname="Роль", name="Сторінка", phone=phone, role_id=role_id, employee_code=code)
     login = await client.post("/api/auth/login", json={"employee_code": code})
     assert login.status_code == 200
@@ -557,3 +586,49 @@ async def test_missing_person_cannot_be_deleted(client, admin) -> None:
     response = await client.delete("/api/users/999", headers=admin)
     assert response.status_code == 404
     assert response.json()["detail"] == "Такої людини немає."
+
+
+@pytest.mark.asyncio
+async def test_deputy_has_the_same_access_as_the_shop_manager(client) -> None:
+    insert_user(surname="Заступник", name="", phone="", role_id=role_id_of("deputy_manager"), employee_code="DEPUT1")
+    login = await client.post("/api/auth/login", json={"employee_code": "DEPUT1"})
+    assert login.json()["pages"] == DEPUTY_PAGES
+    headers = {"Authorization": f"Bearer {login.json()['token']}"}
+    assert (await client.get("/api/users", headers=headers)).status_code == 200
+    denied = await client.post("/api/users", headers=headers, json=person())
+    assert denied.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_phone_is_optional_but_a_partial_one_is_rejected(client, admin) -> None:
+    body = person(role_id=role_id_of("master_1"))
+    del body["phone"]
+    created = await client.post("/api/users", headers=admin, json=body)
+    assert created.status_code == 201
+    assert created.json()["phone"] == ""
+    url = f"/api/users/{created.json()['id']}"
+    partial = await client.patch(url, headers=admin, json={"phone": "+38050"})
+    assert partial.status_code == 422
+    assert partial.json()["detail"] == "Вкажіть телефон у форматі +380."
+    added = await client.patch(url, headers=admin, json={"phone": "0501112233"})
+    assert added.json()["phone"] == "+380501112233"
+    cleared = await client.patch(url, headers=admin, json={"phone": ""})
+    assert cleared.status_code == 200
+    assert cleared.json()["phone"] == ""
+
+
+@pytest.mark.asyncio
+async def test_patronymic_is_saved_edited_and_logged(client, admin) -> None:
+    created = await client.post(
+        "/api/users", headers=admin, json=person(role_id=role_id_of("master_1"), patronymic="олександрівна")
+    )
+    assert created.json()["patronymic"] == "Олександрівна"
+    url = f"/api/users/{created.json()['id']}"
+    updated = await client.patch(url, headers=admin, json={"patronymic": "Іванівна"})
+    assert updated.json()["patronymic"] == "Іванівна"
+    history = (await client.get(f"{url}/history", headers=admin)).json()
+    assert (history[0]["field"], history[0]["old_value"], history[0]["new_value"]) == (
+        "patronymic",
+        "Олександрівна",
+        "Іванівна",
+    )
