@@ -350,10 +350,24 @@ def _order_audit_text(event: AuditEvent, order: Order | None) -> tuple[str, str,
         return "Кількості виправлено", f"{number} · {event.new_value}{part}", "order_quantities"
     if event.field == "released":
         return "Операцію знято з роботи", f"{number} · операція {event.new_value}{part}", "order_released"
+    if event.field == "out_of_order":
+        return (
+            "Узято не ту операцію, яку запропоновано",
+            f"{number} замість {event.old_value} · {event.new_value}{part}",
+            "order_out_of_order",
+        )
+    if event.field == "ready_on":
+        return (
+            "Дата готовності змінилася",
+            f"{number} · {event.old_value} → {event.new_value}{part}",
+            "order_ready",
+        )
+    if event.field == "broken" and "·" in (event.new_value or ""):
+        return "Операцію зупинено", f"{number} · операція {event.new_value}{part}", "order_stopped"
     if event.field == "broken":
         if event.new_value:
             return "Поломка операції", f"{number} · операція {event.new_value}{part}", "order_broken"
-        return "Операцію полагоджено", f"{number} · операція {event.old_value}{part}", "order_repaired"
+        return "Операцію продовжено", f"{number} · операція {event.old_value}{part}", "order_repaired"
     return "Наряд змінено", f"{number}{part}", "order_updated"
 
 

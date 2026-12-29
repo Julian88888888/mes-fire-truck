@@ -5,8 +5,12 @@ from urllib.parse import urlparse, urlunparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-os.environ["DATABASE_URL"] = "postgresql+asyncpg://mes:mes@db:5432/mes_test"
-os.environ["ALEMBIC_DATABASE_URL"] = "postgresql+psycopg://mes:mes@db:5432/mes_test"
+# Друга робоча папка з іншими міграціями бере свою базу: MES_TEST_DB=mes_test_….
+TEST_DB = os.environ.get("MES_TEST_DB", "mes_test")
+if not TEST_DB.startswith("mes_test"):
+    raise RuntimeError("Тести очищають базу, тому її назва має починатися з mes_test.")
+os.environ["DATABASE_URL"] = f"postgresql+asyncpg://mes:mes@db:5432/{TEST_DB}"
+os.environ["ALEMBIC_DATABASE_URL"] = f"postgresql+psycopg://mes:mes@db:5432/{TEST_DB}"
 os.environ["JWT_SECRET"] = "mes-test-secret-at-least-32-bytes!!"
 os.environ["JWT_TTL_MINUTES"] = "720"
 os.environ["LOGIN_RATE_LIMIT"] = "1000/minute"
@@ -18,11 +22,14 @@ from alembic.config import Config
 from app.operation_names import OPERATION_NAMES
 from app.settings import get_settings
 from httpx import ASGITransport, AsyncClient
+from psycopg import sql
 from tests.helpers import insert_user
 
 get_settings.cache_clear()
 
 from app.main import app
+from app.shopcal import Calendar, at_minute
+from app.worktime import DAY_END
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -35,10 +42,10 @@ def _admin_url() -> str:
 def _ensure_test_database() -> None:
     with psycopg.connect(_admin_url(), autocommit=True) as connection:
         exists = connection.execute(
-            "SELECT 1 FROM pg_database WHERE datname = 'mes_test'"
+            "SELECT 1 FROM pg_database WHERE datname = %s", (TEST_DB,)
         ).fetchone()
         if exists is None:
-            connection.execute("CREATE DATABASE mes_test")
+            connection.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(TEST_DB)))
 
 
 def _upgrade() -> None:
@@ -78,6 +85,12 @@ def clean_users() -> None:
         connection.execute("TRUNCATE users RESTART IDENTITY CASCADE")
         connection.execute("TRUNCATE professions RESTART IDENTITY CASCADE")
         connection.execute("TRUNCATE sections RESTART IDENTITY CASCADE")
+        connection.execute("DELETE FROM user_schedules")
+        connection.execute(
+            "DELETE FROM work_schedules WHERE name NOT IN ('Основний', 'Друга зміна')"
+        )
+        connection.execute("DELETE FROM work_schedule_versions WHERE valid_from > '2020-01-01'")
+        connection.execute("UPDATE work_schedules SET is_active = true")
         connection.execute("TRUNCATE orders RESTART IDENTITY CASCADE")
         connection.execute("TRUNCATE parts RESTART IDENTITY CASCADE")
         connection.execute("TRUNCATE audit_events RESTART IDENTITY CASCADE")
@@ -105,3 +118,15 @@ async def admin(client):
     response = await client.post("/api/auth/login", json={"employee_code": "admin1"})
     assert response.status_code == 200
     return {"Authorization": f"Bearer {response.json()['token']}"}
+
+
+@pytest.fixture(autouse=True)
+def shop_never_sleeps(request, monkeypatch) -> None:
+    """Тести йдуть і вночі, тож без маркера `shop_hours` робочим вважається будь-який час."""
+    if request.node.get_closest_marker("shop_hours"):
+        return
+    monkeypatch.setattr(
+        Calendar,
+        "day_spans",
+        lambda _self, _user_id, day: [(at_minute(day, 0), at_minute(day, DAY_END), "work")],
+    )

@@ -1,4 +1,4 @@
-from datetime import date, datetime
+from datetime import date, datetime, time
 from decimal import Decimal
 from typing import Annotated, Literal
 
@@ -6,6 +6,11 @@ from pydantic import BaseModel, Field
 
 # Номер рядка в PostgreSQL — integer: більше число має дати 422, а не помилку бази.
 RowId = Annotated[int, Field(ge=1, le=2_147_483_647)]
+
+# Стан людини зараз; причини й дати — у записах `absences`.
+AbsenceState = Literal[
+    "none", "vacation", "sick", "unpaid", "no_show", "coming", "left"
+]
 
 
 class RoleOut(BaseModel):
@@ -42,7 +47,10 @@ class UserOut(BaseModel):
     role_id: int
     role_name: str
     status: Literal["active", "disabled"]
-    absence: Literal["none", "vacation", "sick"]
+    absence: AbsenceState
+    # Останній день відсутності або година приходу чи виходу для неповного дня.
+    absence_until: date | None = None
+    absence_time: time | None = None
     qualification_level: int | None
     profession_id: int | None
     profession_name: str | None
@@ -173,7 +181,7 @@ class ExecutorOut(BaseModel):
     name: str
     employee_code: str
     status: Literal["active", "disabled"]
-    absence: Literal["none", "vacation", "sick"]
+    absence: AbsenceState
     qualification_level: int | None
     operations: list[AssignmentOut] = []
 
@@ -387,6 +395,7 @@ class OrderStepOut(BaseModel):
     finished_at: datetime | None
     broken: bool
     spent_minutes: int
+    stop_reason: str | None = None
 
 
 class OrderOut(BaseModel):
@@ -440,6 +449,123 @@ class StepAssignIn(BaseModel):
 
 class StepStartIn(BaseModel):
     user_id: int | None = None
+    # Чому виконавець бере не ту операцію, яку йому запропоновано.
+    note: str = Field(default="", max_length=200)
+
+
+class StepStopIn(BaseModel):
+    reason: Literal["breakdown", "no_material", "no_tool", "drawing"]
+
+
+class PerformerTaskOut(BaseModel):
+    step_id: int
+    order_id: int
+    order_number: str
+    part_code: str
+    part_name: str
+    project: str
+    hot: bool
+    step_no: int
+    operation_name: str
+    qty_in: int | None
+    planned_minutes: Decimal | None
+    spent_minutes: int
+    clock_started_at: datetime | None
+    status: Literal["waiting", "queued", "assigned", "in_progress"]
+    started: bool
+    broken: bool
+    stop_reason: str | None = None
+    blocked: str | None = None
+    # Прогноз: коли почати й закінчити або коли операція звільниться.
+    start_at: datetime | None = None
+    end_at: datetime | None = None
+
+
+class PerformerQueueOut(BaseModel):
+    now: PerformerTaskOut | None = None
+    next: PerformerTaskOut | None = None
+    later: list[PerformerTaskOut] = []
+    blocked: list[PerformerTaskOut] = []
+    hint: str = ""
+    # Що зараз із часом людини: work, break, away, draft або off.
+    time_kind: Literal["work", "break", "away", "draft", "off"]
+    time_until: datetime | None = None
+
+
+class MyExtraIn(BaseModel):
+    until: time
+
+
+class TimeTotalOut(BaseModel):
+    work_minutes: int = 0
+    queue_minutes: int = 0
+    idle_minutes: int = 0
+    break_minutes: int = 0
+    off_minutes: int = 0
+    total_minutes: int = 0
+    idle_reasons: dict[str, int] = {}
+
+
+class TimeSegmentOut(BaseModel):
+    start: datetime
+    end: datetime
+    kind: Literal["work", "queue", "idle", "break", "off"]
+    reason: str | None = None
+
+
+class StepTimeOut(BaseModel):
+    step_id: int
+    step_no: int
+    operation_name: str
+    total: TimeTotalOut
+    plan_start: datetime | None = None
+    plan_end: datetime | None = None
+
+
+class OrderTimeOut(BaseModel):
+    order_id: int
+    total: TimeTotalOut
+    segments: list[TimeSegmentOut]
+    steps: list[StepTimeOut]
+
+
+class NowStateOut(BaseModel):
+    kind: Literal["work", "queue", "idle", "break", "off"]
+    reason: str | None = None
+    until: datetime | None = None
+    # Скільки робочих хвилин операція вже чекає або стоїть.
+    minutes: int | None = None
+
+
+class OrderShiftOut(BaseModel):
+    before: str
+    after: str
+    reason: str
+
+
+class OrderLiveOut(BaseModel):
+    order_id: int
+    ready_at: datetime | None
+    approximate: bool
+    problem: Literal["paused", "stopped", "unassigned", "away"] | None
+    now: NowStateOut | None
+    shift: OrderShiftOut | None
+
+
+class TimeReportRowOut(BaseModel):
+    id: int
+    name: str
+    count: int
+    norm_minutes: Decimal
+    work_minutes: int
+    queue_minutes: int
+    idle_minutes: int
+    idle_reasons: dict[str, int]
+
+
+class TimeReportOut(BaseModel):
+    operations: list[TimeReportRowOut]
+    people: list[TimeReportRowOut]
 
 
 class StepHandoffIn(BaseModel):
@@ -452,7 +578,7 @@ class OperatorExecutorOut(BaseModel):
     surname: str
     name: str
     employee_code: str
-    absence: Literal["none", "vacation", "sick"]
+    absence: AbsenceState
     busy: bool
     operation_ids: list[int]
 
@@ -471,6 +597,7 @@ class OperatorQueueRowOut(BaseModel):
     order_status: Literal["draft", "in_progress", "paused", "done", "cancelled"]
     step_status: Literal["waiting", "queued", "assigned", "in_progress", "done", "skipped"]
     broken: bool
+    stop_reason: str | None = None
     taken_by_id: int | None
     taken_by_name: str | None
     team: list[StepAssigneeOut]
@@ -503,7 +630,7 @@ class StepCandidateOut(BaseModel):
     surname: str
     name: str
     employee_code: str
-    absence: Literal["none", "vacation", "sick"]
+    absence: AbsenceState
     open_minutes: Decimal
     can_assign: bool
 
@@ -513,7 +640,7 @@ class ExecutorLoadOut(BaseModel):
     surname: str
     name: str
     employee_code: str
-    absence: Literal["none", "vacation", "sick"]
+    absence: AbsenceState
     open_minutes: Decimal
     capacity_minutes: int
     open_steps: int

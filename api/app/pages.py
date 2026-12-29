@@ -85,6 +85,7 @@ _OPERATOR_ROUTES = frozenset(
 _ACCOUNTING_ROUTES = frozenset(
     {
         "accounting.history",
+        "accounting.time",
         "orders.list",
         "orders.read",
         "orders.load",
@@ -119,6 +120,9 @@ _PART_IMPORT_ROUTES = frozenset(
         "parts.import.template",
     }
 )
+_TIMESHEET_READ = frozenset({"timesheet.read"})
+_TIMESHEET_MASTER = _TIMESHEET_READ | {"timesheet.absences", "timesheet.extra"}
+_TIMESHEET_MANAGER = _TIMESHEET_MASTER | {"timesheet.approve", "timesheet.schedules"}
 # users.admins — не маршрут, а право: надавати роль адміна, змінювати адмінів і бачити їхні коди.
 _PEOPLE_ADMIN = frozenset(
     {
@@ -161,17 +165,19 @@ def _shop_manager_pages(role: str, title: str) -> tuple[Page, ...]:
         Page(role, "operator", "/operator", "Оператор", _OPERATOR_ROUTES),
         Page(role, "accounting", "/accounting", "Облік", _ACCOUNTING_ROUTES),
         Page(role, "overview", "/overview", "Огляд", _OVERVIEW_ROUTES),
+        Page(role, "timesheet", "/timesheet", "Табель", _TIMESHEET_MANAGER),
         Page(role, "parts-import", "/parts-import", "Імпорт", _PART_IMPORT_ROUTES),
     )
 
 
-def _shift_pages(role: str) -> tuple[Page, ...]:
+def _shift_pages(role: str, timesheet: frozenset[str]) -> tuple[Page, ...]:
     """Стартовий доступ майстрів, розподілювача і диспетчера; далі ролі можуть розійтися."""
     return (
         Page(role, "orders", "/orders", "Завдання", _ORDER_ROUTES),
         Page(role, "operator", "/operator", "Оператор", _OPERATOR_ROUTES),
         Page(role, "accounting", "/accounting", "Облік", _ACCOUNTING_ROUTES),
         Page(role, "overview", "/overview", "Огляд", _OVERVIEW_ROUTES),
+        Page(role, "timesheet", "/timesheet", "Табель", timesheet),
     )
 
 
@@ -187,14 +193,15 @@ PAGES: tuple[Page, ...] = (
     Page("admin", "operator", "/operator", "Оператор", _OPERATOR_ROUTES),
     Page("admin", "accounting", "/accounting", "Облік", _ACCOUNTING_ROUTES),
     Page("admin", "overview", "/overview", "Огляд", _OVERVIEW_ROUTES),
+    Page("admin", "timesheet", "/timesheet", "Табель", _TIMESHEET_MANAGER),
     Page("admin", "parts-import", "/parts-import", "Імпорт", _PART_IMPORT_ROUTES),
     *_shop_manager_pages("manager", "Начальник цеху"),
     *_shop_manager_pages("deputy_manager", "Заступник начальника цеху"),
-    *_shift_pages("master_1"),
-    *_shift_pages("master_2"),
-    *_shift_pages("master_3"),
-    *_shift_pages("work_distributor"),
-    *_shift_pages("dispatcher"),
+    *_shift_pages("master_1", _TIMESHEET_MASTER),
+    *_shift_pages("master_2", _TIMESHEET_MASTER),
+    *_shift_pages("master_3", _TIMESHEET_MASTER),
+    *_shift_pages("work_distributor", _TIMESHEET_READ),
+    *_shift_pages("dispatcher", _TIMESHEET_READ),
     Page("mechanic", "mechanic", "/mechanic", "Механік", frozenset()),
     Page("storekeeper_1", "storekeeper", "/storekeeper", "Комірник 1", frozenset()),
     Page("storekeeper_2", "storekeeper", "/storekeeper", "Комірник 2", frozenset()),
@@ -212,6 +219,8 @@ PAGES: tuple[Page, ...] = (
                 "order_steps.mine",
                 "order_steps.start",
                 "order_steps.finish_own",
+                "order_steps.stop_own",
+                "timesheet.extra_own",
             }
         ),
     ),

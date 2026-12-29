@@ -24,7 +24,9 @@ from app.orders import (
     _route_steps,
     _shop_people,
     _team_users,
+    end_urgent,
     lock_dispatch,
+    settle_clocks,
 )
 from app.pages import allows
 from app.schemas import (
@@ -34,6 +36,7 @@ from app.schemas import (
     OperatorQueueRowOut,
     StepAssigneeOut,
 )
+from app.stepclock import current_stop
 
 router = APIRouter()
 
@@ -75,6 +78,7 @@ def _row_from_step(
     current: OrderStep | None,
     position: int | None,
 ) -> OperatorQueueRowOut:
+    stop = current_stop(step)
     current_who = None
     if current is not None:
         current_who = _person_name(current.assignee)
@@ -92,6 +96,7 @@ def _row_from_step(
         order_status=order.status,  # type: ignore[arg-type]
         step_status=step.status,  # type: ignore[arg-type]
         broken=bool(step.broken),
+        stop_reason=stop.reason if step.broken and stop is not None else None,
         taken_by_id=step.assignee_id if step.status == "in_progress" else None,
         taken_by_name=_person_name(step.assignee) if step.status == "in_progress" else None,
         team=[
@@ -285,5 +290,8 @@ async def undo_operator_action(
     restored = await pop_undo(session, current)
     if not restored:
         raise HTTPException(status_code=422, detail="Немає дії для скасування.")
+    await session.flush()
+    await end_urgent(session)
+    await settle_clocks(session)
     await session.commit()
     return {"ok": True}
