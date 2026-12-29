@@ -1,75 +1,140 @@
 import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { type ColumnDef } from "@tanstack/react-table"
+import { CirclePlay, Hourglass, OctagonPause, Target } from "lucide-react"
 
 import { apiJson, authHeaders } from "@/api/client"
 import type { components } from "@/api/schema"
-import { DataTable } from "@/components/ui/data-table"
+import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Skeleton } from "@/components/ui/skeleton"
+import { IconTile, Panel, PersonAvatar, StatCard } from "@/components/visuals"
 import { cn } from "@/lib/utils"
 import { duration } from "@/tasks/live"
-import { idleLabel } from "@/tasks/stops"
 
-import { QueryCard } from "./query-card"
+import { rowButtonClass } from "./accounting-look"
+import { operationGroup } from "./operation-groups"
+import { PaceBadge, TimeBar, TimeLegend } from "./time-bar"
+import { shownKinds, type TimeParts } from "./time-kinds"
 import { addDays, shopToday } from "./timesheet-dates"
 
 type Report = components["schemas"]["TimeReportOut"]
-type Row = components["schemas"]["TimeReportRowOut"]
+export type TimeRow = components["schemas"]["TimeReportRowOut"]
+export type TimeSubject = "operation" | "person"
 
-function columnsFor(name: string): ColumnDef<Row>[] {
-  return [
-    {
-      id: "name",
-      header: name,
-      cell: ({ row }) => <span className="font-medium">{row.original.name}</span>,
-    },
-    { id: "count", header: "Операцій", cell: ({ row }) => row.original.count },
-    {
-      id: "norm",
-      header: "Норма",
-      cell: ({ row }) => duration(Math.round(Number(row.original.norm_minutes))),
-    },
-    { id: "work", header: "Робота", cell: ({ row }) => duration(row.original.work_minutes) },
-    {
-      id: "difference",
-      header: "Проти норми",
-      cell: ({ row }) => {
-        const norm = Math.round(Number(row.original.norm_minutes))
-        if (norm === 0) return "норми немає"
-        const over = row.original.work_minutes - norm
-        if (over === 0) return "у нормі"
-        return (
-          <span className={cn(over > 0 && "text-state-bad-fg")}>
-            {duration(Math.abs(over))} {over > 0 ? "понад" : "менше"}
-          </span>
-        )
-      },
-    },
-    { id: "queue", header: "Черга", cell: ({ row }) => duration(row.original.queue_minutes) },
-    {
-      id: "idle",
-      header: "Простій",
-      cell: ({ row }) => (
-        <div className="whitespace-normal">
-          <p>{duration(row.original.idle_minutes)}</p>
-          {Object.entries(row.original.idle_reasons)
-            .filter(([, minutes]) => minutes > 0)
-            .map(([reason, minutes]) => (
-              <p key={reason} className="text-muted-foreground text-xs">
-                {idleLabel(reason)} {duration(minutes)}
-              </p>
-            ))}
-        </div>
-      ),
-    },
-  ]
+const periods = [
+  { days: 1, label: "Сьогодні" },
+  { days: 7, label: "7 днів" },
+  { days: 30, label: "30 днів" },
+] as const
+
+const norm = (row: TimeRow) => Math.round(Number(row.norm_minutes))
+const spent = (row: TimeRow) => row.work_minutes + row.queue_minutes + row.idle_minutes
+const total = (rows: TimeRow[], value: (row: TimeRow) => number) =>
+  rows.reduce((sum, row) => sum + value(row), 0)
+
+export function TimeSubjectIcon({ subject, row }: { subject: TimeSubject; row: TimeRow }) {
+  if (subject === "person") return <PersonAvatar id={row.id} name={row.name} />
+  const { icon, tint } = operationGroup(row.name)
+  return <IconTile icon={icon} tint={tint} />
 }
 
-const operationColumns = columnsFor("Операція")
-const peopleColumns = columnsFor("Виконавець")
+function TimeRows({
+  title,
+  subject,
+  rows,
+  onPick,
+}: {
+  title: string
+  subject: TimeSubject
+  rows: TimeRow[]
+  onPick: (subject: TimeSubject, row: TimeRow) => void
+}) {
+  // Одна шкала на весь список: довжину смуг можна порівнювати.
+  const max = Math.max(1, ...rows.map((row) => Math.max(norm(row), spent(row))))
+  return (
+    <Panel title={title}>
+      {rows.length === 0 ? (
+        <p className="text-muted-foreground text-sm">За цей період закритих операцій немає.</p>
+      ) : (
+        <div className="grid gap-1">
+          {rows.map((row) => (
+            <Button
+              key={row.id}
+              type="button"
+              variant="ghost"
+              className={cn(rowButtonClass, "grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1")}
+              onClick={() => onPick(subject, row)}
+            >
+              <TimeSubjectIcon subject={subject} row={row} />
+              <span className="grid min-w-0 gap-1">
+                <span className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                  <span className="min-w-0 font-medium">{row.name}</span>
+                  <PaceBadge norm={norm(row)} work={row.work_minutes} />
+                </span>
+                <TimeBar total={row} norm={norm(row)} max={max} />
+                <span className="text-muted-foreground text-xs">
+                  Операцій {row.count}
+                  {shownKinds(row)
+                    .map(
+                      ({ key, label }) =>
+                        ` · ${label.toLocaleLowerCase("uk-UA")} ${duration((row as TimeParts)[key] ?? 0)}`,
+                    )
+                    .join("")}
+                </span>
+              </span>
+            </Button>
+          ))}
+        </div>
+      )}
+    </Panel>
+  )
+}
 
-export function TimeReport({ token }: { token: string }) {
+function Totals({ rows }: { rows: TimeRow[] | undefined }) {
+  // Без норми порівнювати нема з чим, тож такі рядки в різницю не входять.
+  const known = rows?.filter((row) => norm(row) > 0) ?? []
+  const over = total(known, (row) => row.work_minutes) - total(known, norm)
+  const sum = (value: (row: TimeRow) => number) => rows && duration(total(rows, value))
+  return (
+    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <StatCard
+        icon={CirclePlay}
+        tint="blue"
+        label="Робота"
+        value={sum((row) => row.work_minutes)}
+      />
+      <StatCard
+        icon={Hourglass}
+        tint="amber"
+        label="Черга"
+        value={sum((row) => row.queue_minutes)}
+      />
+      <StatCard
+        icon={OctagonPause}
+        tint="red"
+        label="Простій"
+        value={sum((row) => row.idle_minutes)}
+      />
+      <StatCard
+        icon={Target}
+        tint="teal"
+        label={over > 0 ? "Понад норму" : over < 0 ? "Менше норми" : "Проти норми"}
+        value={
+          rows && (known.length === 0 ? "—" : over === 0 ? "у нормі" : duration(Math.abs(over)))
+        }
+      />
+    </div>
+  )
+}
+
+export function TimeReport({
+  token,
+  onPick,
+}: {
+  token: string
+  onPick: (subject: TimeSubject, row: TimeRow) => void
+}) {
   const [to, setTo] = useState(shopToday)
   const [from, setFrom] = useState(() => addDays(shopToday(), -29))
   const query = useQuery({
@@ -79,10 +144,29 @@ export function TimeReport({ token }: { token: string }) {
         headers: authHeaders(token),
       }),
   })
-  const empty = "За цей період закритих операцій немає."
+  const today = shopToday()
   return (
     <div className="grid gap-4">
       <div className="flex flex-wrap items-center gap-2">
+        {periods.map(({ days, label }) => {
+          const start = addDays(today, 1 - days)
+          return (
+            <Button
+              key={days}
+              type="button"
+              variant="outline"
+              size="sm"
+              aria-pressed={from === start && to === today}
+              className="aria-pressed:border-ring aria-pressed:bg-state-work aria-pressed:text-state-work-fg rounded-full"
+              onClick={() => {
+                setFrom(start)
+                setTo(today)
+              }}
+            >
+              {label}
+            </Button>
+          )
+        })}
         <Label htmlFor="time-from">З</Label>
         <Input
           id="time-from"
@@ -101,23 +185,45 @@ export function TimeReport({ token }: { token: string }) {
           min={from}
           onChange={(event) => event.target.value && setTo(event.target.value)}
         />
-        <p className="text-muted-foreground text-sm">
-          Лише операції, закриті за ці дні. Згори ті, де найбільше черги й простою.
-        </p>
       </div>
-      <QueryCard query={query}>
-        {(report) => (
-          <DataTable columns={operationColumns} data={report.operations} emptyMessage={empty} />
-        )}
-      </QueryCard>
-      <p className="text-muted-foreground text-sm">
-        Якщо операцію передали іншому, увесь її час записано останньому виконавцю.
-      </p>
-      <QueryCard query={query}>
-        {(report) => (
-          <DataTable columns={peopleColumns} data={report.people} emptyMessage={empty} />
-        )}
-      </QueryCard>
+      {query.isLoadingError ? (
+        <p role="alert" className="text-destructive text-sm">
+          {query.error.message}
+        </p>
+      ) : (
+        <>
+          <Totals rows={query.data?.operations} />
+          <div className="grid gap-1">
+            <TimeLegend />
+            <p className="text-muted-foreground text-sm">
+              Лише операції, закриті за ці дні. Згори ті, де найбільше черги й простою.
+            </p>
+          </div>
+          {query.data ? (
+            <div className="grid items-start gap-4 lg:grid-cols-2">
+              <TimeRows
+                title="За операціями"
+                subject="operation"
+                rows={query.data.operations}
+                onPick={onPick}
+              />
+              <div className="grid gap-2">
+                <TimeRows
+                  title="За виконавцями"
+                  subject="person"
+                  rows={query.data.people}
+                  onPick={onPick}
+                />
+                <p className="text-muted-foreground text-sm">
+                  Якщо операцію передали іншому, увесь її час записано останньому виконавцю.
+                </p>
+              </div>
+            </div>
+          ) : (
+            <Skeleton className="h-64 w-full" />
+          )}
+        </>
+      )}
     </div>
   )
 }

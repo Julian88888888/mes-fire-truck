@@ -26,10 +26,7 @@ const accountingPage = {
   routes: ["accounting.history", "orders.list", "orders.load", "orders.read"],
 }
 
-const adminPages = [
-  { id: "admin", path: "/admin", title: "Керування", routes: [] },
-  accountingPage,
-]
+const adminPages = [{ id: "admin", path: "/admin", title: "Керування", routes: [] }, accountingPage]
 
 const closedStep = {
   id: 11,
@@ -199,7 +196,9 @@ function mockAccounting() {
       )
     }
     if (url.includes("/api/orders")) {
-      return new Response(JSON.stringify({ items: orders, total: orders.length, limit: 200, offset: 0 }))
+      return new Response(
+        JSON.stringify({ items: orders, total: orders.length, limit: 200, offset: 0 }),
+      )
     }
     return new Response("[]")
   })
@@ -257,14 +256,14 @@ test("accounting tabs open full order part person and project cards", async () =
   await user.click(screen.getByRole("tab", { name: "Наряди" }))
   await user.click(await screen.findByText("Н-0001"))
   const orderSheet = await screen.findByRole("dialog")
-  expect(orderSheet).toHaveTextContent("Н-0001 · FPN-01 · Фланець")
+  expect(orderSheet).toHaveTextContent("Н-0001 · Фланець")
   expect(orderSheet).toHaveTextContent("ст 45")
   expect(orderSheet).toHaveTextContent("Розмір")
   expect(orderSheet).toHaveTextContent("терміново")
   await user.click(screen.getByRole("button", { name: "Закрити" }))
 
   await user.click(screen.getByRole("tab", { name: "Деталі" }))
-  await user.click(await screen.findByText("FPN-01 · Фланець"))
+  await user.click(await screen.findByRole("button", { name: /^Фланець/ }))
   const partSheet = await screen.findByRole("dialog")
   expect(partSheet).toHaveTextContent("Наряди деталі")
   expect(partSheet).toHaveTextContent("Н-0002")
@@ -273,7 +272,7 @@ test("accounting tabs open full order part person and project cards", async () =
   await user.click(screen.getByRole("tab", { name: "Виконавці" }))
   await user.click(await screen.findByText("Горбань"))
   const personSheet = await screen.findByRole("dialog")
-  expect(personSheet).toHaveTextContent("Закрив")
+  expect(personSheet).toHaveTextContent("Закрито")
   expect(personSheet).toHaveTextContent("Робить зараз")
   await user.click(screen.getByRole("button", { name: "Закрити" }))
 
@@ -316,7 +315,9 @@ test("accounting history click opens a part that has no orders", async () => {
       )
     }
     if (url.includes("/api/orders")) {
-      return new Response(JSON.stringify({ items: orders, total: orders.length, limit: 200, offset: 0 }))
+      return new Response(
+        JSON.stringify({ items: orders, total: orders.length, limit: 200, offset: 0 }),
+      )
     }
     return new Response("[]")
   })
@@ -326,7 +327,8 @@ test("accounting history click opens a part that has no orders", async () => {
   await user.click(await screen.findByRole("tab", { name: "Історія" }))
   await user.click(await screen.findByText("Деталь додано"))
   const sheet = await screen.findByRole("dialog")
-  expect(sheet).toHaveTextContent("NEW-99 · Кришка")
+  expect(sheet).toHaveTextContent("Кришка")
+  expect(sheet).toHaveTextContent("NEW-99")
   expect(sheet).toHaveTextContent("Нарядів немає.")
 })
 
@@ -362,7 +364,9 @@ test("accounting history click explains a row without a card", async () => {
       )
     }
     if (url.includes("/api/orders")) {
-      return new Response(JSON.stringify({ items: orders, total: orders.length, limit: 200, offset: 0 }))
+      return new Response(
+        JSON.stringify({ items: orders, total: orders.length, limit: 200, offset: 0 }),
+      )
     }
     return new Response("[]")
   })
@@ -387,7 +391,7 @@ test("accounting history click opens the related order card", async () => {
   expect(historyRow).toHaveAttribute("data-slot", "button")
   await user.click(screen.getByText("Брак"))
   const sheet = await screen.findByRole("dialog")
-  expect(sheet).toHaveTextContent("Н-0001 · FPN-01 · Фланець")
+  expect(sheet).toHaveTextContent("Н-0001 · Фланець")
   expect(sheet).toHaveTextContent("Розмір")
   await user.click(screen.getByRole("button", { name: "Закрити" }))
   expect(screen.getByRole("tab", { name: "Історія", selected: true })).toBeInTheDocument()
@@ -420,8 +424,10 @@ test("many open orders show readiness buckets instead of a long bar list", async
   await user.click(screen.getByRole("button", { name: "0%: 13 нарядів, 100,0%" }))
   expect(screen.queryByLabelText("Наряди готовності 0%")).not.toBeInTheDocument()
   await user.click(screen.getByRole("button", { name: "0%: 13 нарядів, 100,0%" }))
-  await user.click(within(screen.getByLabelText("Наряди готовності 0%")).getByRole("button", { name: /Н-0010/ }))
-  expect(await screen.findByRole("dialog")).toHaveTextContent("Н-0010 · FPN-01 · Фланець")
+  await user.click(
+    within(screen.getByLabelText("Наряди готовності 0%")).getByRole("button", { name: /Н-0010/ }),
+  )
+  expect(await screen.findByRole("dialog")).toHaveTextContent("Н-0010 · Фланець")
 })
 
 test("accounting ticks waiting minutes when no operation clock is running", async () => {
@@ -480,60 +486,115 @@ test("accounting order card ticks live work minutes", async () => {
   await user.click(await screen.findByRole("tab", { name: "Наряди" }))
   await user.click(await screen.findByText("Н-0002"))
   const sheet = await screen.findByRole("dialog")
-  expect(sheet).toHaveTextContent("факт 5 хв")
+  expect(sheet).toHaveTextContent("5 хв з 1 год")
   await act(async () => {
     await vi.advanceTimersByTimeAsync(120_000)
   })
-  expect(sheet).toHaveTextContent("факт 7 хв")
+  expect(sheet).toHaveTextContent("7 хв з 1 год")
 })
 
-test("grouped chain cell shows the sum of minutes", async () => {
-  const user = userEvent.setup()
-  const grouped = {
-    ...orders[1],
-    steps: [
-      {
-        ...openStep,
-        id: 31,
-        step_no: 1,
-        status: "done" as const,
-        spent_minutes: 20,
-        started_at: "2026-12-22T13:00:00+00:00",
-        finished_at: "2026-12-22T13:20:00+00:00",
-        clock_started_at: null,
-        planned_minutes: "20",
-      },
-      {
-        ...openStep,
-        id: 32,
-        step_no: 2,
-        status: "assigned" as const,
-        spent_minutes: 0,
-        started_at: null,
-        clock_started_at: null,
-        planned_minutes: "32",
-      },
-    ],
-  }
-  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+const total = {
+  work_minutes: 30,
+  queue_minutes: 90,
+  idle_minutes: 20,
+  break_minutes: 0,
+  off_minutes: 0,
+  total_minutes: 140,
+  idle_reasons: { no_tool: 20 },
+}
+
+const report = {
+  operations: [
+    { id: 2, name: "Токарна", count: 3, norm_minutes: "60", ...total },
+    {
+      id: 3,
+      name: "Фрезерна",
+      count: 1,
+      norm_minutes: "0",
+      ...total,
+      idle_minutes: 0,
+      idle_reasons: {},
+    },
+  ],
+  people: [{ id: 8, name: "Горбань", count: 4, norm_minutes: "20", ...total }],
+}
+
+function mockWithTime() {
+  mockAccounting()
+  const base = vi.mocked(globalThis.fetch).getMockImplementation()!
+  vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
     const url = String(input)
-    if (url.endsWith("/api/auth/login")) {
-      return new Response(JSON.stringify({ token: "token", user: admin, pages: adminPages }))
+    if (url.includes("/api/accounting/time")) return new Response(JSON.stringify(report))
+    if (url.endsWith("/api/orders/1/time")) {
+      return new Response(
+        JSON.stringify({
+          order_id: 1,
+          total,
+          segments: [],
+          steps: [{ step_id: 11, step_no: 1, operation_name: "Токарна", total }],
+        }),
+      )
     }
-    if (url.includes("/api/orders/load")) return new Response("[]")
-    if (url.includes("/api/accounting/history")) return new Response("[]")
-    if (url.includes("/api/orders")) {
-      return new Response(JSON.stringify({ items: [grouped], total: 1, limit: 200, offset: 0 }))
-    }
-    return new Response("[]")
+    return base(input, init)
   })
+}
+
+test("a person's card leads to the order and back, then focus returns to the row", async () => {
+  const user = userEvent.setup()
+  mockWithTime()
   render(<App />)
   await enterAsAdmin(user)
   await user.click(screen.getAllByRole("link", { name: "Облік" })[0])
-  await user.click(screen.getByRole("tab", { name: "Наряди" }))
-  await user.click(await screen.findByText("Н-0002"))
-  const sheet = await screen.findByRole("dialog")
-  expect(sheet).toHaveTextContent("52 хв")
+  await user.click(await screen.findByRole("tab", { name: "Виконавці" }))
+  await user.click(await screen.findByRole("button", { name: /Горбань/ }))
+  const sheet = await screen.findByRole("dialog", { name: "Горбань" })
+  expect(within(sheet).queryByRole("button", { name: "Назад" })).not.toBeInTheDocument()
+
+  await user.click(within(sheet).getByRole("button", { name: /Н-0001/ }))
+  expect(await screen.findByRole("dialog", { name: "Н-0001 · Фланець" })).toBeInTheDocument()
+  const step = (await screen.findByText("черга 1 год 30 хв")).closest("li")
+  expect(step).toHaveTextContent("Токарна")
+  expect(step).toHaveTextContent("30 хв з 1 год")
+  expect(step).toHaveTextContent("Немає інструмента 20 хв")
+  expect(step).toHaveTextContent("брак 3 шт · Розмір")
+
+  await user.click(screen.getByRole("button", { name: "Назад" }))
+  expect(screen.getByRole("dialog", { name: "Горбань" })).toBeInTheDocument()
+  await user.keyboard("{Escape}")
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+  expect(screen.getByRole("button", { name: /Горбань/ })).toHaveFocus()
+})
+
+test("the time tab compares work with the norm and opens the reasons", async () => {
+  const user = userEvent.setup()
+  mockWithTime()
+  render(<App />)
+  await enterAsAdmin(user)
+  await user.click(screen.getAllByRole("link", { name: "Облік" })[0])
+  await user.click(await screen.findByRole("tab", { name: "Час" }))
+  const row = await screen.findByRole("button", { name: /^Токарна/ })
+  expect(row).toHaveTextContent("30 хв менше норми")
+  expect(row).toHaveTextContent("Операцій 3 · робота 30 хв · черга 1 год 30 хв · простій 20 хв")
+  expect(screen.getByRole("button", { name: /^Фрезерна/ })).toHaveTextContent("норми немає")
+  expect(screen.getByRole("button", { name: /Горбань/ })).toHaveTextContent("10 хв понад норму")
+  // Фрезерна без норми в різницю не входить.
+  expect(screen.getByText("Менше норми").parentElement).toHaveTextContent("30 хв")
+
+  expect(screen.getByRole("button", { name: "30 днів" })).toHaveAttribute("aria-pressed", "true")
+  await user.click(screen.getByRole("button", { name: "Сьогодні" }))
+  expect(screen.getByRole("button", { name: "Сьогодні" })).toHaveAttribute("aria-pressed", "true")
+  const asked = vi
+    .mocked(globalThis.fetch)
+    .mock.calls.map(([url]) => String(url))
+    .filter((url) => url.includes("accounting/time"))
+    .at(-1)!
+  const params = new URL(asked, "http://localhost").searchParams
+  expect(params.get("date_from")).toBe(params.get("date_to"))
+
+  await user.click(await screen.findByRole("button", { name: /^Токарна/ }))
+  const sheet = await screen.findByRole("dialog", { name: "Токарна" })
+  expect(sheet).toHaveTextContent("Чому стояло")
+  expect(sheet).toHaveTextContent("Немає інструмента 20 хв")
 })
 
 test("empty accounting charts say there is no data", async () => {
