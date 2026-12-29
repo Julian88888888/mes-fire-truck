@@ -13,6 +13,7 @@ from app.models import Section, SectionMaster, User
 from app.pages import ADMIN_ROLE, MASTER_ROLES
 from app.professions import ADMINS_ONLY
 from app.schemas import (
+    RowId,
     SectionAssignIn,
     SectionAssignOut,
     SectionCreate,
@@ -27,6 +28,8 @@ NAME_TAKEN = "Така дільниця вже є."
 PICK_SECTION = "Оберіть дільницю зі списку."
 MASTER_LEADS = "Майстер керує дільницями: вкажіть їх у його картці."
 NOT_MASTER = "Керувати дільницею може лише майстер."
+ONLY_ACTIVE_MASTER = "Керувати дільницею може лише активний майстер. Перевірте:"
+ADD_AND_REMOVE = "Одне й те саме не можна водночас додати і прибрати."
 
 
 def _clean_name(value: str) -> str:
@@ -99,11 +102,21 @@ def _audit_led(
     )
 
 
-async def set_led_sections(
-    session: AsyncSession, user_id: int, section_ids: Iterable[int], actor_id: int
+def check_delta(add: Iterable[int], remove: Iterable[int]) -> None:
+    if set(add) & set(remove):
+        raise HTTPException(status_code=422, detail=ADD_AND_REMOVE)
+
+
+async def change_led_sections(
+    session: AsyncSession,
+    user_id: int,
+    actor_id: int,
+    *,
+    add: Iterable[int] = (),
+    remove: Iterable[int] = (),
 ) -> None:
     """Рядок людини вже має бути заблоковано або щойно створено."""
-    wanted = set(section_ids)
+    wanted = set(add)
     # Блокуємо дільниці до читання зв’язків: сторінка «Дільниці» бере їх FOR UPDATE.
     found = {
         section.id: section
@@ -117,9 +130,11 @@ async def set_led_sections(
     }
     before = await _led(session, user_id)
     added = wanted - before.keys()
-    if wanted - found.keys() or any(not found[section_id].is_active for section_id in added):
+    if any(
+        section_id not in found or not found[section_id].is_active for section_id in added
+    ):
         raise HTTPException(status_code=422, detail=PICK_SECTION)
-    removed = before.keys() - wanted
+    removed = before.keys() & set(remove)
     if not added and not removed:
         return
     if removed:
@@ -134,6 +149,13 @@ async def set_led_sections(
             [{"section_id": section_id, "user_id": user_id} for section_id in sorted(added)],
         )
     _audit_led(session, actor_id, user_id, before, await _led(session, user_id))
+
+
+async def clear_led_sections(session: AsyncSession, user_id: int, actor_id: int) -> None:
+    """Рядок людини вже має бути заблоковано."""
+    await change_led_sections(
+        session, user_id, actor_id, remove=await _led(session, user_id)
+    )
 
 
 async def _masters(session: AsyncSession, section_id: int | None = None) -> dict[int, list[User]]:
@@ -157,6 +179,10 @@ async def _people_count(session: AsyncSession, section_id: int) -> int:
     return count or 0
 
 
+def _full_name(user: User) -> str:
+    return " ".join(filter(None, (user.surname, user.name, user.patronymic)))
+
+
 def to_section(section: Section, people_count: int, masters: list[User]) -> SectionOut:
     return SectionOut(
         id=section.id,
@@ -166,7 +192,7 @@ def to_section(section: Section, people_count: int, masters: list[User]) -> Sect
         masters=[
             SectionMasterOut(
                 id=user.id,
-                name=" ".join(filter(None, (user.surname, user.name, user.patronymic))),
+                name=_full_name(user),
                 status=user.status,
             )
             for user in masters
@@ -181,18 +207,27 @@ async def _section_or_404(session: AsyncSession, section_id: int) -> Section:
     return section
 
 
-async def _set_masters(
-    session: AsyncSession, section: Section, people: dict[int, User], actor_id: int
+async def _change_masters(
+    session: AsyncSession,
+    section: Section,
+    people: dict[int, User],
+    actor_id: int,
+    *,
+    add: set[int],
+    remove: set[int],
 ) -> None:
+    """Усіх із `add` і `remove` вже має бути заблоковано, інакше історія розійдеться зі змінами."""
     current = {user.id for user in (await _masters(session, section.id)).get(section.id, [])}
-    added = people.keys() - current
-    for user_id in added:
-        user = people[user_id]
-        if user.role.code not in MASTER_ROLES or user.status != "active":
-            raise HTTPException(status_code=422, detail=NOT_MASTER)
-    changed = sorted(added | (current - people.keys()))
-    before = {user_id: await _led(session, user_id) for user_id in changed}
-    for user_id in changed:
+    added = add - current
+    wrong = [
+        _full_name(people[user_id])
+        for user_id in sorted(added)
+        if people[user_id].role.code not in MASTER_ROLES or people[user_id].status != "active"
+    ]
+    if wrong:
+        raise HTTPException(status_code=422, detail=f"{ONLY_ACTIVE_MASTER} {', '.join(wrong)}.")
+    for user_id in sorted(added | (remove & current)):
+        before = await _led(session, user_id)
         if user_id in added:
             await session.execute(
                 insert(SectionMaster).values(section_id=section.id, user_id=user_id)
@@ -203,7 +238,7 @@ async def _set_masters(
                     SectionMaster.section_id == section.id, SectionMaster.user_id == user_id
                 )
             )
-        _audit_led(session, actor_id, user_id, before[user_id], await _led(session, user_id))
+        _audit_led(session, actor_id, user_id, before, await _led(session, user_id))
 
 
 @router.get("/api/sections", response_model=list[SectionOut])
@@ -222,17 +257,20 @@ async def list_sections(
     return [to_section(section, count, masters.get(section.id, [])) for section, count in counted]
 
 
-async def _lock_people(session: AsyncSession, ids: set[int]) -> dict[int, User]:
+async def _lock_people(
+    session: AsyncSession, ids: set[int], *, may_be_gone: set[int] | None = None
+) -> dict[int, User]:
+    """Блокуємо за зростанням id. Кого прибирають з дільниці, того вже могли видалити."""
     people = await session.scalars(
         select(User)
         .options(selectinload(User.role))
-        .where(User.id.in_(ids))
+        .where(User.id.in_(ids | (may_be_gone or set())))
         .order_by(User.id)
         .with_for_update(key_share=True)
         .execution_options(populate_existing=True)
     )
     found = {user.id: user for user in people}
-    if len(found) != len(ids):
+    if ids - found.keys():
         raise HTTPException(status_code=404, detail="Такої людини немає.")
     return found
 
@@ -257,7 +295,8 @@ async def create_section(
     current: User = Depends(require_route("sections.create")),
 ) -> SectionOut:
     actor_id = current.id
-    people = await _lock_people(session, set(payload.master_ids))
+    master_ids = set(payload.master_ids)
+    people = await _lock_people(session, master_ids)
     section = Section(name=_clean_name(payload.name), is_active=True)
     session.add(section)
     await _flush_name(session)
@@ -269,7 +308,7 @@ async def create_section(
         action="created",
         new_value=section.name,
     )
-    await _set_masters(session, section, people, actor_id)
+    await _change_masters(session, section, people, actor_id, add=master_ids, remove=set())
     created = await _saved(session, section)
     await session.commit()
     return created
@@ -277,7 +316,7 @@ async def create_section(
 
 @router.put("/api/sections/{section_id}", response_model=SectionOut)
 async def update_section(
-    section_id: int,
+    section_id: RowId,
     payload: SectionUpdate,
     session: AsyncSession = Depends(get_session),
     current: User = Depends(require_route("sections.update")),
@@ -285,8 +324,10 @@ async def update_section(
     fields = payload.model_fields_set
     if not fields or any(getattr(payload, field) is None for field in fields):
         raise HTTPException(status_code=422, detail="Вкажіть назву, майстрів або стан.")
+    add, remove = set(payload.add_master_ids), set(payload.remove_master_ids)
+    check_delta(add, remove)
     # Людей блокуємо раніше за дільницю, у тому ж порядку, що й картка людини.
-    people = await _lock_people(session, set(payload.master_ids or []))
+    people = await _lock_people(session, add, may_be_gone=remove)
     section = await _section_or_404(session, section_id)
     name = section.name if payload.name is None else _clean_name(payload.name)
     if section.name != name:
@@ -315,8 +356,7 @@ async def update_section(
         section.is_active = payload.is_active
     section.updated_at = datetime.now(UTC)
     await _flush_name(session)
-    if payload.master_ids is not None:
-        await _set_masters(session, section, people, current.id)
+    await _change_masters(session, section, people, current.id, add=add, remove=remove)
     updated = await _saved(session, section)
     await session.commit()
     return updated
@@ -324,7 +364,7 @@ async def update_section(
 
 @router.delete("/api/sections/{section_id}", status_code=204)
 async def delete_section(
-    section_id: int,
+    section_id: RowId,
     session: AsyncSession = Depends(get_session),
     current: User = Depends(require_route("sections.delete")),
 ) -> None:

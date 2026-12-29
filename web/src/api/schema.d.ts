@@ -1877,8 +1877,10 @@ export interface components {
             name?: string | null;
             /** Is Active */
             is_active?: boolean | null;
-            /** Master Ids */
-            master_ids?: number[] | null;
+            /** Add Master Ids */
+            add_master_ids?: number[];
+            /** Remove Master Ids */
+            remove_master_ids?: number[];
         };
         /** StepAssignIn */
         StepAssignIn: {
@@ -2039,8 +2041,10 @@ export interface components {
             profession_id?: number | null;
             /** Section Id */
             section_id?: number | null;
-            /** Led Section Ids */
-            led_section_ids?: number[] | null;
+            /** Add Led Section Ids */
+            add_led_section_ids?: number[];
+            /** Remove Led Section Ids */
+            remove_led_section_ids?: number[];
         };
         /** ValidationError */
         ValidationError: {

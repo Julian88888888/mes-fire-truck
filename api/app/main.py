@@ -41,8 +41,10 @@ from app.schemas import (
 from app.sections import (
     MASTER_LEADS,
     NOT_MASTER,
+    change_led_sections,
+    check_delta,
+    clear_led_sections,
     section_for_person,
-    set_led_sections,
     set_section,
 )
 from app.sections import router as sections_router
@@ -278,7 +280,17 @@ async def create_user(
                 entity_id=user.id,
                 action="created",
             )
-            await set_led_sections(session, user.id, payload.led_section_ids, actor_id)
+            if section is not None:
+                record_audit(
+                    session,
+                    actor_id=actor_id,
+                    entity_type="user",
+                    entity_id=user.id,
+                    action="updated",
+                    field="section",
+                    new_value=section.name,
+                )
+            await change_led_sections(session, user.id, actor_id, add=payload.led_section_ids)
             await session.commit()
         except IntegrityError:
             await session.rollback()
@@ -323,7 +335,10 @@ async def update_user(
     fields = payload.model_fields_set
     can_manage_admins = manages_admins(current)
     # Блокуємо рядок, щоб людину не зробили адміном між перевіркою і збереженням.
-    user = await session.get(User, user_id, with_for_update={"key_share": True})
+    # populate_existing: власну картку вже прочитано під час входу, до блокування.
+    user = await session.get(
+        User, user_id, with_for_update={"key_share": True}, populate_existing=True
+    )
     if user is None:
         raise HTTPException(status_code=404, detail="Такої людини немає.")
     current_role = await session.get(Role, user.role_id)
@@ -338,10 +353,14 @@ async def update_user(
     master = current_role is not None and current_role.code in MASTER_ROLES
     if master and payload.section_id is not None:
         raise HTTPException(status_code=422, detail=MASTER_LEADS)
-    if not master and payload.led_section_ids:
+    check_delta(payload.add_led_section_ids, payload.remove_led_section_ids)
+    if not master and payload.add_led_section_ids:
         raise HTTPException(status_code=422, detail=NOT_MASTER)
-    identity_keys = {"surname", "name", "patronymic", "phone", "profession_id"}
-    identity_keys.add("led_section_ids" if master else "section_id")
+    # Прибрати дільницю можна й у того, хто вже не майстер: її просто немає.
+    led_keys = {"add_led_section_ids", "remove_led_section_ids"}
+    identity_keys = {"surname", "name", "patronymic", "phone", "profession_id"} | led_keys
+    if not master:
+        identity_keys.add("section_id")
     if executor:
         identity_keys.add("qualification_level")
     identity = fields & identity_keys
@@ -413,8 +432,14 @@ async def update_user(
         if "section_id" in fields:
             section = await section_for_person(session, payload.section_id, user.section_id)
             await set_section(session, user, section, current.id)
-        if "led_section_ids" in fields:
-            await set_led_sections(session, user.id, payload.led_section_ids or [], current.id)
+        if fields & led_keys:
+            await change_led_sections(
+                session,
+                user.id,
+                current.id,
+                add=payload.add_led_section_ids,
+                remove=payload.remove_led_section_ids,
+            )
         if executor:
             # Не надісланий рівень лишаємо, щоб стара картка не повернула попередній.
             level = (
@@ -513,7 +538,7 @@ async def update_user(
             if role.code in MASTER_ROLES:
                 await set_section(session, user, None, current.id)
             else:
-                await set_led_sections(session, user.id, [], current.id)
+                await clear_led_sections(session, user.id, current.id)
         user.role_id = role.id
         await session.flush()
         await redispatch(session)

@@ -53,6 +53,7 @@ import {
   NO_PROFESSION,
   NO_SECTION,
   statusLabel,
+  without,
 } from "./people-list"
 import { PersonHistory } from "./person-history"
 import { SearchCombobox } from "./search-combobox"
@@ -130,11 +131,24 @@ function identityChanges(before: FormValues, values: FormValues, master: boolean
     body.profession_id = values.professionId ? Number(values.professionId) : null
   }
   if (master) {
-    if (!sameIds(values.ledIds, before.ledIds)) body.led_section_ids = values.ledIds
+    const added = without(values.ledIds, before.ledIds)
+    const removed = without(before.ledIds, values.ledIds)
+    if (added.length > 0) body.add_led_section_ids = added
+    if (removed.length > 0) body.remove_led_section_ids = removed
   } else if (values.sectionId !== before.sectionId) {
     body.section_id = values.sectionId ? Number(values.sectionId) : null
   }
   return body
+}
+
+/** Дільниці, відомі з самої людини: їх видно, навіть коли довідник не завантажився. */
+function ownSections(person: Person | undefined): Entry[] {
+  if (!person) return []
+  const own = (person.led_sections ?? []).map(({ id, name }) => ({ id, name, is_active: true }))
+  if (person.section_id && person.section_name) {
+    own.push({ id: person.section_id, name: person.section_name, is_active: true })
+  }
+  return own
 }
 
 function sameIds(left: number[], right: number[]) {
@@ -151,6 +165,7 @@ export function PersonPanel({
   roles,
   professions,
   sections,
+  sectionsError,
   mine = false,
   canEdit,
   canManageAdmins,
@@ -169,7 +184,9 @@ export function PersonPanel({
   people: Person[]
   roles: Role[]
   professions: Profession[]
-  sections: Section[]
+  /** Без значення довідник ще не завантажено. */
+  sections?: Section[]
+  sectionsError?: string
   mine?: boolean
   canEdit: boolean
   canManageAdmins: boolean
@@ -185,6 +202,7 @@ export function PersonPanel({
   const [saved, setSaved] = useState(person)
   /** Значення при відкритті плюс уже збережене тут: з ними порівнюємо форму. */
   const [baseline, setBaseline] = useState(person && personValues(person))
+  const [known] = useState(() => ownSections(person))
   const [operationIds, setOperationIds] = useState<number[] | null>(null)
   const [formRound, setFormRound] = useState(0)
   const [confirmClose, setConfirmClose] = useState(false)
@@ -246,6 +264,20 @@ export function PersonPanel({
   const selectedIds = operationIds ?? loadedIds
   const operationsChanged = operationIds !== null && !sameIds(operationIds, loadedIds)
   const dirty = isDirty || operationsChanged
+
+  const sectionEntries: Entry[] = [
+    ...(sections ?? []),
+    ...known.filter((entry) => !sections?.some((section) => section.id === entry.id)),
+  ]
+  const sectionsNotice = sections ? null : sectionsError ? (
+    <p role="alert" className="text-destructive text-sm">
+      Не вдалося завантажити дільниці: {sectionsError}
+    </p>
+  ) : (
+    <p role="status" className="text-muted-foreground text-sm">
+      Завантаження дільниць…
+    </p>
+  )
 
   const needle = surname.trim().toLocaleLowerCase("uk-UA")
   const namesakes =
@@ -456,15 +488,19 @@ export function PersonPanel({
                 control={form.control}
                 name="ledIds"
                 render={({ field }) => (
-                  <CheckList
-                    legend="Керує дільницями"
-                    options={sections
-                      .filter((section) => section.is_active || field.value.includes(section.id))
-                      .map((section) => ({ id: section.id, label: entryLabel(section) }))}
-                    selected={field.value}
-                    emptyMessage="Дільниць ще немає."
-                    onChange={field.onChange}
-                  />
+                  <div className="grid content-start gap-2">
+                    <CheckList
+                      legend="Керує дільницями"
+                      options={sectionEntries
+                        .filter((section) => section.is_active || field.value.includes(section.id))
+                        .map((section) => ({ id: section.id, label: entryLabel(section) }))}
+                      selected={field.value}
+                      emptyMessage={sections ? "Дільниць ще немає." : undefined}
+                      disabled={!sections}
+                      onChange={field.onChange}
+                    />
+                    {sectionsNotice}
+                  </div>
                 )}
               />
             ) : (
@@ -478,11 +514,16 @@ export function PersonPanel({
                       id="person-section"
                       ariaLabel="Дільниця"
                       value={field.value}
-                      placeholder={NO_SECTION}
+                      placeholder={sections ? NO_SECTION : "—"}
                       searchPlaceholder="Назва"
-                      options={entryOptions(NO_SECTION, sections, field.value)}
+                      options={entryOptions(NO_SECTION, sectionEntries, field.value).filter(
+                        // Поки довідника немає, «Без дільниці» було б здогадкою.
+                        (option) => sections || option.value !== "",
+                      )}
+                      disabled={!sections}
                       onChange={field.onChange}
                     />
+                    {sectionsNotice}
                     <FormMessage />
                   </FormItem>
                 )}

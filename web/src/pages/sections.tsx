@@ -2,7 +2,7 @@ import { useState } from "react"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { type ColumnDef } from "@tanstack/react-table"
-import { useForm } from "react-hook-form"
+import { useForm, useWatch } from "react-hook-form"
 import { toast } from "sonner"
 import { z } from "zod"
 
@@ -35,7 +35,7 @@ import type { PageProps, Person } from "@/types"
 
 import { CheckList } from "./check-list"
 import { PageHeading } from "./heading"
-import { fullName } from "./people-list"
+import { fullName, without } from "./people-list"
 
 type Section = components["schemas"]["SectionOut"]
 
@@ -72,6 +72,8 @@ export function SectionsPage({ token, page }: PageProps) {
     defaultValues: { name: "", masterIds: [] },
   })
 
+  const pickedIds = useWatch({ control: form.control, name: "masterIds" })
+
   const refresh = () =>
     Promise.all(
       ["sections", "people"].map((key) => queryClient.invalidateQueries({ queryKey: [key] })),
@@ -89,7 +91,11 @@ export function SectionsPage({ token, page }: PageProps) {
       setFormOpen(false)
       await refresh()
     },
-    onError: (error: Error) => form.setError("root", { message: error.message }),
+    onError: async (error: Error) => {
+      form.setError("root", { message: error.message })
+      // Відмова часто означає, що дільницю або людину вже змінив хтось інший.
+      await refresh()
+    },
   })
 
   const stateMutation = useMutation({
@@ -103,7 +109,10 @@ export function SectionsPage({ token, page }: PageProps) {
       toast.success(saved.is_active ? "Дільницю увімкнено." : "Дільницю вимкнено.")
       await refresh()
     },
-    onError: (error: Error) => toast.error(error.message),
+    onError: async (error: Error) => {
+      toast.error(error.message)
+      await refresh()
+    },
   })
 
   const deleteMutation = useMutation({
@@ -127,14 +136,20 @@ export function SectionsPage({ token, page }: PageProps) {
   }
 
   function save({ name, masterIds }: FormValues) {
+    // Кого тим часом видалили, того у формі вже не видно й зняти галочку не можна.
+    const added = without(masterIds, currentIds).filter((id) =>
+      people.some((person) => person.id === id),
+    )
+    const removed = without(currentIds, masterIds)
     if (!editing) {
-      saveMutation.mutate({ target: null, body: { name, master_ids: masterIds } })
+      saveMutation.mutate({ target: null, body: { name, master_ids: added } })
       return
     }
     // Надсилаємо лише змінене, щоб стара форма не повернула чужих правок.
     const body: Record<string, unknown> = {}
     if (name !== editing.name) body.name = name
-    if (masterIds.join() !== masterIdsOf(editing).join()) body.master_ids = masterIds
+    if (added.length > 0) body.add_master_ids = added
+    if (removed.length > 0) body.remove_master_ids = removed
     if (Object.keys(body).length === 0) setFormOpen(false)
     else saveMutation.mutate({ target: editing, body })
   }
@@ -147,10 +162,14 @@ export function SectionsPage({ token, page }: PageProps) {
       .includes(needle),
   )
   const currentIds = masterIdsOf(editing)
-  const masterOptions = (peopleQuery.data ?? [])
+  const people = peopleQuery.data ?? []
+  // Уже вибраного лишаємо, навіть коли він перестав бути майстром: інакше галочку не зняти.
+  const masterOptions = people
     .filter(
       (person) =>
-        person.is_master && (person.status === "active" || currentIds.includes(person.id)),
+        (person.is_master && person.status === "active") ||
+        currentIds.includes(person.id) ||
+        pickedIds.includes(person.id),
     )
     .map((person) => ({ id: person.id, label: `${fullName(person)} · ${person.role_name}` }))
     .sort((left, right) => left.label.localeCompare(right.label, "uk-UA"))

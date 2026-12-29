@@ -1,8 +1,11 @@
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
+
+# Номер рядка в PostgreSQL — integer: більше число має дати 422, а не помилку бази.
+RowId = Annotated[int, Field(ge=1, le=2_147_483_647)]
 
 
 class RoleOut(BaseModel):
@@ -19,9 +22,9 @@ class UserCreate(BaseModel):
     role_id: int
     status: Literal["active", "disabled"] = "active"
     qualification_level: int | None = None
-    profession_id: int | None = None
-    section_id: int | None = None
-    led_section_ids: list[int] = Field(default_factory=list, max_length=200)
+    profession_id: RowId | None = None
+    section_id: RowId | None = None
+    led_section_ids: list[RowId] = Field(default_factory=list, max_length=200)
 
 
 class LedSectionOut(BaseModel):
@@ -58,9 +61,11 @@ class UserPatch(BaseModel):
     patronymic: str | None = Field(default=None, max_length=200)
     phone: str | None = Field(default=None, max_length=32)
     qualification_level: int | None = None
-    profession_id: int | None = None
-    section_id: int | None = None
-    led_section_ids: list[int] | None = Field(default=None, max_length=200)
+    profession_id: RowId | None = None
+    section_id: RowId | None = None
+    # Лише різниця: повний перелік зі старої картки затер би чужу зміну.
+    add_led_section_ids: list[RowId] = Field(default_factory=list, max_length=200)
+    remove_led_section_ids: list[RowId] = Field(default_factory=list, max_length=200)
 
 
 class ProfessionCreate(BaseModel):
@@ -81,7 +86,7 @@ class ProfessionOut(BaseModel):
 
 class ProfessionAssignIn(BaseModel):
     user_ids: list[int] = Field(min_length=1, max_length=500)
-    profession_id: int | None
+    profession_id: RowId | None
 
 
 class ProfessionAssignOut(BaseModel):
@@ -90,13 +95,14 @@ class ProfessionAssignOut(BaseModel):
 
 class SectionCreate(BaseModel):
     name: str = Field(min_length=1, max_length=200)
-    master_ids: list[int] = Field(default_factory=list, max_length=100)
+    master_ids: list[RowId] = Field(default_factory=list, max_length=100)
 
 
 class SectionUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=200)
     is_active: bool | None = None
-    master_ids: list[int] | None = Field(default=None, max_length=100)
+    add_master_ids: list[RowId] = Field(default_factory=list, max_length=100)
+    remove_master_ids: list[RowId] = Field(default_factory=list, max_length=100)
 
 
 class SectionMasterOut(BaseModel):
@@ -114,8 +120,8 @@ class SectionOut(BaseModel):
 
 
 class SectionAssignIn(BaseModel):
-    user_ids: list[int] = Field(min_length=1, max_length=500)
-    section_id: int | None
+    user_ids: list[RowId] = Field(min_length=1, max_length=500)
+    section_id: RowId | None
 
 
 class SectionAssignOut(BaseModel):

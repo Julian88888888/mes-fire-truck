@@ -20,6 +20,9 @@ export const NO_SECTION = "Без дільниці"
 /** Майстрам ставлять перелік дільниць, решті людей — одну. */
 export const isMasterRole = (code: string | undefined) => code?.startsWith("master_") ?? false
 
+/** Номери з першого переліку, яких немає в другому: з них складаємо «додати» і «прибрати». */
+export const without = (ids: number[], other: number[]) => ids.filter((id) => !other.includes(id))
+
 const active = (person: Person) => person.status === "active"
 
 export const peopleViews: { id: PeopleView; label: string; test: (person: Person) => boolean }[] = [

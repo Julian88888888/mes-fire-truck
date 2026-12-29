@@ -613,7 +613,8 @@ export function PeoplePage({ token, me, page, sessionRoutes }: PageProps) {
           people={people}
           roles={roles}
           professions={professions}
-          sections={sections}
+          sections={routes.includes("sections.list") ? sectionsQuery.data : []}
+          sectionsError={sectionsQuery.error?.message}
           mine={opened?.id === me.id}
           canEdit={opened ? canEditPerson(opened) : canCreate}
           canManageAdmins={canManageAdmins}

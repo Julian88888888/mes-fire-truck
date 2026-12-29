@@ -96,6 +96,30 @@ async def test_bulk_profession_with_an_admin_saves_nothing(client, admin, role) 
 
 @pytest.mark.asyncio
 @both_managers
+async def test_manager_cannot_move_an_admin_to_a_section(client, admin, role) -> None:
+    _, headers = await enter(client, role, "BOSS01")
+    person = await add_person(client, admin, "dispatcher")
+    second = await add_person(client, admin, "admin")
+    section = (
+        await client.post("/api/sections", headers=headers, json={"name": "Механічна"})
+    ).json()
+    body = {"user_ids": [person["id"], second["id"]], "section_id": section["id"]}
+    for denied in (
+        await client.put("/api/users/section", headers=headers, json=body),
+        await client.patch(
+            f"/api/users/{second['id']}", headers=headers, json={"section_id": section["id"]}
+        ),
+    ):
+        assert denied.status_code == 403
+        assert denied.json()["detail"] == ADMINS_ONLY
+    people = await people_by_id(client, admin)
+    assert [people[user_id]["section_id"] for user_id in body["user_ids"]] == [None, None]
+    saved = await client.put("/api/users/section", headers=admin, json=body)
+    assert saved.json() == {"changed": 2}
+
+
+@pytest.mark.asyncio
+@both_managers
 async def test_manager_does_not_see_admin_codes(client, admin, role) -> None:
     own_id, headers = await enter(client, role, "BOSS01")
     person = await add_person(client, admin)
