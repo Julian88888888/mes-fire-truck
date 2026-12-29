@@ -64,6 +64,20 @@
   --color-state-hot: var(--state-hot);
   --color-state-sel: var(--state-sel);
   --color-state-sel-fg: var(--state-sel-fg);
+  --color-tint-violet: var(--tint-violet);
+  --color-tint-violet-fg: var(--tint-violet-fg);
+  --color-tint-teal: var(--tint-teal);
+  --color-tint-teal-fg: var(--tint-teal-fg);
+  --color-tint-pink: var(--tint-pink);
+  --color-tint-pink-fg: var(--tint-pink-fg);
+  --color-solid-blue: var(--solid-blue);
+  --color-solid-green: var(--solid-green);
+  --color-solid-amber: var(--solid-amber);
+  --color-solid-red: var(--solid-red);
+  --color-solid-violet: var(--solid-violet);
+  --color-solid-teal: var(--solid-teal);
+  --color-solid-pink: var(--solid-pink);
+  --color-solid-gray: var(--solid-gray);
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
@@ -135,6 +149,20 @@
   --chart-card: #ffffff;
   --chart-card-border: #e4e4e7;
   --chart-caption: #71717a;
+  --tint-violet: #eeebfb;
+  --tint-violet-fg: #43348f;
+  --tint-teal: #dcf3ef;
+  --tint-teal-fg: #0b4f46;
+  --tint-pink: #fbe9f2;
+  --tint-pink-fg: #7a1f4f;
+  --solid-blue: #185fa5;
+  --solid-green: #4b8a1c;
+  --solid-amber: #c77a12;
+  --solid-red: #c23b3b;
+  --solid-violet: #6d5bd0;
+  --solid-teal: #16897a;
+  --solid-pink: #b83d7d;
+  --solid-gray: #85857c;
 }
 
 .dark {
@@ -198,6 +226,20 @@
   --chart-card: #18181b;
   --chart-card-border: #27272a;
   --chart-caption: #71717a;
+  --tint-violet: #43348f;
+  --tint-violet-fg: #d3cdf8;
+  --tint-teal: #0b4f46;
+  --tint-teal-fg: #a5e5da;
+  --tint-pink: #7a1f4f;
+  --tint-pink-fg: #f6c4da;
+  --solid-blue: #5598e7;
+  --solid-green: #7fb84f;
+  --solid-amber: #e0a03c;
+  --solid-red: #e07070;
+  --solid-violet: #a294ee;
+  --solid-teal: #3dbfab;
+  --solid-pink: #e07fb0;
+  --solid-gray: #a5a59e;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -262,6 +304,20 @@
     --chart-card: #18181b;
     --chart-card-border: #27272a;
     --chart-caption: #71717a;
+    --tint-violet: #43348f;
+    --tint-violet-fg: #d3cdf8;
+    --tint-teal: #0b4f46;
+    --tint-teal-fg: #a5e5da;
+    --tint-pink: #7a1f4f;
+    --tint-pink-fg: #f6c4da;
+    --solid-blue: #5598e7;
+    --solid-green: #7fb84f;
+    --solid-amber: #e0a03c;
+    --solid-red: #e07070;
+    --solid-violet: #a294ee;
+    --solid-teal: #3dbfab;
+    --solid-pink: #e07fb0;
+    --solid-gray: #a5a59e;
   }
 }
 
@@ -321,6 +377,41 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .hot-blink {
+    animation: none;
+  }
+}
+
+/* Смуги й стовпчики виростають один раз, коли з'являються на екрані. */
+@keyframes grow-x {
+  from {
+    transform: scaleX(0);
+  }
+}
+@keyframes grow-y {
+  from {
+    transform: scaleY(0);
+  }
+}
+@keyframes live-pulse {
+  50% {
+    box-shadow: 0 0 0 4px color-mix(in oklch, var(--solid-green), transparent 80%);
+  }
+}
+.grow-x {
+  transform-origin: left;
+  animation: grow-x 0.6s ease-out;
+}
+.grow-y {
+  transform-origin: bottom;
+  animation: grow-y 0.5s ease-out;
+}
+.live-pulse {
+  animation: live-pulse 2s infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .grow-x,
+  .grow-y,
+  .live-pulse {
     animation: none;
   }
 }

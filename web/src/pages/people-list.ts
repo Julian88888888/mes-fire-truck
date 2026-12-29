@@ -47,6 +47,15 @@ export const peopleViews: { id: PeopleView; label: string; test: (person: Person
   { id: "disabled", label: "Вимкнені", test: (person) => !active(person) },
 ]
 
+/** «1 людина», «3 людини», «5 людей». */
+export function peopleWord(count: number) {
+  const mod10 = count % 10
+  const mod100 = count % 100
+  if (mod10 === 1 && mod100 !== 11) return "людина"
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return "людини"
+  return "людей"
+}
+
 export function fullName(person: Person) {
   return [person.surname, person.name, person.patronymic].filter(Boolean).join(" ")
 }

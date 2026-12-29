@@ -5155,7 +5155,7 @@ test("professions are added, disabled and deleted only when unused", async () =>
 
   render(<App />)
   await enterAsAdmin(user)
-  expect(await screen.findByRole("cell", { name: "Токар" })).toBeInTheDocument()
+  expect(await screen.findByRole("article", { name: "Токар" })).toBeInTheDocument()
   expect(screen.queryByRole("button", { name: "Видалити Токар" })).not.toBeInTheDocument()
 
   await user.click(screen.getByRole("button", { name: "Додати" }))
@@ -5165,7 +5165,7 @@ test("professions are added, disabled and deleted only when unused", async () =>
   await user.clear(screen.getByLabelText("Назва"))
   await user.type(screen.getByLabelText("Назва"), "Слюсар")
   await user.click(screen.getByRole("button", { name: "Зберегти" }))
-  expect(await screen.findByRole("cell", { name: "Слюсар" })).toBeInTheDocument()
+  expect(await screen.findByRole("article", { name: "Слюсар" })).toBeInTheDocument()
 
   await user.click(screen.getByRole("button", { name: "Вимкнути Токар" }))
   expect(await screen.findByRole("button", { name: "Увімкнути Токар" })).toBeInTheDocument()
@@ -5175,7 +5175,7 @@ test("professions are added, disabled and deleted only when unused", async () =>
     within(await screen.findByRole("dialog")).getByRole("button", { name: "Видалити" }),
   )
   await waitFor(() =>
-    expect(screen.queryByRole("cell", { name: "Слюсар" })).not.toBeInTheDocument(),
+    expect(screen.queryByRole("article", { name: "Слюсар" })).not.toBeInTheDocument(),
   )
 })
 

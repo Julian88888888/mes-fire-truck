@@ -1,6 +1,20 @@
 import { useEffect, useMemo, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { type ColumnDef } from "@tanstack/react-table"
+import {
+  Box,
+  ChartColumn,
+  CircleCheck,
+  CirclePlay,
+  ClipboardList,
+  Clock,
+  Folder,
+  Gauge,
+  History,
+  TriangleAlert,
+  Users,
+  Zap,
+} from "lucide-react"
 import { useSearchParams } from "react-router-dom"
 
 import { apiJson, authHeaders } from "@/api/client"
@@ -34,11 +48,14 @@ import {
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { solidClass, type Tint } from "@/components/tint"
+import { IconTile, LiveMark, Meter, Panel, StatCard, TintBadge } from "@/components/visuals"
 import { cn } from "@/lib/utils"
 import { useLiveOrders } from "@/tasks/live"
 import { idleLabel } from "@/tasks/stops"
 import type { PageProps } from "@/types"
 
+import { attentionLook, historyDays, historyLook, historyTime, orderStatusLook } from "./accounting-look"
 import {
   aggregateParts,
   aggregatePeople,
@@ -71,7 +88,7 @@ type OrderList = components["schemas"]["OrderListOut"]
 type LoadRow = components["schemas"]["ExecutorLoadOut"]
 type HistoryRow = components["schemas"]["AccountingHistoryOut"]
 type TabId = "sum" | "time" | "orders" | "parts" | "people" | "projects" | "history"
-type Panel =
+type Selection =
   | { kind: "order"; number: string }
   | { kind: "part"; code: string; name: string }
   | { kind: "person"; name: string }
@@ -123,16 +140,51 @@ async function fetchAllOrders(token: string) {
   return items
 }
 
-function ProgressBar({ value, label }: { value: number; label: string }) {
-  const width = Math.max(0, Math.min(100, value))
+function StatusBadge({ status }: { status: Order["status"] }) {
+  const { icon, tint } = orderStatusLook[status]
   return (
-    <div className="h-2.5 overflow-hidden rounded-[5px] bg-chart-empty" role="img" aria-label={label}>
-      {width > 0 ? (
-        <div className="h-full rounded-[5px] bg-chart-fill" style={{ width: `${Math.max(width, 0)}%`, minWidth: 3 }} />
-      ) : null}
+    <TintBadge tint={tint} icon={icon}>
+      {orderStatusLabel[status]}
+    </TintBadge>
+  )
+}
+
+/** Відсоток зі смугою в клітинці таблиці. */
+function ReadyCell({ value }: { value: number | null }) {
+  if (value == null) return "—"
+  return (
+    <div className="flex items-center gap-2">
+      <div className="w-14">
+        <Meter value={value} tint={value === 100 ? "green" : "blue"} />
+      </div>
+      <span className="tabular-nums">{value}%</span>
     </div>
   )
 }
+
+/** Брак видно здалеку, а нуль не відволікає. */
+function ScrapCell({ value }: { value: number }) {
+  return <span className={value > 0 ? "font-medium text-state-bad-fg" : "text-muted-foreground"}>{value}</span>
+}
+
+const statusParts: ["open" | "done" | "cancelled", string, Tint][] = [
+  ["open", "У роботі", "blue"],
+  ["done", "Закрито", "green"],
+  ["cancelled", "Скасовано", "gray"],
+]
+
+const tabs = [
+  ["sum", "Зведення", ChartColumn],
+  ["orders", "Наряди", ClipboardList],
+  ["parts", "Деталі", Box],
+  ["people", "Виконавці", Users],
+  ["projects", "Проєкти", Folder],
+  ["time", "Час", Clock],
+  ["history", "Історія", History],
+] as const
+
+/** Відкрита сторінка оновлюється сама: на сервері лічильник стає на перерву, черга рухається. */
+const live60 = { refetchInterval: 60_000, refetchOnWindowFocus: true } as const
 
 function OrderPickList({
   title,
@@ -191,9 +243,13 @@ function OrderDetail({ token, order, now }: { token: string; order: Order; now: 
           {order.number} · {order.part_code} · {order.part_name}
         </CardTitle>
         <CardDescription className="flex flex-wrap items-center gap-2">
-          <span>{orderStatusLabel[order.status]}</span>
+          <StatusBadge status={order.status} />
           {order.batch_kind ? <Badge variant="secondary">{batchLabel[order.batch_kind]}</Badge> : null}
-          {order.hot ? <Badge variant="destructive">терміново</Badge> : null}
+          {order.hot ? (
+            <TintBadge tint="red" icon={Zap}>
+              терміново
+            </TintBadge>
+          ) : null}
         </CardDescription>
       </CardHeader>
       <CardContent className="grid gap-4">
@@ -283,7 +339,7 @@ export function AccountingPage({ token, page }: PageProps) {
   const [selectedPart, setSelectedPart] = useState<string | null>(null)
   const [selectedPerson, setSelectedPerson] = useState<string | null>(null)
   const [selectedProject, setSelectedProject] = useState<string | null>(null)
-  const [panel, setPanel] = useState<Panel>(null)
+  const [panel, setPanel] = useState<Selection>(null)
   const [chartPick, setChartPick] = useState<ChartPick>(null)
   const [tick, setTick] = useState(() => Date.now())
   if (statusFromQuery !== statusQuerySeen) {
@@ -295,12 +351,11 @@ export function AccountingPage({ token, page }: PageProps) {
 
   const allOrdersQuery = useQuery({
     queryKey: ["accounting-all"],
-    // На сервері лічильник стає на перерву, тож відкрита сторінка має про це дізнатися.
-    refetchInterval: 60_000,
-    refetchOnWindowFocus: true,
+    ...live60,
     queryFn: () => fetchAllOrders(token),
   })
   const ordersQuery = useQuery({
+    ...live60,
     queryKey: ["accounting", statusFilter, assigneeFilter, query, pageIndex],
     queryFn: () => {
       const params = new URLSearchParams({
@@ -318,6 +373,7 @@ export function AccountingPage({ token, page }: PageProps) {
     queryFn: () => apiJson<LoadRow[]>("/api/orders/load", { headers: authHeaders(token) }),
   })
   const historyQuery = useQuery({
+    ...live60,
     queryKey: ["accounting-history"],
     queryFn: () => apiJson<HistoryRow[]>("/api/accounting/history", { headers: authHeaders(token) }),
   })
@@ -372,6 +428,16 @@ export function AccountingPage({ token, page }: PageProps) {
   const dominantOpen = dominantCount(readinessBuckets.map((bucket) => bucket.orders.length))
   const dominantBucket = readinessBuckets.find((bucket) => bucket.orders.length === dominantOpen) ?? null
   const panelOpen = panel != null
+  const readyExact = openPercentExact(allOrders)
+  const scrapTotal = allOrders.reduce((sum, order) => sum + order.qty_scrap, 0)
+  const statusCounts = {
+    open: openOrders.length,
+    done: allOrders.filter((order) => order.status === "done").length,
+    cancelled: allOrders.filter((order) => order.status === "cancelled").length,
+  }
+  // Поки нарядів не отримали, нуль був би неправдою.
+  const sumValue = (value: string | number) =>
+    allOrdersQuery.data ? String(value) : allOrdersQuery.isError ? "—" : undefined
   const pickedOrders =
     chartPick?.kind === "bucket"
       ? (readinessBuckets.find((bucket) => bucket.key === chartPick.key)?.orders ?? [])
@@ -423,6 +489,11 @@ export function AccountingPage({ token, page }: PageProps) {
     () => [
       { accessorKey: "number", header: "Завдання" },
       {
+        id: "status",
+        header: "Стан",
+        cell: ({ row }) => <StatusBadge status={row.original.status} />,
+      },
+      {
         id: "part",
         header: "Деталь",
         cell: ({ row }) => `${row.original.part_code} · ${row.original.part_name}`,
@@ -437,17 +508,12 @@ export function AccountingPage({ token, page }: PageProps) {
       {
         id: "ready",
         header: "Готовність",
-        cell: ({ row }) => `${orderPercent(row.original)}%`,
+        cell: ({ row }) => <ReadyCell value={orderPercent(row.original)} />,
       },
       {
         id: "started",
         header: "Запущено",
         cell: ({ row }) => formatWhen(row.original.created_at),
-      },
-      {
-        id: "status",
-        header: "Стан",
-        cell: ({ row }) => <Badge variant="secondary">{orderStatusLabel[row.original.status]}</Badge>,
       },
     ],
     [],
@@ -461,14 +527,15 @@ export function AccountingPage({ token, page }: PageProps) {
       { accessorKey: "cancelled", header: "Скасовано" },
       { accessorKey: "qty", header: "К-сть" },
       { accessorKey: "good", header: "Придатні" },
-      { accessorKey: "scrap", header: "Брак" },
+      {
+        accessorKey: "scrap",
+        header: "Брак",
+        cell: ({ row }) => <ScrapCell value={row.original.scrap} />,
+      },
       {
         id: "ready",
         header: "Готовність відкритих",
-        cell: ({ row }) => {
-          const value = openPercent(row.original.orders)
-          return value == null ? "—" : `${value}%`
-        },
+        cell: ({ row }) => <ReadyCell value={openPercent(row.original.orders)} />,
       },
     ],
     [],
@@ -480,7 +547,11 @@ export function AccountingPage({ token, page }: PageProps) {
       { accessorKey: "doing", header: "Робить" },
       { accessorKey: "assigned", header: "Призначено" },
       { accessorKey: "ahead", header: "Далі в черзі" },
-      { accessorKey: "scrap", header: "Брак, шт" },
+      {
+        accessorKey: "scrap",
+        header: "Брак, шт",
+        cell: ({ row }) => <ScrapCell value={row.original.scrap} />,
+      },
       { accessorKey: "work", header: "Робота, хв" },
     ],
     [],
@@ -493,14 +564,15 @@ export function AccountingPage({ token, page }: PageProps) {
       { accessorKey: "doing", header: "Робиться" },
       { accessorKey: "cancelled", header: "Скасовано" },
       { accessorKey: "qty", header: "К-сть" },
-      { accessorKey: "scrap", header: "Брак" },
+      {
+        accessorKey: "scrap",
+        header: "Брак",
+        cell: ({ row }) => <ScrapCell value={row.original.scrap} />,
+      },
       {
         id: "ready",
         header: "Готовність відкритих",
-        cell: ({ row }) => {
-          const value = openPercent(row.original.orders)
-          return value == null ? "—" : `${value}%`
-        },
+        cell: ({ row }) => <ReadyCell value={openPercent(row.original.orders)} />,
       },
     ],
     [],
@@ -508,7 +580,9 @@ export function AccountingPage({ token, page }: PageProps) {
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 py-4 sm:px-6">
-      <PageHeading title={page.title} />
+      <PageHeading title={page.title}>
+        <LiveMark updatedAt={allOrdersQuery.dataUpdatedAt} failed={allOrdersQuery.isError} />
+      </PageHeading>
       <Tabs
         value={tab}
         onValueChange={(value) => {
@@ -517,14 +591,13 @@ export function AccountingPage({ token, page }: PageProps) {
           setChartPick(null)
         }}
       >
-        <TabsList className="flex h-auto w-full flex-wrap justify-start">
-          <TabsTrigger value="sum">Зведення</TabsTrigger>
-          <TabsTrigger value="orders">Наряди</TabsTrigger>
-          <TabsTrigger value="parts">Деталі</TabsTrigger>
-          <TabsTrigger value="people">Виконавці</TabsTrigger>
-          <TabsTrigger value="projects">Проєкти</TabsTrigger>
-          <TabsTrigger value="time">Час</TabsTrigger>
-          <TabsTrigger value="history">Історія</TabsTrigger>
+        <TabsList className="flex h-auto! w-full flex-wrap justify-start">
+          {tabs.map(([id, label, Icon]) => (
+            <TabsTrigger key={id} value={id} className="h-7 flex-none px-3">
+              <Icon aria-hidden="true" />
+              {label}
+            </TabsTrigger>
+          ))}
         </TabsList>
       </Tabs>
 
@@ -540,186 +613,172 @@ export function AccountingPage({ token, page }: PageProps) {
       {tab === "time" ? <TimeReport token={token} /> : null}
 
       {tab === "sum" ? (
-        <div className="grid gap-2 min-[481px]:grid-cols-[repeat(auto-fit,minmax(300px,1fr))]">
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 min-[481px]:col-span-full">
-            <Card size="sm" className="hover:bg-chart-hover">
-              <CardHeader>
-                <CardTitle className="text-muted-foreground">Готовність відкритих</CardTitle>
-              </CardHeader>
-              <CardContent className="text-2xl font-medium tabular-nums">
-                {openPercentExact(allOrders) == null ? "—" : formatChartPercent(openPercentExact(allOrders) as number)}
-              </CardContent>
-            </Card>
-            <Card size="sm" className="hover:bg-chart-hover">
-              <CardHeader>
-                <CardTitle className="text-muted-foreground">У роботі</CardTitle>
-              </CardHeader>
-              <CardContent className="text-2xl font-medium tabular-nums">{allOrders.filter(isOpen).length}</CardContent>
-            </Card>
-            <Card size="sm" className="hover:bg-chart-hover">
-              <CardHeader>
-                <CardTitle className="text-muted-foreground">Закрито</CardTitle>
-              </CardHeader>
-              <CardContent className="text-2xl font-medium tabular-nums">
-                {allOrders.filter((order) => order.status === "done").length}
-              </CardContent>
-            </Card>
-            <Card size="sm" className="hover:bg-chart-hover">
-              <CardHeader>
-                <CardTitle className="text-muted-foreground">Брак, шт</CardTitle>
-              </CardHeader>
-              <CardContent className="text-2xl font-medium tabular-nums">
-                {allOrders.reduce((sum, order) => sum + order.qty_scrap, 0)}
-              </CardContent>
-            </Card>
+        <div className="grid gap-3 lg:grid-cols-2">
+          <div className="grid grid-cols-2 gap-3 lg:col-span-full lg:grid-cols-4">
+            <StatCard
+              icon={Gauge}
+              tint="teal"
+              label="Готовність відкритих"
+              value={sumValue(readyExact == null ? "—" : formatChartPercent(readyExact))}
+            />
+            <StatCard icon={CirclePlay} tint="blue" label="У роботі" value={sumValue(statusCounts.open)} />
+            <StatCard icon={CircleCheck} tint="green" label="Закрито" value={sumValue(statusCounts.done)} />
+            <StatCard
+              icon={TriangleAlert}
+              tint={scrapTotal > 0 ? "red" : "gray"}
+              label="Брак, шт"
+              value={sumValue(scrapTotal)}
+            />
           </div>
-          <Card size="sm" className="chart-card">
-            <CardHeader>
-              <CardTitle>Стан нарядів</CardTitle>
-              <CardDescription>Скільки нарядів у роботі, закрито і скасовано.</CardDescription>
-            </CardHeader>
-            <CardContent>
-              {allOrders.length === 0 ? (
-                <p className="text-sm">Даних немає</p>
-              ) : (
-                <div className="grid grid-cols-3 gap-2">
-                  {(
-                    [
-                      ["open", "У роботі", allOrders.filter(isOpen).length, "bg-chart-fill"],
-                      ["done", "Закрито", allOrders.filter((order) => order.status === "done").length, "bg-chart-done"],
-                      [
-                        "cancelled",
-                        "Скасовано",
-                        allOrders.filter((order) => order.status === "cancelled").length,
-                        "bg-chart-cancel",
-                      ],
-                    ] as const
-                  ).map(([status, label, count, tone]) => (
+          <div className="grid content-start gap-3">
+          <Panel
+            title="Відкриті наряди, відсоток готовності"
+            description="Стовпчик показує, скільки відкритих нарядів у цьому відсотку. Натисніть, щоб побачити список."
+          >
+            {openOrders.length === 0 ? (
+              <p className="text-sm">Даних немає</p>
+            ) : (
+              <>
+                {dominantOpen != null && dominantBucket != null ? (
+                  <p className="mb-3 text-3xl font-semibold tabular-nums">
+                    {dominantOpen}
+                    <span className="ml-2 text-sm font-normal text-muted-foreground">{dominantBucket.label}</span>
+                  </p>
+                ) : null}
+                <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
+                  {readinessBuckets.map((bucket, index) => {
+                    const max = Math.max(1, ...readinessBuckets.map((row) => row.orders.length))
+                    const height = chartBarHeight(bucket.orders.length, max, 96)
+                    const share = (100 * bucket.orders.length) / openOrders.length
+                    const label = `${bucket.label}: ${bucket.orders.length} ${ordersWord(bucket.orders.length)}, ${formatChartPercent(share)}`
+                    const picked = chartPick?.kind === "bucket" && chartPick.key === bucket.key
+                    return (
+                      <Tooltip key={bucket.key}>
+                        <TooltipTrigger asChild>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            aria-label={label}
+                            aria-pressed={picked}
+                            className={cn(
+                              "grid h-auto grid-cols-1 justify-items-center gap-1 rounded-lg px-1 py-1.5 text-center font-normal",
+                              picked && "bg-state-work text-state-work-fg hover:bg-state-work hover:text-state-work-fg",
+                            )}
+                            onClick={() =>
+                              setChartPick((current) =>
+                                current?.kind === "bucket" && current.key === bucket.key
+                                  ? null
+                                  : { kind: "bucket", key: bucket.key },
+                              )
+                            }
+                          >
+                            <span className="font-semibold tabular-nums">{bucket.orders.length}</span>
+                            <span className="flex h-24 w-full max-w-14 items-end border-b border-border">
+                              {height > 0 ? (
+                                <span
+                                  className={cn("grow-y block w-full rounded-t-md", chartGroupClass[index])}
+                                  style={{ height: `${height}px` }}
+                                />
+                              ) : null}
+                            </span>
+                            <span className="text-xs">{bucket.label}</span>
+                          </Button>
+                        </TooltipTrigger>
+                        <TooltipContent>{label}</TooltipContent>
+                      </Tooltip>
+                    )
+                  })}
+                </div>
+              </>
+            )}
+            {chartPick?.kind === "bucket" ? (
+              <OrderPickList title={pickedTitle} orders={pickedOrders} onPick={openOrder} />
+            ) : null}
+          </Panel>
+          <Panel title="Стан нарядів" description="Скільки нарядів у роботі, закрито і скасовано.">
+            {allOrders.length === 0 ? (
+              <p className="text-sm">Даних немає</p>
+            ) : (
+              <div className="grid gap-3">
+                <div className="flex h-3.5 gap-0.5 overflow-hidden rounded-full" aria-hidden="true">
+                  {statusParts.map(([status, , tint]) =>
+                    statusCounts[status] > 0 ? (
+                      <span
+                        key={status}
+                        className={cn("grow-x min-w-1.5", solidClass[tint])}
+                        style={{ flexGrow: statusCounts[status], flexBasis: 0 }}
+                      />
+                    ) : null,
+                  )}
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {statusParts.map(([status, label, tint]) => (
                     <Button
                       key={status}
                       type="button"
-                      variant="ghost"
+                      variant="outline"
+                      size="sm"
                       aria-pressed={chartPick?.kind === "status" && chartPick.status === status}
-                      aria-label={`${label}: ${count}`}
-                      className="h-auto flex-col items-start rounded-md px-2 py-1 text-left font-normal"
+                      aria-label={`${label}: ${statusCounts[status]}`}
+                      className="rounded-full aria-pressed:border-ring aria-pressed:bg-chart-hover"
                       onClick={() =>
                         setChartPick((current) =>
                           current?.kind === "status" && current.status === status ? null : { kind: "status", status },
                         )
                       }
                     >
-                      <span className="text-2xl font-semibold tabular-nums text-foreground">{count}</span>
-                      <span className="text-sm font-normal">
-                        <span className={cn("mr-1.5 inline-block size-2 rounded-[2px]", tone)} aria-hidden="true" />
-                        {label}
-                      </span>
+                      <span aria-hidden="true" className={cn("size-2 rounded-full", solidClass[tint])} />
+                      <span>{label}</span>
+                      <span className="font-semibold tabular-nums">{statusCounts[status]}</span>
                     </Button>
                   ))}
                 </div>
-              )}
-              {chartPick?.kind === "status" ? (
-                <OrderPickList title={pickedTitle} orders={pickedOrders} onPick={openOrder} />
-              ) : null}
-            </CardContent>
-          </Card>
-          <Card size="sm">
-            <CardHeader>
-              <CardTitle>Потребує уваги</CardTitle>
-            </CardHeader>
-            <CardContent className="grid gap-2">
-              {attention.length === 0 ? (
-                <p className="text-muted-foreground text-sm">Немає нарядів, що потребують уваги.</p>
-              ) : (
-                attention.map((item) => (
-                  <Button
-                    key={item.key}
-                    type="button"
-                    variant="ghost"
-                    className={rowButtonClass}
-                    onClick={() => openOrder(item.orderNumber)}
-                  >
-                    <span>
-                      <Badge variant={item.tone === "bad" ? "destructive" : "secondary"}>{item.tone === "bad" ? "Брак" : "Увага"}</Badge>{" "}
-                      {item.text}
-                    </span>
-                  </Button>
-                ))
-              )}
-            </CardContent>
-          </Card>
-          <Card size="sm" className="chart-card min-[481px]:col-span-full">
-            <CardHeader>
-              <CardTitle>Відкриті наряди, відсоток готовності</CardTitle>
-              <CardDescription>Стовпчик показує, скільки відкритих нарядів у цьому відсотку.</CardDescription>
-            </CardHeader>
-            <CardContent>
-              {openOrders.length === 0 ? (
-                <p className="text-sm">Даних немає</p>
-              ) : (
-                <>
-                  {dominantOpen != null && dominantBucket != null ? (
-                    <p className="mb-3 text-3xl font-semibold tabular-nums">
-                      {dominantOpen}
-                      <span className="ml-2 text-sm font-normal text-muted-foreground">{dominantBucket.label}</span>
-                    </p>
-                  ) : null}
-                  <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
-                    {readinessBuckets.map((bucket, index) => {
-                      const max = Math.max(1, ...readinessBuckets.map((row) => row.orders.length))
-                      const height = chartBarHeight(bucket.orders.length, max, 72)
-                      const share = (100 * bucket.orders.length) / openOrders.length
-                      const label = `${bucket.label}: ${bucket.orders.length} ${ordersWord(bucket.orders.length)}, ${formatChartPercent(share)}`
-                      return (
-                        <Tooltip key={bucket.key}>
-                          <TooltipTrigger asChild>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              aria-label={label}
-                              aria-pressed={chartPick?.kind === "bucket" && chartPick.key === bucket.key}
-                              className="grid h-auto justify-items-center gap-1 rounded-md px-1 py-1 text-center font-normal"
-                              onClick={() =>
-                                setChartPick((current) =>
-                                  current?.kind === "bucket" && current.key === bucket.key
-                                    ? null
-                                    : { kind: "bucket", key: bucket.key },
-                                )
-                              }
-                            >
-                              <span className="flex h-[72px] w-full max-w-12 items-end justify-center bg-chart-empty">
-                                {height > 0 ? (
-                                  <span
-                                    className={cn("block w-full rounded-t-[4px]", chartGroupClass[index])}
-                                    style={{ height: `${height}px` }}
-                                  />
-                                ) : null}
-                              </span>
-                              <span className="text-xs text-foreground">{bucket.label}</span>
-                              <span className="text-xs tabular-nums text-foreground">{bucket.orders.length}</span>
-                            </Button>
-                          </TooltipTrigger>
-                          <TooltipContent>{label}</TooltipContent>
-                        </Tooltip>
-                      )
-                    })}
-                  </div>
-                </>
-              )}
-              {chartPick?.kind === "bucket" ? (
-                <OrderPickList title={pickedTitle} orders={pickedOrders} onPick={openOrder} />
-              ) : null}
-            </CardContent>
-          </Card>
-          <Card size="sm" className="chart-card min-[481px]:col-span-full">
-            <CardHeader>
-              <CardTitle>Проєкти: зроблено і робиться</CardTitle>
-              <CardDescription>Смуга показує частку закритих нарядів проєкту.</CardDescription>
-            </CardHeader>
-            <CardContent className="grid gap-2">
-              {projects.length === 0 ? (
-                <p className="text-sm">Даних немає</p>
-              ) : (
-                projects.map((project) => {
+              </div>
+            )}
+            {chartPick?.kind === "status" ? (
+              <OrderPickList title={pickedTitle} orders={pickedOrders} onPick={openOrder} />
+            ) : null}
+          </Panel>
+          </div>
+          <Panel title="Потребує уваги" description="Натисніть, щоб відкрити наряд">
+            {attention.length === 0 ? (
+              <p className="flex items-center gap-2 text-sm text-muted-foreground">
+                <CircleCheck className="size-4" aria-hidden="true" />
+                Немає нарядів, що потребують уваги.
+              </p>
+            ) : (
+              <div className="grid gap-1">
+                {attention.map((item) => {
+                  const { icon, tint } = attentionLook[item.kind]
+                  return (
+                    <Button
+                      key={item.key}
+                      type="button"
+                      variant="ghost"
+                      className={cn(rowButtonClass, "gap-3")}
+                      onClick={() => openOrder(item.orderNumber)}
+                    >
+                      <IconTile icon={icon} tint={tint} size="sm" />
+                      <span className="min-w-0 flex-1 first-letter:uppercase">
+                        {item.text.replace(`${item.orderNumber} · `, "")}
+                      </span>
+                      <span className="text-primary tabular-nums">{item.orderNumber}</span>
+                    </Button>
+                  )
+                })}
+              </div>
+            )}
+          </Panel>
+          <Panel
+            title="Проєкти: зроблено і робиться"
+            description="Смуга показує частку закритих нарядів проєкту."
+            className="lg:col-span-full"
+          >
+            {projects.length === 0 ? (
+              <p className="text-sm">Даних немає</p>
+            ) : (
+              <div className="grid gap-1">
+                {projects.map((project) => {
                   const total = project.orders.length
                   const share = total === 0 ? 0 : (100 * project.done) / total
                   const label = `${project.name}: ${project.done}/${total}, ${formatChartPercent(share)}`
@@ -731,7 +790,7 @@ export function AccountingPage({ token, page }: PageProps) {
                           variant="ghost"
                           aria-label={label}
                           aria-pressed={chartPick?.kind === "project" && chartPick.name === project.name}
-                          className="grid h-auto w-full grid-cols-1 items-center gap-2 rounded-md px-1 py-1 text-left text-sm font-normal min-[481px]:grid-cols-[minmax(8rem,16rem)_1fr_auto]"
+                          className="grid h-auto w-full grid-cols-1 items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm font-normal aria-pressed:bg-chart-hover min-[481px]:grid-cols-[minmax(8rem,16rem)_1fr_auto]"
                           onClick={() =>
                             setChartPick((current) =>
                               current?.kind === "project" && current.name === project.name
@@ -743,8 +802,8 @@ export function AccountingPage({ token, page }: PageProps) {
                           <span className="break-words min-[481px]:truncate" title={project.name}>
                             {project.name}
                           </span>
-                          <ProgressBar value={share} label={label} />
-                          <span className="tabular-nums text-foreground">
+                          <Meter value={share} label={label} tint="green" />
+                          <span className="tabular-nums">
                             {project.done}/{total} · {formatChartPercent(share)}
                           </span>
                         </Button>
@@ -752,13 +811,13 @@ export function AccountingPage({ token, page }: PageProps) {
                       <TooltipContent>{label}</TooltipContent>
                     </Tooltip>
                   )
-                })
-              )}
-              {chartPick?.kind === "project" ? (
-                <OrderPickList title={pickedTitle} orders={pickedOrders} onPick={openOrder} />
-              ) : null}
-            </CardContent>
-          </Card>
+                })}
+              </div>
+            )}
+            {chartPick?.kind === "project" ? (
+              <OrderPickList title={pickedTitle} orders={pickedOrders} onPick={openOrder} />
+            ) : null}
+          </Panel>
         </div>
       ) : null}
 
@@ -816,7 +875,7 @@ export function AccountingPage({ token, page }: PageProps) {
               {total === 0 ? "Нічого не знайдено" : `Показано ${from}–${to} з ${total}`}
             </p>
           </div>
-          <Card className="py-0">
+          <Card className="rounded-xl py-0">
             <CardContent className="px-0">
               {ordersQuery.isLoading ? (
                 <div className="grid gap-3 p-4">
@@ -876,7 +935,7 @@ export function AccountingPage({ token, page }: PageProps) {
 
       {tab === "parts" ? (
         <div className="grid gap-4">
-          <Card className="py-0">
+          <Card className="rounded-xl py-0">
             <CardContent className="px-0">
               <DataTable
                 columns={partColumns}
@@ -892,7 +951,7 @@ export function AccountingPage({ token, page }: PageProps) {
 
       {tab === "people" ? (
         <div className="grid gap-4">
-          <Card className="py-0">
+          <Card className="rounded-xl py-0">
             <CardContent className="px-0">
               <DataTable
                 columns={personColumns}
@@ -908,11 +967,8 @@ export function AccountingPage({ token, page }: PageProps) {
 
       {tab === "projects" ? (
         <div className="grid gap-4">
-          <Card size="sm">
-            <CardHeader>
-              <CardTitle>Готовність проєктів</CardTitle>
-            </CardHeader>
-            <CardContent className="grid gap-2">
+          <Panel title="Готовність проєктів" description="Частка закритих нарядів">
+            <div className="grid gap-2">
               {projects.length === 0 ? (
                 <p className="text-sm">Даних немає</p>
               ) : (
@@ -932,7 +988,7 @@ export function AccountingPage({ token, page }: PageProps) {
                       <span className="truncate" title={project.name}>
                         {project.name}
                       </span>
-                      <ProgressBar value={share} label={label} />
+                      <Meter tint="green" value={share} label={label} />
                       <span className="tabular-nums">
                         {project.done}/{total} · {formatChartPercent(share)}
                       </span>
@@ -940,9 +996,9 @@ export function AccountingPage({ token, page }: PageProps) {
                   )
                 })
               )}
-            </CardContent>
-          </Card>
-          <Card className="py-0">
+            </div>
+          </Panel>
+          <Card className="rounded-xl py-0">
             <CardContent className="px-0">
               <DataTable
                 columns={projectColumns}
@@ -958,48 +1014,60 @@ export function AccountingPage({ token, page }: PageProps) {
 
       {tab === "history" ? (
         <div className="grid gap-4">
-          <Card>
-            <CardHeader>
-              <CardTitle>Журнал за два дні</CardTitle>
-                  <CardDescription>Натисніть рядок, щоб відкрити наряд, деталь, виконавця або побачити, що картки немає.</CardDescription>
-            </CardHeader>
-            <CardContent className="grid gap-2">
-              {historyQuery.isLoading ? <Skeleton className="h-8 w-full" /> : null}
-              {historyQuery.isError ? (
-                <p className="text-destructive text-sm">{historyQuery.error.message || "Не вдалося завантажити журнал."}</p>
-              ) : null}
-              {(historyQuery.data ?? []).length === 0 && historyQuery.isSuccess ? (
-                <p className="text-muted-foreground text-sm">За два дні змін немає.</p>
-              ) : null}
-              {(historyQuery.data ?? []).map((row) => (
-                <Button
-                  key={row.id}
-                  type="button"
-                  variant="outline"
-                  className="h-auto w-full flex-col items-start whitespace-normal px-3 py-2 text-left text-sm font-normal"
-                  onClick={() => {
-                    if (row.order_number) {
-                      openOrder(row.order_number)
-                      return
-                    }
-                    if (row.part_code || row.part_id) {
-                      openPart(row.part_code || String(row.part_id), row.part_name || "")
-                      return
-                    }
-                    if (row.user_name || row.user_id) {
-                      openPerson(row.user_name || `Людина ${row.user_id}`)
-                      return
-                    }
-                    setPanel({ kind: "none" })
-                  }}
-                >
-                  <span className="text-muted-foreground">{formatWhen(row.created_at)}</span>
-                  <span className="mt-1 block font-medium">{row.title}</span>
-                  <span className="text-muted-foreground block">{row.detail}</span>
-                </Button>
+          <Panel
+            title="Журнал за два дні"
+            description="Натисніть рядок, щоб відкрити наряд, деталь, виконавця або побачити, що картки немає."
+          >
+            {historyQuery.isLoading ? <Skeleton className="h-8 w-full" /> : null}
+            {historyQuery.isError ? (
+              <p className="text-destructive text-sm">{historyQuery.error.message || "Не вдалося завантажити журнал."}</p>
+            ) : null}
+            {(historyQuery.data ?? []).length === 0 && historyQuery.isSuccess ? (
+              <p className="text-muted-foreground text-sm">За два дні змін немає.</p>
+            ) : null}
+            <div className="grid gap-4">
+              {historyDays(historyQuery.data ?? [], new Date(now)).map((day) => (
+                <section key={day.label} className="grid gap-1" aria-label={day.label}>
+                  <h3 className="text-xs font-semibold text-muted-foreground">{day.label}</h3>
+                  {day.rows.map((row) => {
+                    const { icon, tint } = historyLook(row)
+                    return (
+                      <Button
+                        key={row.id}
+                        type="button"
+                        variant="ghost"
+                        className={cn(rowButtonClass, "items-start gap-3")}
+                        onClick={() => {
+                          if (row.order_number) {
+                            openOrder(row.order_number)
+                            return
+                          }
+                          if (row.part_code || row.part_id) {
+                            openPart(row.part_code || String(row.part_id), row.part_name || "")
+                            return
+                          }
+                          if (row.user_name || row.user_id) {
+                            openPerson(row.user_name || `Людина ${row.user_id}`)
+                            return
+                          }
+                          setPanel({ kind: "none" })
+                        }}
+                      >
+                        <span className="w-10 shrink-0 pt-1 text-muted-foreground tabular-nums">
+                          {historyTime(row.created_at)}
+                        </span>
+                        <IconTile icon={icon} tint={tint} size="sm" />
+                        <span className="min-w-0">
+                          <span className="block font-medium">{row.title}</span>
+                          <span className="text-muted-foreground block break-words">{row.detail}</span>
+                        </span>
+                      </Button>
+                    )
+                  })}
+                </section>
               ))}
-            </CardContent>
-          </Card>
+            </div>
+          </Panel>
         </div>
       ) : null}
 
@@ -1168,7 +1236,8 @@ export function AccountingPage({ token, page }: PageProps) {
                         }
                       />
                     </div>
-                    <ProgressBar
+                    <Meter
+                      tint="green"
                       value={
                         selectedProjectRow.orders.length === 0
                           ? 0

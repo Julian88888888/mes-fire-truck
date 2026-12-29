@@ -2,7 +2,7 @@ import { useMemo, useState } from "react"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { type ColumnDef } from "@tanstack/react-table"
-import { MoreHorizontal } from "lucide-react"
+import { CircleCheck, MoreHorizontal, PowerOff, Search, TriangleAlert } from "lucide-react"
 import { useForm } from "react-hook-form"
 import { toast } from "sonner"
 import { z } from "zod"
@@ -13,7 +13,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { DataTable } from "@/components/ui/data-table"
-import { Input } from "@/components/ui/input"
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group"
 import {
   Select,
   SelectContent,
@@ -45,9 +45,14 @@ import {
 } from "@/components/ui/sheet"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { tintClass } from "@/components/tint"
+import { PersonAvatar, TintBadge } from "@/components/visuals"
+import { cn } from "@/lib/utils"
 import type { PageProps } from "@/types"
 
 import { PageHeading } from "./heading"
+import { groupByOperation } from "./operation-groups"
 import { assignmentPayload, OperationChoices, withAssignedOperations } from "./operation-choices"
 
 type Executor = components["schemas"]["ExecutorOut"]
@@ -63,6 +68,83 @@ const assignmentFormSchema = z.object({
 })
 
 type AssignmentFormValues = z.infer<typeof assignmentFormSchema>
+
+function StatusBadge({ status }: { status: Executor["status"] }) {
+  return status === "active" ? (
+    <TintBadge tint="green" icon={CircleCheck}>
+      {statusLabel.active}
+    </TintBadge>
+  ) : (
+    <TintBadge tint="gray" icon={PowerOff}>
+      {statusLabel.disabled}
+    </TintBadge>
+  )
+}
+
+/** Рівень 1–5: число й поділки поруч. */
+function Level({ value }: { value: number | null }) {
+  if (value == null) return <span className="text-muted-foreground">—</span>
+  return (
+    <div className="flex items-center gap-2">
+      <span className="w-2 font-semibold tabular-nums">{value}</span>
+      <span className="flex gap-0.5" aria-hidden="true">
+        {[1, 2, 3, 4, 5].map((step) => (
+          <span
+            key={step}
+            className={cn("h-3.5 w-1.5 rounded-[2px]", step <= value ? "bg-solid-blue" : "bg-state-wait")}
+          />
+        ))}
+      </span>
+    </div>
+  )
+}
+
+type ExecutorOperation = NonNullable<Executor["operations"]>[number]
+
+const operationText = (operation: ExecutorOperation) =>
+  `${operation.code} ${operation.name}${operation.is_active === false ? " · вимкнена" : ""}`
+
+/** Що людина вміє: одна операція групи показана назвою, кілька — кількістю. */
+function OperationChips({ operations }: { operations: ExecutorOperation[] }) {
+  return (
+    <div className="flex flex-wrap gap-1.5 pt-1 sm:pl-10">
+      {groupByOperation(operations).map(({ group: { id, label, icon: Icon, tint }, rows }) => {
+        if (rows.length === 0) return null
+        // «Інші» нічого не каже про вміння, тому там завжди назви.
+        const collapsed = rows.length > 1 && id !== "other"
+        const off = rows.filter((row) => row.is_active === false).length
+        const chip = cn("h-6 gap-1.5 px-2.5", tintClass[tint])
+        if (!collapsed) {
+          return rows.map((row) => (
+            <Badge key={row.operation_id} className={chip}>
+              <Icon aria-hidden="true" />
+              {operationText(row)}
+            </Badge>
+          ))
+        }
+        return (
+          <Tooltip key={id}>
+            <TooltipTrigger asChild>
+              <Badge className={chip}>
+                <Icon aria-hidden="true" />
+                {label}
+                <span className="font-semibold tabular-nums">{rows.length}</span>
+                {off > 0 ? ` · вимкнених ${off}` : ""}
+              </Badge>
+            </TooltipTrigger>
+            <TooltipContent>
+              <ul>
+                {rows.map((row) => (
+                  <li key={row.operation_id}>{operationText(row)}</li>
+                ))}
+              </ul>
+            </TooltipContent>
+          </Tooltip>
+        )
+      })}
+    </div>
+  )
+}
 
 export function AssignmentsPage({ token, page }: PageProps) {
   const queryClient = useQueryClient()
@@ -181,6 +263,16 @@ export function AssignmentsPage({ token, page }: PageProps) {
       {
         accessorKey: "surname",
         header: "Прізвище",
+        cell: ({ row }) => (
+          <div className="flex items-center gap-2.5">
+            <PersonAvatar
+              id={row.original.id}
+              name={`${row.original.surname} ${row.original.name}`}
+              muted={row.original.status === "disabled"}
+            />
+            <span className="font-semibold">{row.original.surname}</span>
+          </div>
+        ),
       },
       {
         accessorKey: "name",
@@ -189,16 +281,19 @@ export function AssignmentsPage({ token, page }: PageProps) {
       {
         accessorKey: "employee_code",
         header: "Код",
+        cell: ({ row }) => (
+          <span className="text-muted-foreground tabular-nums">{row.original.employee_code}</span>
+        ),
       },
       {
         accessorKey: "qualification_level",
         header: "Рівень кваліфікації",
-        cell: ({ row }) => row.original.qualification_level ?? "",
+        cell: ({ row }) => <Level value={row.original.qualification_level} />,
       },
       {
         accessorKey: "status",
         header: "Стан",
-        cell: ({ row }) => statusLabel[row.original.status],
+        cell: ({ row }) => <StatusBadge status={row.original.status} />,
       },
       {
         id: "actions",
@@ -234,16 +329,20 @@ export function AssignmentsPage({ token, page }: PageProps) {
       <PageHeading title={page.title} />
       <div className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-3">
-          <Input
-            className="max-w-xs"
-            placeholder="Прізвище, код або операція"
-            value={query}
-            onChange={(event) => {
-              setQuery(event.target.value)
-              setPageIndex(0)
-            }}
-            aria-label="Пошук виконавців"
-          />
+          <InputGroup className="w-full max-w-xs bg-card">
+            <InputGroupAddon>
+              <Search aria-hidden="true" />
+            </InputGroupAddon>
+            <InputGroupInput
+              placeholder="Прізвище, код або операція"
+              value={query}
+              onChange={(event) => {
+                setQuery(event.target.value)
+                setPageIndex(0)
+              }}
+              aria-label="Пошук виконавців"
+            />
+          </InputGroup>
           <Select
             value={qualificationFilter}
             onValueChange={(value) => {
@@ -315,9 +414,14 @@ export function AssignmentsPage({ token, page }: PageProps) {
               <TabsTrigger value="none">Без операцій</TabsTrigger>
             </TabsList>
           </Tabs>
+          {executorsQuery.data ? (
+            <p className="text-sm text-muted-foreground" role="status">
+              Знайдено: {total}
+            </p>
+          ) : null}
         </div>
       </div>
-      <Card className="py-0">
+      <Card className="rounded-xl py-0">
         <CardContent className="px-0">
           {executorsQuery.isLoading ? (
             <div className="grid gap-3 p-4">
@@ -339,18 +443,15 @@ export function AssignmentsPage({ token, page }: PageProps) {
               renderAfterRow={(row) => {
                 const operations = row.original.operations ?? []
                 if (operations.length === 0) {
-                  return <p className="pt-1 text-sm text-muted-foreground">Операцій немає.</p>
+                  return (
+                    <div className="pt-1 sm:pl-10">
+                      <TintBadge tint="amber" icon={TriangleAlert}>
+                        Операцій немає.
+                      </TintBadge>
+                    </div>
+                  )
                 }
-                return (
-                  <div className="flex flex-wrap gap-2 pt-1">
-                    {operations.map((operation) => (
-                      <Badge key={operation.operation_id} variant="secondary" className="h-6 px-2.5">
-                        {operation.code} {operation.name}
-                        {operation.is_active === false ? " · вимкнена" : ""}
-                      </Badge>
-                    ))}
-                  </div>
-                )
+                return <OperationChips operations={operations} />
               }}
             />
           )}
@@ -414,9 +515,7 @@ export function AssignmentsPage({ token, page }: PageProps) {
                       {[person.surname, person.name].filter(Boolean).join(" ")}
                     </p>
                     <div className="flex flex-wrap items-center gap-2">
-                      <Badge variant={person.status === "active" ? "default" : "secondary"}>
-                        {statusLabel[person.status]}
-                      </Badge>
+                      <StatusBadge status={person.status} />
                       <span className="text-sm text-muted-foreground">Код {person.employee_code}</span>
                       <span className="text-sm text-muted-foreground">
                         {person.qualification_level
