@@ -525,6 +525,8 @@ class ScrapOut(BaseModel):
     writeoff: int
     batches: list[str]
     can_reopen: bool
+    # Номер скасованої партії, з якої ці деталі повернулися.
+    returned_from: str | None
     # Операції, з яких можна почати переробку.
     steps: list[ScrapStepOut]
 
@@ -537,6 +539,7 @@ class OrderFamilyOut(BaseModel):
     in_work: int
     written_off: int
     waiting: int
+    cancelled: int
     batches: list[str]
     complete: bool
 

@@ -44,10 +44,12 @@ const scrapSchema = z
   .object({
     qty_scrap: z.string().regex(/^\d+$/, "Вкажіть кількість."),
     why: z.string(),
+    // Стільки браку вже записано зі своїми причинами.
+    known: z.number(),
   })
   .superRefine((values, ctx) => {
     if (
-      Number(values.qty_scrap) > 0 &&
+      Number(values.qty_scrap) > values.known &&
       !(SCRAP_REASONS as readonly string[]).includes(values.why)
     ) {
       ctx.addIssue({ code: "custom", path: ["why"], message: "Вкажіть причину браку." })
@@ -257,11 +259,11 @@ export function TaskCard({
 
   const scrapForm = useForm<ScrapValues>({
     resolver: zodResolver(scrapSchema),
-    defaultValues: { qty_scrap: "1", why: "Розмір" },
+    defaultValues: { qty_scrap: "1", why: "Розмір", known: 0 },
   })
   const correctForm = useForm<ScrapValues>({
     resolver: zodResolver(scrapSchema),
-    defaultValues: { qty_scrap: "0", why: "" },
+    defaultValues: { qty_scrap: "0", why: "", known: 0 },
   })
   const transferForm = useForm<TransferValues>({
     resolver: zodResolver(transferSchema),
@@ -276,12 +278,14 @@ export function TaskCard({
       scrapForm.reset({
         qty_scrap: String(form.qtyScrap),
         why: form.why,
+        known: 0,
       })
     }
     if (form?.kind === "correct") {
       correctForm.reset({
         qty_scrap: String(form.qtyScrap),
         why: form.why,
+        known: form.qtyScrap,
       })
     }
     if (form?.kind === "transfer") {
@@ -388,7 +392,9 @@ export function TaskCard({
             Відновити
           </Button>
         ) : null}
-        {part.status === "in_progress" || part.status === "paused" ? (
+        {part.status === "in_progress" ||
+        part.status === "paused" ||
+        (part.status === "draft" && part.batchKind) ? (
           <Button
             type="button"
             size="sm"
@@ -400,16 +406,19 @@ export function TaskCard({
             {armingCancel ? "Точно скасувати?" : "Скасувати"}
           </Button>
         ) : null}
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          className={cn(arming && "bg-state-bad text-state-bad-fg")}
-          onClick={onDelete}
-        >
-          <Trash2 aria-hidden="true" />
-          {arming ? "Точно видалити?" : "Видалити"}
-        </Button>
+        {/* Партію після браку лише скасовують: її деталі повертаються майстру. */}
+        {part.batchKind ? null : (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className={cn(arming && "bg-state-bad text-state-bad-fg")}
+            onClick={onDelete}
+          >
+            <Trash2 aria-hidden="true" />
+            {arming ? "Точно видалити?" : "Видалити"}
+          </Button>
+        )}
       </div>
 
       <div

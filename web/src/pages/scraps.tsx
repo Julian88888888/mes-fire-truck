@@ -185,6 +185,14 @@ export function ScrapSection({ token, canDecide }: { token: string; canDecide: b
                       Операція {scrap.step_no} · {scrap.operation_name} · {scrap.reason}
                     </p>
                   </div>
+                  {scrap.returned_from ? (
+                    <p className="bg-state-break text-state-break-fg rounded-lg p-3">
+                      Повернулося зі скасованої {scrap.returned_from}.
+                      {scrap.returned_from.includes("/З")
+                        ? " Деталі заміни могли ще не вирізати."
+                        : ""}
+                    </p>
+                  ) : null}
                   {canDecide ? (
                     <DecisionForm
                       // Після виправлення кількості рахуємо спочатку.

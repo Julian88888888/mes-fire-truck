@@ -5156,7 +5156,7 @@
     "/api/scraps": {
       "get": {
         "summary": "List Scraps",
-        "description": "Механік бачить брак для відома, майстер ще й недавні рішення, які можна скасувати.",
+        "description": "Механік бачить брак для відома, майстер ще й рішення: недавні й ті, які можна скасувати.",
         "operationId": "list_scraps_api_scraps_get",
         "parameters": [
           {
@@ -7684,6 +7684,10 @@
             "type": "integer",
             "title": "Waiting"
           },
+          "cancelled": {
+            "type": "integer",
+            "title": "Cancelled"
+          },
           "batches": {
             "items": {
               "type": "string"
@@ -7703,6 +7707,7 @@
           "in_work",
           "written_off",
           "waiting",
+          "cancelled",
           "batches",
           "complete"
         ],
@@ -10029,6 +10034,17 @@
             "type": "boolean",
             "title": "Can Reopen"
           },
+          "returned_from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Returned From"
+          },
           "steps": {
             "items": {
               "$ref": "#/components/schemas/ScrapStepOut"
@@ -10057,6 +10073,7 @@
           "writeoff",
           "batches",
           "can_reopen",
+          "returned_from",
           "steps"
         ],
         "title": "ScrapOut"

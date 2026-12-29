@@ -86,6 +86,8 @@ export function currentStep(order: Order) {
 }
 
 export function remainingGood(order: Order) {
+  // Незакінчені деталі скасованої партії повернулися майстру й рахуються там.
+  if (order.status === "cancelled" && order.parent_id != null) return 0
   if (order.qty_finished != null) return order.qty_finished
   return Math.max(0, order.quantity - order.qty_scrap)
 }

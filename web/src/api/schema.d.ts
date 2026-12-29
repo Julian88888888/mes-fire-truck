@@ -1190,7 +1190,7 @@ export interface paths {
         };
         /**
          * List Scraps
-         * @description Механік бачить брак для відома, майстер ще й недавні рішення, які можна скасувати.
+         * @description Механік бачить брак для відома, майстер ще й рішення: недавні й ті, які можна скасувати.
          */
         get: operations["list_scraps_api_scraps_get"];
         put?: never;
@@ -2078,6 +2078,8 @@ export interface components {
             written_off: number;
             /** Waiting */
             waiting: number;
+            /** Cancelled */
+            cancelled: number;
             /** Batches */
             batches: string[];
             /** Complete */
@@ -2925,6 +2927,8 @@ export interface components {
             batches: string[];
             /** Can Reopen */
             can_reopen: boolean;
+            /** Returned From */
+            returned_from: string | null;
             /** Steps */
             steps: components["schemas"]["ScrapStepOut"][];
         };

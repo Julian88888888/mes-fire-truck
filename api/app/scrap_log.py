@@ -44,8 +44,14 @@ def correct_scrap(step: OrderStep, qty: int, reason: str, actor_id: int, now: da
         add_scrap(step, change, reason, actor_id, now)
         return
     if change == 0:
-        if len(step.scraps) == 1 and waiting and reason:
-            waiting[0].reason = reason
+        if not step.scraps or reason in {"", step.scrap_note, reasons_text(step)}:
+            return
+        if len(step.scraps) != 1 or not waiting:
+            raise HTTPException(
+                status_code=422,
+                detail="Причину тут не змінити: брак має кілька записів або рішення майстра.",
+            )
+        waiting[0].reason = reason
         return
     extra = -change
     # Брак, записаний до появи рішень, окремих рядків не має.

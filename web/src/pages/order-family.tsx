@@ -21,6 +21,7 @@ export function FamilyNote({ family }: { family: OrderFamily }) {
           {label} {value}
         </Badge>
       ))}
+      {family.cancelled > 0 ? <Badge variant="secondary">Скасовано {family.cancelled}</Badge> : null}
       {family.waiting > 0 ? (
         <Badge variant="destructive">Чекає рішення {family.waiting}</Badge>
       ) : null}

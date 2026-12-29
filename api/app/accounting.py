@@ -364,6 +364,12 @@ def _order_audit_text(event: AuditEvent, order: Order | None) -> tuple[str, str,
         )
     if event.field == "scrap":
         return "Брак записано", f"{number} · операція {event.new_value}{part}", "order_scrap"
+    if event.field == "scrap_returned":
+        return (
+            "Деталі скасованої партії чекають рішення",
+            f"{number} · {event.new_value}{part}",
+            "order_scrap_returned",
+        )
     if event.field == "scrap_decision":
         if not event.new_value:
             return (

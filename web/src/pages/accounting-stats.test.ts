@@ -186,6 +186,7 @@ test("batches after scrap are not counted twice and only undecided scrap needs a
     in_work: 5,
     written_off: 0,
     waiting: 1,
+    cancelled: 0,
     batches: ["Н-0001/П1"],
     complete: false,
   }
@@ -206,4 +207,15 @@ test("batches after scrap are not counted twice and only undecided scrap needs a
       .map((item) => item.text)
   expect(scrap([main, batch])).toEqual(["Н-0001 · FPN-01 · брак чекає рішення 1 шт"])
   expect(scrap([{ ...main, family: { ...family, waiting: 0 } }, batch])).toEqual([])
+})
+
+test("a cancelled batch does not add good parts again", () => {
+  const main = order({ id: 1, number: "Н-0001", status: "done", quantity: 10, qty_scrap: 3, qty_finished: 7 })
+  const batch = { quantity: 3, parent_id: 1, batch_kind: "rework" } as const
+  const rows = [
+    main,
+    order({ id: 2, number: "Н-0001/П1", status: "cancelled", ...batch }),
+    order({ id: 3, number: "Н-0001/П2", status: "in_progress", ...batch }),
+  ]
+  expect(aggregateParts(rows)[0]).toMatchObject({ qty: 10, good: 10 })
 })

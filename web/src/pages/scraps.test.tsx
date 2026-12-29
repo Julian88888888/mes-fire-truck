@@ -29,6 +29,7 @@ const scrap: Scrap = {
   writeoff: 0,
   batches: [],
   can_reopen: false,
+  returned_from: null,
   steps: [
     { step_no: 1, operation_name: "Токарна" },
     { step_no: 2, operation_name: "Фрезерна" },
@@ -63,6 +64,13 @@ test("the mechanic sees the scrap without buttons", async () => {
   expect(await screen.findByText("Іваненко Петро")).toBeInTheDocument()
   expect(screen.getByText("Операція 2 · Фрезерна · Розмір")).toBeInTheDocument()
   expect(screen.queryByRole("button")).not.toBeInTheDocument()
+})
+
+test("returned parts say which batch was cancelled", async () => {
+  open([{ ...scrap, returned_from: "Н-0042/З1" }], true)
+  expect(
+    await screen.findByText("Повернулося зі скасованої Н-0042/З1. Деталі заміни могли ще не вирізати."),
+  ).toBeInTheDocument()
 })
 
 test("the master splits the scrap, the rest is written off", async () => {

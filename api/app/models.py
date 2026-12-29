@@ -260,6 +260,14 @@ class Order(Base):
         ForeignKey("orders.id", name="fk_orders_parent_id"), nullable=True
     )
     batch_kind: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    # Операції головного наряду: з них видно весь маршрут, коли партія починається з середини.
+    root_steps: Mapped[list[OrderStep]] = relationship(
+        primaryjoin="Order.parent_id == foreign(OrderStep.order_id)",
+        viewonly=True,
+        # Завантажує `load_root_steps`; забутий виклик має одразу дати помилку.
+        lazy="raise",
+        order_by="OrderStep.step_no",
+    )
     part: Mapped[Part] = relationship()
     steps: Mapped[list[OrderStep]] = relationship(
         back_populates="order", cascade="all, delete-orphan"

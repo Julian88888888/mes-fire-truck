@@ -2,7 +2,7 @@ import json
 from datetime import UTC, date, datetime
 from decimal import Decimal
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -274,6 +274,11 @@ def _add_undo(session: AsyncSession, actor: User, kind: str, before: dict[str, o
     )
 
 
+async def forget_undo(session: AsyncSession, actor: User) -> None:
+    """Після дії, яку не повернути кнопкою, вона не має скасовувати щось давніше."""
+    await session.execute(delete(OperatorUndo).where(OperatorUndo.actor_id == actor.id))
+
+
 async def push_undo(session: AsyncSession, actor: User, kind: str, order_id: int) -> None:
     from app.orders import _order_or_404
 
@@ -375,8 +380,9 @@ async def discard_stale_undo(session: AsyncSession, actor_id: int) -> None:
 
 
 async def _drop_unfit_members(session: AsyncSession, order: Order) -> None:
-    from app.orders import _person_fits_step, _shop_people, fill_step_team
+    from app.orders import _person_fits_step, _shop_people, fill_step_team, load_root_steps
 
+    await load_root_steps(session, order)
     shop = {person.id: person for person in await _shop_people(session)}
     for step in sorted(order.steps, key=lambda row: row.step_no):
         if step.status not in {"waiting", "queued", "assigned", "in_progress"}:
