@@ -26,6 +26,19 @@ PROFESSIONS_PAGE = {
     ],
 }
 
+SECTIONS_PAGE = {
+    "id": "sections",
+    "path": "/sections",
+    "title": "Дільниці",
+    "routes": [
+        "sections.create",
+        "sections.delete",
+        "sections.list",
+        "sections.update",
+        "users.list",
+    ],
+}
+
 ADMIN_PAGES = [
     {"id": "admin", "path": "/admin", "title": "Керування", "routes": []},
     {
@@ -35,6 +48,7 @@ ADMIN_PAGES = [
         "routes": [
             "professions.list",
             "roles.list",
+            "sections.list",
             "users.admins",
             "users.create",
             "users.delete",
@@ -44,6 +58,7 @@ ADMIN_PAGES = [
         ],
     },
     PROFESSIONS_PAGE,
+    SECTIONS_PAGE,
     {
         "id": "operations",
         "path": "/operations",
@@ -153,6 +168,7 @@ MANAGER_PAGES = [
         "routes": [
             "professions.list",
             "roles.list",
+            "sections.list",
             "users.history",
             "users.list",
             "users.update",

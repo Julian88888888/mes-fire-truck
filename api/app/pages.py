@@ -1,6 +1,8 @@
 from dataclasses import dataclass
 
 ADMIN_ROLE = "admin"
+# Майстер керує однією або кількома дільницями, решта людей працює на одній.
+MASTER_ROLES = frozenset({"master_1", "master_2", "master_3"})
 
 
 @dataclass(frozen=True)
@@ -26,6 +28,15 @@ _PROFESSION_ROUTES = frozenset(
         "professions.create",
         "professions.update",
         "professions.delete",
+    }
+)
+_SECTION_ROUTES = frozenset(
+    {
+        "sections.list",
+        "sections.create",
+        "sections.update",
+        "sections.delete",
+        "users.list",
     }
 )
 _ASSIGNMENT_ROUTES = frozenset(
@@ -119,6 +130,7 @@ _PEOPLE_ADMIN = frozenset(
         "users.delete",
         "users.history",
         "professions.list",
+        "sections.list",
     }
 )
 _PEOPLE_MANAGER = frozenset(
@@ -128,6 +140,7 @@ _PEOPLE_MANAGER = frozenset(
         "users.update",
         "users.history",
         "professions.list",
+        "sections.list",
     }
 )
 
@@ -140,6 +153,7 @@ def _shop_manager_pages(role: str, title: str) -> tuple[Page, ...]:
         Page(role, "manager", "/manager", title, frozenset()),
         Page(role, "people", "/people", "Люди", _PEOPLE_MANAGER),
         Page(role, "professions", "/professions", "Професії", _PROFESSION_ROUTES),
+        Page(role, "sections", "/sections", "Дільниці", _SECTION_ROUTES),
         Page(role, "operations", "/operations", "Операції", _OPERATION_ROUTES),
         Page(role, "assignments", "/assignments", "Виконавці", _ASSIGNMENT_ROUTES),
         Page(role, "parts", "/parts", "Деталі", _PART_ROUTES),
@@ -165,6 +179,7 @@ PAGES: tuple[Page, ...] = (
     Page("admin", "admin", "/admin", "Керування", frozenset()),
     Page("admin", "people", "/people", "Люди", _PEOPLE_ADMIN),
     Page("admin", "professions", "/professions", "Професії", _PROFESSION_ROUTES),
+    Page("admin", "sections", "/sections", "Дільниці", _SECTION_ROUTES),
     Page("admin", "operations", "/operations", "Операції", _OPERATION_ROUTES),
     Page("admin", "assignments", "/assignments", "Виконавці", _ASSIGNMENT_ROUTES),
     Page("admin", "parts", "/parts", "Деталі", _PART_ROUTES),

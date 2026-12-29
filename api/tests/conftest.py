@@ -77,6 +77,7 @@ def clean_users() -> None:
     with psycopg.connect(url, autocommit=True) as connection:
         connection.execute("TRUNCATE users RESTART IDENTITY CASCADE")
         connection.execute("TRUNCATE professions RESTART IDENTITY CASCADE")
+        connection.execute("TRUNCATE sections RESTART IDENTITY CASCADE")
         connection.execute("TRUNCATE orders RESTART IDENTITY CASCADE")
         connection.execute("TRUNCATE parts RESTART IDENTITY CASCADE")
         connection.execute("TRUNCATE audit_events RESTART IDENTITY CASCADE")

@@ -49,6 +49,33 @@ class Profession(Base):
     )
 
 
+class Section(Base):
+    __tablename__ = "sections"
+    __table_args__ = (Index("uq_sections_name", func.lower(text("name")), unique=True),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(200))
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
+class SectionMaster(Base):
+    __tablename__ = "section_masters"
+
+    section_id: Mapped[int] = mapped_column(
+        ForeignKey("sections.id", name="fk_section_masters_section_id"), primary_key=True
+    )
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", name="fk_section_masters_user_id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+
+
 class User(Base):
     __tablename__ = "users"
 
@@ -65,8 +92,17 @@ class User(Base):
     profession_id: Mapped[int | None] = mapped_column(
         ForeignKey("professions.id", name="fk_users_profession_id"), nullable=True
     )
+    section_id: Mapped[int | None] = mapped_column(
+        ForeignKey("sections.id", name="fk_users_section_id"), nullable=True
+    )
     role: Mapped[Role] = relationship()
     profession: Mapped[Profession | None] = relationship()
+    section: Mapped[Section | None] = relationship()
+    led_sections: Mapped[list[Section]] = relationship(
+        secondary="section_masters",
+        order_by=lambda: (func.lower(Section.name), Section.id),
+        viewonly=True,
+    )
 
 
 class Operation(Base):

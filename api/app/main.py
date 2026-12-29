@@ -20,7 +20,7 @@ from app.operations import router as operations_router
 from app.operator import router as operator_router
 from app.orders import lock_dispatch, redispatch
 from app.orders import router as orders_router
-from app.pages import ADMIN_ROLE, pages_for
+from app.pages import ADMIN_ROLE, MASTER_ROLES, pages_for
 from app.parts import router as parts_router
 from app.parts_import import router as parts_import_router
 from app.phones import normalize_phone
@@ -28,6 +28,7 @@ from app.professions import ADMINS_ONLY, profession_for_person, set_profession
 from app.professions import router as professions_router
 from app.schemas import (
     AuditEventOut,
+    LedSectionOut,
     LoginIn,
     LoginOut,
     MeOut,
@@ -37,6 +38,16 @@ from app.schemas import (
     UserOut,
     UserPatch,
 )
+from app.sections import (
+    MASTER_LEADS,
+    NOT_MASTER,
+    change_led_sections,
+    check_delta,
+    clear_led_sections,
+    section_for_person,
+    set_section,
+)
+from app.sections import router as sections_router
 from app.settings import get_settings
 
 
@@ -55,6 +66,7 @@ app = FastAPI(title="MES", lifespan=lifespan)
 app.state.limiter = limiter
 app.include_router(operations_router)
 app.include_router(professions_router)
+app.include_router(sections_router)
 app.include_router(parts_import_router)
 app.include_router(parts_router)
 app.include_router(orders_router)
@@ -72,7 +84,12 @@ async def rate_limit_exceeded(_request: Request, _exc: RateLimitExceeded) -> JSO
 
 
 ADMIN_ROLE_ONLY = "Роль адміна надає лише адмін."
-PERSON_CARD = (selectinload(User.role), selectinload(User.profession))
+PERSON_CARD = (
+    selectinload(User.role),
+    selectinload(User.profession),
+    selectinload(User.section),
+    selectinload(User.led_sections),
+)
 
 
 def capital_first(value: str) -> str:
@@ -99,6 +116,12 @@ def to_user(user: User, *, show_admin_code: bool) -> UserOut:
         qualification_level=user.qualification_level,
         profession_id=user.profession_id,
         profession_name=user.profession.name if user.profession is not None else None,
+        section_id=user.section_id,
+        section_name=user.section.name if user.section is not None else None,
+        is_master=user.role.code in MASTER_ROLES,
+        led_sections=[
+            LedSectionOut(id=section.id, name=section.name) for section in user.led_sections
+        ],
     )
 
 
@@ -170,8 +193,13 @@ async def login(
 
 
 @app.get("/api/me", response_model=MeOut)
-async def me(user: User = Depends(require_user)) -> MeOut:
-    return to_me(user)
+async def me(
+    session: AsyncSession = Depends(get_session),
+    user: User = Depends(require_user),
+) -> MeOut:
+    # require_user бере лише роль, а картці потрібні ще професія і дільниці.
+    card = await session.scalar(select(User).options(*PERSON_CARD).where(User.id == user.id))
+    return to_me(card)
 
 
 @app.get("/api/roles", response_model=list[RoleOut])
@@ -215,13 +243,19 @@ async def create_user(
         qualification = payload.qualification_level
         if qualification is None or qualification < 1 or qualification > 5:
             raise HTTPException(status_code=422, detail="Вкажіть рівень кваліфікації.")
+    master = role.code in MASTER_ROLES
+    if master and payload.section_id is not None:
+        raise HTTPException(status_code=422, detail=MASTER_LEADS)
+    if not master and payload.led_section_ids:
+        raise HTTPException(status_code=422, detail=NOT_MASTER)
     phone = normalize_phone(payload.phone)
     # Після rollback об’єкти сесії застарівають, тому id беремо заздалегідь.
     role_id, actor_id = role.id, current.id
     created_id: int | None = None
     for _ in range(5):
-        # Rollback знімає і блокування професії, тому перевіряємо її в кожній спробі.
+        # Rollback знімає і блокування довідників, тому перевіряємо їх у кожній спробі.
         profession = await profession_for_person(session, payload.profession_id)
+        section = await section_for_person(session, payload.section_id)
         codes = list(await session.scalars(select(User.employee_code)))
         user = User(
             surname=capital_first(surname),
@@ -234,6 +268,7 @@ async def create_user(
             absence="none",
             qualification_level=qualification,
             profession_id=profession.id if profession is not None else None,
+            section_id=section.id if section is not None else None,
         )
         session.add(user)
         try:
@@ -245,6 +280,17 @@ async def create_user(
                 entity_id=user.id,
                 action="created",
             )
+            if section is not None:
+                record_audit(
+                    session,
+                    actor_id=actor_id,
+                    entity_type="user",
+                    entity_id=user.id,
+                    action="updated",
+                    field="section",
+                    new_value=section.name,
+                )
+            await change_led_sections(session, user.id, actor_id, add=payload.led_section_ids)
             await session.commit()
         except IntegrityError:
             await session.rollback()
@@ -289,7 +335,10 @@ async def update_user(
     fields = payload.model_fields_set
     can_manage_admins = manages_admins(current)
     # Блокуємо рядок, щоб людину не зробили адміном між перевіркою і збереженням.
-    user = await session.get(User, user_id, with_for_update={"key_share": True})
+    # populate_existing: власну картку вже прочитано під час входу, до блокування.
+    user = await session.get(
+        User, user_id, with_for_update={"key_share": True}, populate_existing=True
+    )
     if user is None:
         raise HTTPException(status_code=404, detail="Такої людини немає.")
     current_role = await session.get(Role, user.role_id)
@@ -301,7 +350,17 @@ async def update_user(
             if next_role is not None and next_role.code == ADMIN_ROLE:
                 raise HTTPException(status_code=403, detail=ADMIN_ROLE_ONLY)
     executor = current_role is not None and current_role.code == "executor"
-    identity_keys = {"surname", "name", "patronymic", "phone", "profession_id"}
+    master = current_role is not None and current_role.code in MASTER_ROLES
+    if master and payload.section_id is not None:
+        raise HTTPException(status_code=422, detail=MASTER_LEADS)
+    check_delta(payload.add_led_section_ids, payload.remove_led_section_ids)
+    if not master and payload.add_led_section_ids:
+        raise HTTPException(status_code=422, detail=NOT_MASTER)
+    # Прибрати дільницю можна й у того, хто вже не майстер: її просто немає.
+    led_keys = {"add_led_section_ids", "remove_led_section_ids"}
+    identity_keys = {"surname", "name", "patronymic", "phone", "profession_id"} | led_keys
+    if not master:
+        identity_keys.add("section_id")
     if executor:
         identity_keys.add("qualification_level")
     identity = fields & identity_keys
@@ -370,6 +429,17 @@ async def update_user(
                 session, payload.profession_id, user.profession_id
             )
             await set_profession(session, user, profession, current.id)
+        if "section_id" in fields:
+            section = await section_for_person(session, payload.section_id, user.section_id)
+            await set_section(session, user, section, current.id)
+        if fields & led_keys:
+            await change_led_sections(
+                session,
+                user.id,
+                current.id,
+                add=payload.add_led_section_ids,
+                remove=payload.remove_led_section_ids,
+            )
         if executor:
             # Не надісланий рівень лишаємо, щоб стара картка не повернула попередній.
             level = (
@@ -464,6 +534,11 @@ async def update_user(
                 old_value=old_role,
                 new_value=role.code,
             )
+            # Майстер керує дільницями, решта працює на одній: зайве для нової ролі прибираємо.
+            if role.code in MASTER_ROLES:
+                await set_section(session, user, None, current.id)
+            else:
+                await clear_led_sections(session, user.id, current.id)
         user.role_id = role.id
         await session.flush()
         await redispatch(session)

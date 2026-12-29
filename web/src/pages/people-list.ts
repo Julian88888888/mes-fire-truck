@@ -12,7 +12,16 @@ export type PeopleView =
   "all" | "present" | "absent" | "noProfession" | "noName" | "noPhone" | "disabled"
 export type PeopleSort = { key: "surname" | "role" | "today"; descending: boolean }
 
+export type PeopleGroup = "profession" | "section" | "none"
+
 export const NO_PROFESSION = "Без професії"
+export const NO_SECTION = "Без дільниці"
+
+/** Майстрам ставлять перелік дільниць, решті людей — одну. */
+export const isMasterRole = (code: string | undefined) => code?.startsWith("master_") ?? false
+
+/** Номери з першого переліку, яких немає в другому: з них складаємо «додати» і «прибрати». */
+export const without = (ids: number[], other: number[]) => ids.filter((id) => !other.includes(id))
 
 const active = (person: Person) => person.status === "active"
 
@@ -46,6 +55,28 @@ export function fullName(person: Person) {
   return [person.surname, person.name, person.patronymic].filter(Boolean).join(" ")
 }
 
+/** Група рядка: спершу назви за абеткою, далі майстри, наприкінці ті, кому нічого не вказано. */
+export function groupOf(person: Person, groupBy: Exclude<PeopleGroup, "none">) {
+  if (groupBy === "profession") {
+    return person.profession_id
+      ? { key: String(person.profession_id), label: person.profession_name ?? "", order: 0 }
+      : { key: "none", label: NO_PROFESSION, order: 2 }
+  }
+  if (person.is_master) return { key: "masters", label: "Майстри", order: 1 }
+  return person.section_id
+    ? { key: String(person.section_id), label: person.section_name ?? "", order: 0 }
+    : { key: "none", label: NO_SECTION, order: 2 }
+}
+
+function onSection(person: Person, sectionId: string) {
+  const ids = person.is_master
+    ? person.led_sections.map((section) => section.id)
+    : person.section_id
+      ? [person.section_id]
+      : []
+  return sectionId === "none" ? ids.length === 0 : ids.includes(Number(sectionId))
+}
+
 export function codeLabel(person: Person) {
   return person.employee_code ?? "—"
 }
@@ -66,8 +97,9 @@ export function selectPeople(
     search: string
     roleId: string
     professionId: string
+    sectionId: string
     sort: PeopleSort
-    grouped: boolean
+    groupBy: PeopleGroup
   },
 ) {
   const needle = options.search.trim().toLocaleLowerCase("uk-UA")
@@ -89,13 +121,16 @@ export function selectPeople(
           (options.professionId === "none"
             ? !person.profession_id
             : String(person.profession_id) === options.professionId)) &&
+        (options.sectionId === "all" || onSection(person, options.sectionId)) &&
         text(person).toLocaleLowerCase("uk-UA").includes(needle),
     )
     .sort((left, right) => {
-      if (options.grouped && left.profession_id !== right.profession_id) {
-        if (!left.profession_id) return 1
-        if (!right.profession_id) return -1
-        return compare(left.profession_name ?? "", right.profession_name ?? "")
+      if (options.groupBy !== "none") {
+        const first = groupOf(left, options.groupBy)
+        const second = groupOf(right, options.groupBy)
+        if (first.key !== second.key) {
+          return first.order - second.order || compare(first.label, second.label)
+        }
       }
       const order = compare(sortValue(left), sortValue(right))
       return (
