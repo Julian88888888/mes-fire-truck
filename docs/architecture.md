@@ -38,6 +38,7 @@
 | `.cursor/rules/` | Правила Cursor: ролі, shadcn, web-stack, тести, git, українські написи |
 | `api/` | Бекенд FastAPI |
 | `api/Dockerfile`, `api/entrypoint.sh` | Образ API: спочатку міграції, потім Uvicorn |
+| `.gitattributes` | Сценарії `.sh` завжди з LF, щоб вони запускалися в контейнері |
 | `api/alembic/` | Міграції схеми (Alembic); старі файли не редагувати |
 | `api/app/main.py` | Маршрути API |
 | `api/app/operations.py` | Каталог операцій і призначення виконавцям |
