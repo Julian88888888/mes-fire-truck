@@ -371,6 +371,63 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/orders/live": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Live Orders
+         * @description Стан відкритих нарядів саме зараз і дата готовності.
+         */
+        get: operations["live_orders_api_orders_live_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/{order_id}/time": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Order Time */
+        get: operations["order_time_api_orders__order_id__time_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/accounting/time": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Time Report
+         * @description Операції, закриті за період: спершу ті, де найбільше черги й простою.
+         */
+        get: operations["time_report_api_accounting_time_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/orders": {
         parameters: {
             query?: never;
@@ -442,6 +499,26 @@ export interface paths {
         patch: operations["patch_order_api_orders__order_id__patch"];
         trace?: never;
     };
+    "/api/orders/{order_id}/hot-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Preview Hot
+         * @description Які наряди змінять день, якщо цей стане терміновим. Нічого не зберігає.
+         */
+        get: operations["preview_hot_api_orders__order_id__hot_preview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/order-steps/{step_id}/candidates": {
         parameters: {
             query?: never;
@@ -493,6 +570,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/order-steps/{step_id}/start-now": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Step Now
+         * @description «Перервати зараз»: поточна робота людини чекає, термінова починається.
+         */
+        post: operations["start_step_now_api_order_steps__step_id__start_now_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/order-steps/{step_id}/finish": {
         parameters: {
             query?: never;
@@ -538,6 +635,40 @@ export interface paths {
         get: operations["my_tasks_api_me_tasks_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/order-steps/{step_id}/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Stop Step */
+        post: operations["stop_step_api_order_steps__step_id__stop_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/order-steps/{step_id}/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Resume Step */
+        post: operations["resume_step_api_order_steps__step_id__resume_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -680,6 +811,271 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/timesheet": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Timesheet */
+        get: operations["read_timesheet_api_timesheet_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/timesheet/absences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Absences */
+        get: operations["list_absences_api_timesheet_absences_get"];
+        put?: never;
+        /** Create Absence */
+        post: operations["create_absence_api_timesheet_absences_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/timesheet/absences/{absence_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Absence */
+        delete: operations["delete_absence_api_timesheet_absences__absence_id__delete"];
+        options?: never;
+        head?: never;
+        /** Update Absence */
+        patch: operations["update_absence_api_timesheet_absences__absence_id__patch"];
+        trace?: never;
+    };
+    "/api/timesheet/absences/{absence_id}/return": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Return To Work */
+        post: operations["return_to_work_api_timesheet_absences__absence_id__return_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/timesheet/extra": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Extra */
+        get: operations["list_extra_api_timesheet_extra_get"];
+        put?: never;
+        /** Create Extra */
+        post: operations["create_extra_api_timesheet_extra_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me/extra": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask Extra
+         * @description «Працюю додатково»: чернетка на сьогодні, яку ще має погодити керівник.
+         */
+        post: operations["ask_extra_api_me_extra_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/timesheet/extra/{extra_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Extra */
+        delete: operations["delete_extra_api_timesheet_extra__extra_id__delete"];
+        options?: never;
+        head?: never;
+        /** Update Extra */
+        patch: operations["update_extra_api_timesheet_extra__extra_id__patch"];
+        trace?: never;
+    };
+    "/api/timesheet/extra/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set Extra Status */
+        put: operations["set_extra_status_api_timesheet_extra_status_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/timesheet/memo/defaults": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Memo Defaults */
+        get: operations["memo_defaults_api_timesheet_memo_defaults_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/timesheet/memo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Make Memo */
+        post: operations["make_memo_api_timesheet_memo_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/timesheet/schedules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Schedules */
+        get: operations["list_schedules_api_timesheet_schedules_get"];
+        put?: never;
+        /** Create Schedule */
+        post: operations["create_schedule_api_timesheet_schedules_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/timesheet/schedules/{schedule_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Update Schedule */
+        put: operations["update_schedule_api_timesheet_schedules__schedule_id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/timesheet/schedules/{schedule_id}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set Schedule Status */
+        put: operations["set_schedule_status_api_timesheet_schedules__schedule_id__status_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/timesheet/assignments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Assignments */
+        get: operations["list_assignments_api_timesheet_assignments_get"];
+        put?: never;
+        /** Assign Schedule */
+        post: operations["assign_schedule_api_timesheet_assignments_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/timesheet/assignments/{assignment_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Assignment */
+        delete: operations["delete_assignment_api_timesheet_assignments__assignment_id__delete"];
+        options?: never;
+        head?: never;
+        /** End Assignment */
+        patch: operations["end_assignment_api_timesheet_assignments__assignment_id__patch"];
+        trace?: never;
+    };
     "/api/accounting/history": {
         parameters: {
             query?: never;
@@ -689,6 +1085,23 @@ export interface paths {
         };
         /** Accounting History */
         get: operations["accounting_history_api_accounting_history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me/queue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** My Queue */
+        get: operations["my_queue_api_me_queue_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -822,6 +1235,84 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AbsenceIn */
+        AbsenceIn: {
+            /** User Id */
+            user_id: number;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "no_show" | "sick" | "vacation" | "unpaid" | "late";
+            /**
+             * Date From
+             * Format: date
+             */
+            date_from: string;
+            /** Date To */
+            date_to?: string | null;
+            /** Work From */
+            work_from?: string | null;
+            /** Work To */
+            work_to?: string | null;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+        };
+        /** AbsenceOut */
+        AbsenceOut: {
+            /** Id */
+            id: number;
+            person: components["schemas"]["PersonRefOut"];
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "no_show" | "sick" | "vacation" | "unpaid" | "late";
+            /**
+             * Date From
+             * Format: date
+             */
+            date_from: string;
+            /** Date To */
+            date_to: string | null;
+            /** Time From */
+            time_from: string | null;
+            /** Time To */
+            time_to: string | null;
+            /** Note */
+            note: string;
+        };
+        /** AbsencePatch */
+        AbsencePatch: {
+            /** Kind */
+            kind?: ("no_show" | "sick" | "vacation" | "unpaid" | "late") | null;
+            /** Date From */
+            date_from?: string | null;
+            /** Date To */
+            date_to?: string | null;
+            /** Note */
+            note?: string | null;
+        };
+        /** AbsenceReturnIn */
+        AbsenceReturnIn: {
+            /** At */
+            at?: string | null;
+        };
+        /** AbsenceSaveOut */
+        AbsenceSaveOut: {
+            /** Items */
+            items: components["schemas"]["AbsenceOut"][];
+            /** Moved */
+            moved: components["schemas"]["MovedStepOut"][];
+            /**
+             * Shifted
+             * @default []
+             */
+            shifted: components["schemas"]["ShiftOut"][];
+        };
         /** AccountingHistoryOut */
         AccountingHistoryOut: {
             /** Id */
@@ -964,6 +1455,19 @@ export interface components {
              */
             overrides: string;
         };
+        /** BreakIO */
+        BreakIO: {
+            /**
+             * Start Time
+             * Format: time
+             */
+            start_time: string;
+            /**
+             * End Time
+             * Format: time
+             */
+            end_time: string;
+        };
         /** ExecutorListOut */
         ExecutorListOut: {
             /** Items */
@@ -989,7 +1493,7 @@ export interface components {
              * Absence
              * @enum {string}
              */
-            absence: "none" | "vacation" | "sick";
+            absence: "none" | "vacation" | "sick" | "unpaid" | "no_show" | "coming" | "left";
             /** Open Minutes */
             open_minutes: string;
             /** Capacity Minutes */
@@ -1016,7 +1520,7 @@ export interface components {
              * Absence
              * @enum {string}
              */
-            absence: "none" | "vacation" | "sick";
+            absence: "none" | "vacation" | "sick" | "unpaid" | "no_show" | "coming" | "left";
             /** Qualification Level */
             qualification_level: number | null;
             /**
@@ -1024,6 +1528,90 @@ export interface components {
              * @default []
              */
             operations: components["schemas"]["AssignmentOut"][];
+        };
+        /** ExtraStatusIn */
+        ExtraStatusIn: {
+            /** Ids */
+            ids: number[];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "draft" | "approved";
+        };
+        /** ExtraWorkIn */
+        ExtraWorkIn: {
+            /** User Ids */
+            user_ids: number[];
+            /**
+             * Work Date
+             * Format: date
+             */
+            work_date: string;
+            /**
+             * Start Time
+             * Format: time
+             */
+            start_time: string;
+            /**
+             * End Time
+             * Format: time
+             */
+            end_time: string;
+            /**
+             * Work Note
+             * @default
+             */
+            work_note: string;
+            /** Notes */
+            notes?: {
+                [key: string]: string;
+            };
+        };
+        /** ExtraWorkOut */
+        ExtraWorkOut: {
+            /** Id */
+            id: number;
+            person: components["schemas"]["PersonRefOut"];
+            /**
+             * Work Date
+             * Format: date
+             */
+            work_date: string;
+            /**
+             * Start Time
+             * Format: time
+             */
+            start_time: string;
+            /**
+             * End Time
+             * Format: time
+             */
+            end_time: string;
+            /** Minutes */
+            minutes: number;
+            /** Work Note */
+            work_note: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "draft" | "approved";
+            /** Approved By Name */
+            approved_by_name: string | null;
+            /** Approved At */
+            approved_at: string | null;
+        };
+        /** ExtraWorkPatch */
+        ExtraWorkPatch: {
+            /** Work Date */
+            work_date?: string | null;
+            /** Start Time */
+            start_time?: string | null;
+            /** End Time */
+            end_time?: string | null;
+            /** Work Note */
+            work_note?: string | null;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -1077,7 +1665,11 @@ export interface components {
              * Absence
              * @enum {string}
              */
-            absence: "none" | "vacation" | "sick";
+            absence: "none" | "vacation" | "sick" | "unpaid" | "no_show" | "coming" | "left";
+            /** Absence Until */
+            absence_until?: string | null;
+            /** Absence Time */
+            absence_time?: string | null;
             /** Qualification Level */
             qualification_level: number | null;
             /** Profession Id */
@@ -1094,6 +1686,72 @@ export interface components {
             led_sections: components["schemas"]["LedSectionOut"][];
             /** Pages */
             pages: components["schemas"]["PageOut"][];
+        };
+        /** MemoDefaultsOut */
+        MemoDefaultsOut: {
+            /** Addressee */
+            addressee: string[];
+            /** Signer Position */
+            signer_position: string;
+            /** Signer Name */
+            signer_name: string;
+        };
+        /** MemoIn */
+        MemoIn: {
+            /** Extra Ids */
+            extra_ids: number[];
+            /**
+             * Memo Date
+             * Format: date
+             */
+            memo_date: string;
+            /** Addressee */
+            addressee?: string[];
+            /**
+             * Signer Position
+             * @default
+             */
+            signer_position: string;
+            /**
+             * Signer Name
+             * @default
+             */
+            signer_name: string;
+        };
+        /** MovedStepOut */
+        MovedStepOut: {
+            /** Order Number */
+            order_number: string;
+            /** Part Name */
+            part_name: string;
+            /** Operation Name */
+            operation_name: string;
+            /** Started */
+            started: boolean;
+            /** To Name */
+            to_name: string | null;
+        };
+        /** MyExtraIn */
+        MyExtraIn: {
+            /**
+             * Until
+             * Format: time
+             */
+            until: string;
+        };
+        /** NowStateOut */
+        NowStateOut: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "work" | "queue" | "idle" | "break" | "off";
+            /** Reason */
+            reason?: string | null;
+            /** Until */
+            until?: string | null;
+            /** Minutes */
+            minutes?: number | null;
         };
         /** OperationCreate */
         OperationCreate: {
@@ -1154,7 +1812,7 @@ export interface components {
              * Absence
              * @enum {string}
              */
-            absence: "none" | "vacation" | "sick";
+            absence: "none" | "vacation" | "sick" | "unpaid" | "no_show" | "coming" | "left";
             /** Busy */
             busy: boolean;
             /** Operation Ids */
@@ -1213,6 +1871,8 @@ export interface components {
             step_status: "waiting" | "queued" | "assigned" | "in_progress" | "done" | "skipped";
             /** Broken */
             broken: boolean;
+            /** Stop Reason */
+            stop_reason?: string | null;
             /** Taken By Id */
             taken_by_id: number | null;
             /** Taken By Name */
@@ -1286,6 +1946,19 @@ export interface components {
             /** Offset */
             offset: number;
         };
+        /** OrderLiveOut */
+        OrderLiveOut: {
+            /** Order Id */
+            order_id: number;
+            /** Ready At */
+            ready_at: string | null;
+            /** Approximate */
+            approximate: boolean;
+            /** Problem */
+            problem: ("paused" | "stopped" | "unassigned" | "away") | null;
+            now: components["schemas"]["NowStateOut"] | null;
+            shift: components["schemas"]["OrderShiftOut"] | null;
+        };
         /** OrderOut */
         OrderOut: {
             /** Id */
@@ -1355,6 +2028,15 @@ export interface components {
              */
             steps: components["schemas"]["OrderStepOut"][];
         };
+        /** OrderShiftOut */
+        OrderShiftOut: {
+            /** Before */
+            before: string;
+            /** After */
+            after: string;
+            /** Reason */
+            reason: string;
+        };
         /** OrderStatusPatch */
         OrderStatusPatch: {
             /** Status */
@@ -1420,6 +2102,18 @@ export interface components {
             broken: boolean;
             /** Spent Minutes */
             spent_minutes: number;
+            /** Stop Reason */
+            stop_reason?: string | null;
+        };
+        /** OrderTimeOut */
+        OrderTimeOut: {
+            /** Order Id */
+            order_id: number;
+            total: components["schemas"]["TimeTotalOut"];
+            /** Segments */
+            segments: components["schemas"]["TimeSegmentOut"][];
+            /** Steps */
+            steps: components["schemas"]["StepTimeOut"][];
         };
         /** PageOut */
         PageOut: {
@@ -1783,6 +2477,92 @@ export interface components {
             /** Complexity */
             complexity?: number | null;
         };
+        /** PerformerQueueOut */
+        PerformerQueueOut: {
+            now?: components["schemas"]["PerformerTaskOut"] | null;
+            next?: components["schemas"]["PerformerTaskOut"] | null;
+            /**
+             * Later
+             * @default []
+             */
+            later: components["schemas"]["PerformerTaskOut"][];
+            /**
+             * Blocked
+             * @default []
+             */
+            blocked: components["schemas"]["PerformerTaskOut"][];
+            /**
+             * Hint
+             * @default
+             */
+            hint: string;
+            /**
+             * Time Kind
+             * @enum {string}
+             */
+            time_kind: "work" | "break" | "away" | "draft" | "off";
+            /** Time Until */
+            time_until?: string | null;
+        };
+        /** PerformerTaskOut */
+        PerformerTaskOut: {
+            /** Step Id */
+            step_id: number;
+            /** Order Id */
+            order_id: number;
+            /** Order Number */
+            order_number: string;
+            /** Part Code */
+            part_code: string;
+            /** Part Name */
+            part_name: string;
+            /** Project */
+            project: string;
+            /** Hot */
+            hot: boolean;
+            /** Step No */
+            step_no: number;
+            /** Operation Name */
+            operation_name: string;
+            /** Qty In */
+            qty_in: number | null;
+            /** Planned Minutes */
+            planned_minutes: string | null;
+            /** Spent Minutes */
+            spent_minutes: number;
+            /** Clock Started At */
+            clock_started_at: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "waiting" | "queued" | "assigned" | "in_progress";
+            /** Started */
+            started: boolean;
+            /** Broken */
+            broken: boolean;
+            /** Stop Reason */
+            stop_reason?: string | null;
+            /** Blocked */
+            blocked?: string | null;
+            /** Start At */
+            start_at?: string | null;
+            /** End At */
+            end_at?: string | null;
+        };
+        /** PersonRefOut */
+        PersonRefOut: {
+            /** Id */
+            id: number;
+            /** Surname */
+            surname: string;
+            /** Name */
+            name: string;
+            /** Patronymic */
+            patronymic: string;
+            /** Profession Name */
+            profession_name: string | null;
+        };
         /** ProfessionAssignIn */
         ProfessionAssignIn: {
             /** User Ids */
@@ -1826,6 +2606,66 @@ export interface components {
             code: string;
             /** Name */
             name: string;
+        };
+        /** ScheduleIn */
+        ScheduleIn: {
+            /** Name */
+            name: string;
+            /**
+             * Start Time
+             * Format: time
+             */
+            start_time: string;
+            /**
+             * End Time
+             * Format: time
+             */
+            end_time: string;
+            /** Breaks */
+            breaks?: components["schemas"]["BreakIO"][];
+            /** Valid From */
+            valid_from?: string | null;
+        };
+        /** ScheduleOut */
+        ScheduleOut: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            /** Is Default */
+            is_default: boolean;
+            /** Is Active */
+            is_active: boolean;
+            current: components["schemas"]["ScheduleVersionOut"];
+            /** Upcoming */
+            upcoming: components["schemas"]["ScheduleVersionOut"][];
+        };
+        /** ScheduleStatusIn */
+        ScheduleStatusIn: {
+            /** Is Active */
+            is_active: boolean;
+        };
+        /** ScheduleVersionOut */
+        ScheduleVersionOut: {
+            /**
+             * Valid From
+             * Format: date
+             */
+            valid_from: string;
+            /**
+             * Start Time
+             * Format: time
+             */
+            start_time: string;
+            /**
+             * End Time
+             * Format: time
+             */
+            end_time: string;
+            /** Breaks */
+            breaks: components["schemas"]["BreakIO"][];
+            /** Minutes */
+            minutes: number;
         };
         /** SectionAssignIn */
         SectionAssignIn: {
@@ -1882,6 +2722,30 @@ export interface components {
             /** Remove Master Ids */
             remove_master_ids?: number[];
         };
+        /**
+         * ShiftOut
+         * @description Наряд, у якого змінився день готовності.
+         */
+        ShiftOut: {
+            /** Order Id */
+            order_id: number;
+            /** Order Number */
+            order_number: string;
+            /** Part Name */
+            part_name: string;
+            /** Before */
+            before: string | null;
+            /** After */
+            after: string | null;
+        };
+        /** ShiftsOut */
+        ShiftsOut: {
+            /**
+             * Shifted
+             * @default []
+             */
+            shifted: components["schemas"]["ShiftOut"][];
+        };
         /** StepAssignIn */
         StepAssignIn: {
             /** User Id */
@@ -1910,7 +2774,7 @@ export interface components {
              * Absence
              * @enum {string}
              */
-            absence: "none" | "vacation" | "sick";
+            absence: "none" | "vacation" | "sick" | "unpaid" | "no_show" | "coming" | "left";
             /** Open Minutes */
             open_minutes: string;
             /** Can Assign */
@@ -1939,6 +2803,185 @@ export interface components {
         StepStartIn: {
             /** User Id */
             user_id?: number | null;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+        };
+        /** StepStopIn */
+        StepStopIn: {
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "breakdown" | "no_material" | "no_tool" | "drawing";
+        };
+        /** StepTimeOut */
+        StepTimeOut: {
+            /** Step Id */
+            step_id: number;
+            /** Step No */
+            step_no: number;
+            /** Operation Name */
+            operation_name: string;
+            total: components["schemas"]["TimeTotalOut"];
+            /** Plan Start */
+            plan_start?: string | null;
+            /** Plan End */
+            plan_end?: string | null;
+        };
+        /** TimeReportOut */
+        TimeReportOut: {
+            /** Operations */
+            operations: components["schemas"]["TimeReportRowOut"][];
+            /** People */
+            people: components["schemas"]["TimeReportRowOut"][];
+        };
+        /** TimeReportRowOut */
+        TimeReportRowOut: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            /** Count */
+            count: number;
+            /** Norm Minutes */
+            norm_minutes: string;
+            /** Work Minutes */
+            work_minutes: number;
+            /** Queue Minutes */
+            queue_minutes: number;
+            /** Idle Minutes */
+            idle_minutes: number;
+            /** Idle Reasons */
+            idle_reasons: {
+                [key: string]: number;
+            };
+        };
+        /** TimeSegmentOut */
+        TimeSegmentOut: {
+            /**
+             * Start
+             * Format: date-time
+             */
+            start: string;
+            /**
+             * End
+             * Format: date-time
+             */
+            end: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "work" | "queue" | "idle" | "break" | "off";
+            /** Reason */
+            reason?: string | null;
+        };
+        /** TimeTotalOut */
+        TimeTotalOut: {
+            /**
+             * Work Minutes
+             * @default 0
+             */
+            work_minutes: number;
+            /**
+             * Queue Minutes
+             * @default 0
+             */
+            queue_minutes: number;
+            /**
+             * Idle Minutes
+             * @default 0
+             */
+            idle_minutes: number;
+            /**
+             * Break Minutes
+             * @default 0
+             */
+            break_minutes: number;
+            /**
+             * Off Minutes
+             * @default 0
+             */
+            off_minutes: number;
+            /**
+             * Total Minutes
+             * @default 0
+             */
+            total_minutes: number;
+            /**
+             * Idle Reasons
+             * @default {}
+             */
+            idle_reasons: {
+                [key: string]: number;
+            };
+        };
+        /** TimesheetDayOut */
+        TimesheetDayOut: {
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Employed */
+            employed: boolean;
+            /** Planned Minutes */
+            planned_minutes: number;
+            /** Base Minutes */
+            base_minutes: number;
+            /** Extra Minutes */
+            extra_minutes: number;
+            /** Draft Minutes */
+            draft_minutes: number;
+            /** Absence */
+            absence: ("no_show" | "sick" | "vacation" | "unpaid" | "late") | null;
+            /** Whole Day */
+            whole_day: boolean;
+            /** Segments */
+            segments: [
+                number,
+                number,
+                "base" | "away" | "extra" | "draft"
+            ][];
+        };
+        /** TimesheetOut */
+        TimesheetOut: {
+            /**
+             * Today
+             * Format: date
+             */
+            today: string;
+            /** People */
+            people: components["schemas"]["TimesheetPersonOut"][];
+        };
+        /** TimesheetPersonOut */
+        TimesheetPersonOut: {
+            /** Id */
+            id: number;
+            /** Surname */
+            surname: string;
+            /** Name */
+            name: string;
+            /** Patronymic */
+            patronymic: string;
+            /** Role Name */
+            role_name: string;
+            /** Profession Id */
+            profession_id: number | null;
+            /** Profession Name */
+            profession_name: string | null;
+            /** Section Name */
+            section_name?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "active" | "disabled";
+            /** Days */
+            days: components["schemas"]["TimesheetDayOut"][];
         };
         /** UserCreate */
         UserCreate: {
@@ -2003,7 +3046,11 @@ export interface components {
              * Absence
              * @enum {string}
              */
-            absence: "none" | "vacation" | "sick";
+            absence: "none" | "vacation" | "sick" | "unpaid" | "no_show" | "coming" | "left";
+            /** Absence Until */
+            absence_until?: string | null;
+            /** Absence Time */
+            absence_time?: string | null;
             /** Qualification Level */
             qualification_level: number | null;
             /** Profession Id */
@@ -2045,6 +3092,45 @@ export interface components {
             add_led_section_ids?: number[];
             /** Remove Led Section Ids */
             remove_led_section_ids?: number[];
+        };
+        /** UserScheduleEndIn */
+        UserScheduleEndIn: {
+            /**
+             * Date To
+             * Format: date
+             */
+            date_to: string;
+        };
+        /** UserScheduleIn */
+        UserScheduleIn: {
+            /** User Ids */
+            user_ids: number[];
+            /** Schedule Id */
+            schedule_id: number;
+            /**
+             * Date From
+             * Format: date
+             */
+            date_from: string;
+            /** Date To */
+            date_to?: string | null;
+        };
+        /** UserScheduleOut */
+        UserScheduleOut: {
+            /** Id */
+            id: number;
+            person: components["schemas"]["PersonRefOut"];
+            /** Schedule Id */
+            schedule_id: number;
+            /** Schedule Name */
+            schedule_name: string;
+            /**
+             * Date From
+             * Format: date
+             */
+            date_from: string;
+            /** Date To */
+            date_to: string | null;
         };
         /** ValidationError */
         ValidationError: {
@@ -3128,6 +4214,104 @@ export interface operations {
             };
         };
     };
+    live_orders_api_orders_live_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderLiveOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    order_time_api_orders__order_id__time_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                order_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderTimeOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    time_report_api_accounting_time_get: {
+        parameters: {
+            query: {
+                date_from: string;
+                date_to: string;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimeReportOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_orders_api_orders_get: {
         parameters: {
             query?: {
@@ -3369,6 +4553,39 @@ export interface operations {
             };
         };
     };
+    preview_hot_api_orders__order_id__hot_preview_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                order_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShiftsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_candidates_api_order_steps__step_id__candidates_get: {
         parameters: {
             query?: never;
@@ -3476,6 +4693,39 @@ export interface operations {
             };
         };
     };
+    start_step_now_api_order_steps__step_id__start_now_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                step_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     finish_step_api_order_steps__step_id__finish_post: {
         parameters: {
             query?: never;
@@ -3568,6 +4818,76 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OrderStepOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    stop_step_api_order_steps__step_id__stop_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                step_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StepStopIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    resume_step_api_order_steps__step_id__resume_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                step_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderOut"];
                 };
             };
             /** @description Validation Error */
@@ -3849,6 +5169,753 @@ export interface operations {
             };
         };
     };
+    read_timesheet_api_timesheet_get: {
+        parameters: {
+            query: {
+                date_from: string;
+                date_to: string;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimesheetOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_absences_api_timesheet_absences_get: {
+        parameters: {
+            query: {
+                date_from: string;
+                date_to: string;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AbsenceOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_absence_api_timesheet_absences_post: {
+        parameters: {
+            query?: {
+                preview?: boolean;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AbsenceIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AbsenceSaveOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_absence_api_timesheet_absences__absence_id__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                absence_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_absence_api_timesheet_absences__absence_id__patch: {
+        parameters: {
+            query?: {
+                preview?: boolean;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                absence_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AbsencePatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AbsenceSaveOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    return_to_work_api_timesheet_absences__absence_id__return_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                absence_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AbsenceReturnIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AbsenceSaveOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_extra_api_timesheet_extra_get: {
+        parameters: {
+            query?: {
+                date_from?: string | null;
+                date_to?: string | null;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExtraWorkOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_extra_api_timesheet_extra_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExtraWorkIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ask_extra_api_me_extra_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MyExtraIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_extra_api_timesheet_extra__extra_id__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                extra_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_extra_api_timesheet_extra__extra_id__patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                extra_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExtraWorkPatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_extra_status_api_timesheet_extra_status_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExtraStatusIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShiftsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    memo_defaults_api_timesheet_memo_defaults_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemoDefaultsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    make_memo_api_timesheet_memo_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MemoIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_schedules_api_timesheet_schedules_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScheduleOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_schedule_api_timesheet_schedules_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScheduleIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScheduleOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_schedule_api_timesheet_schedules__schedule_id__put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                schedule_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScheduleIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScheduleOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_schedule_status_api_timesheet_schedules__schedule_id__status_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                schedule_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScheduleStatusIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScheduleOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_assignments_api_timesheet_assignments_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserScheduleOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    assign_schedule_api_timesheet_assignments_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UserScheduleIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_assignment_api_timesheet_assignments__assignment_id__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                assignment_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    end_assignment_api_timesheet_assignments__assignment_id__patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                assignment_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UserScheduleEndIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     accounting_history_api_accounting_history_get: {
         parameters: {
             query?: never;
@@ -3867,6 +5934,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AccountingHistoryOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    my_queue_api_me_queue_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PerformerQueueOut"];
                 };
             };
             /** @description Validation Error */

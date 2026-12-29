@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "react-router-dom"
 
+import { absenceLabel, takesWork } from "@/absence"
 import { apiJson, authHeaders } from "@/api/client"
 import type { components } from "@/api/schema"
 import { Badge } from "@/components/ui/badge"
@@ -16,12 +17,6 @@ import { PageHeading } from "./heading"
 type PartList = components["schemas"]["PartListOut"]
 type OrderList = components["schemas"]["OrderListOut"]
 type LoadRow = components["schemas"]["ExecutorLoadOut"]
-
-const absenceLabel = {
-  none: "На роботі",
-  vacation: "Відпустка",
-  sick: "Лікарняний",
-} as const
 
 function personName(row: { surname: string; name: string }) {
   return [row.surname, row.name].filter(Boolean).join(" ")
@@ -153,7 +148,7 @@ export function OverviewPage({ token, page, sessionPages }: PageProps) {
     (left, right) => Number(right.open_minutes) - Number(left.open_minutes),
   )
   const capacity = loadRows[0]?.capacity_minutes ?? 960
-  const onDuty = loadRows.filter((row) => row.absence === "none")
+  const onDuty = loadRows.filter((row) => takesWork(row.absence))
   const freePeople = onDuty.filter((row) => Number(row.open_minutes) === 0).length
   const overPeople = loadRows.filter((row) => Number(row.open_minutes) > row.capacity_minutes).length
   const busyPeople = onDuty.filter((row) => Number(row.open_minutes) > 0).length

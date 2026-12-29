@@ -1,6 +1,6 @@
 import { expect, test } from "vitest"
 
-import { groupOpenByReadiness, orderPercent, type Order } from "./accounting-stats"
+import { attentionItems, groupOpenByReadiness, orderPercent, type Order } from "./accounting-stats"
 import { chartBarHeight, dominantCount, formatChartPercent } from "./chart-format"
 
 function order(partial: Partial<Order> & Pick<Order, "id" | "number" | "status">): Order {
@@ -146,4 +146,32 @@ test("groups open orders into readiness buckets", () => {
   expect(buckets[0].orders.map((row) => row.number)).toEqual(["Н-0001"])
   expect(buckets[2].orders.map((row) => row.number)).toEqual(["Н-0002"])
   expect(buckets.flatMap((bucket) => bucket.orders).some((row) => row.number === "Н-0003")).toBe(false)
+})
+
+test("attention counts the queue in working time, not overnight", () => {
+  const order = {
+    id: 7,
+    number: "Н-0007",
+    status: "in_progress",
+    qty_scrap: 0,
+    steps: [
+      {
+        step_no: 1,
+        status: "assigned",
+        assignee_name: "Пробний",
+        assigned_at: "2026-12-28T14:00:00Z",
+      },
+    ],
+  } as unknown as Order
+  const now = Date.parse("2026-12-29T07:00:00Z")
+  const state = (value: object) =>
+    new Map([
+      [7, { order_id: 7, ready_at: null, approximate: false, problem: null, shift: null, now: value }],
+    ]) as never
+  const texts = (value: object) => attentionItems([order], now, state(value)).map((item) => item.text)
+  expect(texts({ kind: "queue", minutes: 60 })).toContain(
+    "Н-0007 · Пробний · призначено, не взято 60 хв",
+  )
+  expect(texts({ kind: "idle", reason: "breakdown", minutes: 40 })).toContain("Н-0007 · Поломка 40 хв")
+  expect(texts({ kind: "off" }).join()).not.toContain("не взято 1")
 })

@@ -1,12 +1,8 @@
+import { absenceText } from "@/absence"
 import { nationalDigits } from "@/phone"
 import type { Person } from "@/types"
 
 export const statusLabel = { active: "Активний", disabled: "Вимкнений" } as const
-export const absenceLabel = {
-  none: "На роботі",
-  vacation: "Відпустка",
-  sick: "Лікарняний",
-} as const
 
 export type PeopleView =
   "all" | "present" | "absent" | "noProfession" | "noName" | "noPhone" | "disabled"
@@ -82,7 +78,7 @@ export function codeLabel(person: Person) {
 }
 
 export function todayLabel(person: Person) {
-  return active(person) ? absenceLabel[person.absence] : statusLabel.disabled
+  return active(person) ? absenceText(person) : statusLabel.disabled
 }
 
 /** Кого ще треба дозаповнити для документів: ПІБ повністю і професія. */

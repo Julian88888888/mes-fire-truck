@@ -520,7 +520,7 @@ test("admin deletes an accidental person", async () => {
   expect(screen.queryByRole("button", { name: /^Видалити Тест/ })).not.toBeInTheDocument()
 })
 
-test("admin sets vacation and changes the role of an active person", async () => {
+test("admin changes the role of an active person", async () => {
   const user = userEvent.setup()
   const sent: unknown[] = []
   let current = {
@@ -532,7 +532,8 @@ test("admin sets vacation and changes the role of an active person", async () =>
     role_id: 4,
     role_name: "Виконавець",
     status: "active" as const,
-    absence: "none" as "none" | "vacation",
+    absence: "vacation" as const,
+    absence_until: "2027-01-10",
   }
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const url = String(input)
@@ -541,9 +542,8 @@ test("admin sets vacation and changes the role of an active person", async () =>
     }
     if (url.endsWith("/api/roles")) return new Response(JSON.stringify(roles))
     if (init?.method === "PATCH") {
-      const body = JSON.parse(String(init.body)) as { absence?: "vacation"; role_id?: number }
+      const body = JSON.parse(String(init.body)) as { role_id?: number }
       sent.push(body)
-      if (body.absence) current = { ...current, absence: body.absence }
       if (body.role_id) {
         const role = roles.find((item) => item.id === body.role_id)
         current = { ...current, role_id: body.role_id, role_name: role?.name ?? current.role_name }
@@ -557,8 +557,6 @@ test("admin sets vacation and changes the role of an active person", async () =>
   await enterAsAdmin(user)
   await user.click(await screen.findByRole("row", { name: /Коваленко/ }))
   const card = await screen.findByRole("dialog")
-  await user.click(within(card).getByRole("combobox", { name: "Сьогодні" }))
-  await user.click(await screen.findByRole("option", { name: "Відпустка" }))
   await user.click(within(card).getByRole("combobox", { name: "Роль" }))
   await user.click(await screen.findByRole("option", { name: "Технолог" }))
   expect(sent).toEqual([])
@@ -566,9 +564,9 @@ test("admin sets vacation and changes the role of an active person", async () =>
 
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
   const row = screen.getByRole("row", { name: /Коваленко/ })
-  expect(within(row).getByText("Відпустка")).toBeInTheDocument()
+  expect(within(row).getByText("Відпустка до 10.01.2027")).toBeInTheDocument()
   expect(within(row).getByText("Технолог")).toBeInTheDocument()
-  expect(sent).toEqual([{ role_id: 3 }, { absence: "vacation" }])
+  expect(sent).toEqual([{ role_id: 3 }])
 })
 
 const executorPerson = {
@@ -1188,7 +1186,7 @@ test("executor sees assigned operations and no catalog buttons", async () => {
         JSON.stringify([{ operation_id: 2, code: "002", name: "Балансування", is_active: true }]),
       )
     }
-    if (url.endsWith("/api/me/tasks")) return new Response("[]")
+    if (url.endsWith("/api/me/queue")) return new Response(JSON.stringify(performerQueue([])))
     return new Response("[]")
   })
 
@@ -2574,6 +2572,33 @@ test("admin opens tasks with part cards and filters", async () => {
   expect(document.querySelector("[data-slot=sidebar-inset]")).toHaveClass("min-w-0")
 })
 
+/** Відповідь `/api/me/queue` з простого переліку операцій. */
+function performerQueue(
+  tasks: { id: number; status: string; broken?: boolean; started_at: string | null }[],
+) {
+  const rows = tasks.map((task) => ({
+    ...task,
+    step_id: task.id,
+    project: "",
+    hot: false,
+    spent_minutes: 0,
+    clock_started_at: task.started_at,
+    started: task.started_at !== null,
+    broken: task.broken ?? false,
+    blocked: task.broken ? "Поломка" : null,
+  }))
+  const ready = rows.filter((row) => row.status === "assigned")
+  return {
+    now: rows.find((row) => row.status === "in_progress" && !row.broken) ?? null,
+    next: ready[0] ?? null,
+    later: ready.slice(1),
+    blocked: rows.filter((row) => row.broken),
+    hint: "",
+    time_kind: "work",
+    time_until: null,
+  }
+}
+
 test("executor takes a step, then closes it after the work", async () => {
   const user = userEvent.setup()
   let tasks: Array<{
@@ -2651,7 +2676,9 @@ test("executor takes a step, then closes it after the work", async () => {
         JSON.stringify([{ operation_id: 2, code: "002", name: "Балансування", is_active: true }]),
       )
     }
-    if (url.endsWith("/api/me/tasks")) return new Response(JSON.stringify(tasks))
+    if (url.endsWith("/api/me/queue")) {
+      return new Response(JSON.stringify(performerQueue(tasks)))
+    }
     if (url.endsWith("/api/order-steps/11/start") && init?.method === "POST") {
       tasks = [{ ...tasks[0], status: "in_progress", started_at: "2026-12-21T10:05:00+00:00" }]
       return new Response(JSON.stringify(tasks[0]))
@@ -2738,7 +2765,9 @@ test("executor scrap needs the same reason list as the cards", async () => {
       )
     }
     if (url.endsWith("/api/me/operations")) return new Response(JSON.stringify([]))
-    if (url.endsWith("/api/me/tasks")) return new Response(JSON.stringify(finished ? [] : [task]))
+    if (url.endsWith("/api/me/queue")) {
+      return new Response(JSON.stringify(performerQueue(finished ? [] : [task])))
+    }
     if (url.endsWith("/api/order-steps/11/finish") && init?.method === "POST") {
       finished = JSON.parse(String(init.body)) as {
         qty_good: number
@@ -2846,7 +2875,9 @@ test("executor cannot take a second step while one is in progress", async () => 
         JSON.stringify([{ operation_id: 2, code: "002", name: "Балансування", is_active: true }]),
       )
     }
-    if (url.endsWith("/api/me/tasks")) return new Response(JSON.stringify(tasks))
+    if (url.endsWith("/api/me/queue")) {
+      return new Response(JSON.stringify(performerQueue(tasks)))
+    }
     return new Response("[]")
   })
 
@@ -2913,7 +2944,9 @@ test("executor sees a breakdown and cannot finish the step", async () => {
         JSON.stringify([{ operation_id: 2, code: "002", name: "Балансування", is_active: true }]),
       )
     }
-    if (url.endsWith("/api/me/tasks")) return new Response(JSON.stringify([task]))
+    if (url.endsWith("/api/me/queue")) {
+      return new Response(JSON.stringify(performerQueue([task])))
+    }
     return new Response("[]")
   })
 
@@ -2922,9 +2955,7 @@ test("executor sees a breakdown and cannot finish the step", async () => {
 
   expect(await screen.findByText("Н-0001 · 164-00-00-04 Болт")).toBeInTheDocument()
   expect(screen.getByText("Поломка")).toBeInTheDocument()
-  expect(
-    screen.getByText("Операція на поломці. Закрити її можна після ремонту на «Завданнях»."),
-  ).toBeInTheDocument()
+  expect(screen.getByRole("heading", { name: "Поки не можна" })).toBeInTheDocument()
   expect(screen.queryByRole("button", { name: "Зробив" })).not.toBeInTheDocument()
 })
 

@@ -29,6 +29,7 @@ export function orderToPart(order: Order): TaskPart {
     accrued: step.spent_minutes,
     startedAt: step.clock_started_at ? new Date(step.clock_started_at).getTime() : 0,
     broken: step.broken,
+    stopReason: step.stop_reason ?? null,
     apiStatus: step.status,
     assigneeId: step.assignee_id,
     team: (step.assignees ?? []).map((person) => ({

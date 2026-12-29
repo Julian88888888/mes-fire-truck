@@ -1,5 +1,6 @@
 import "@testing-library/jest-dom/vitest"
 import { beforeEach } from "vitest"
+import { configure } from "@testing-library/react"
 
 function createMemoryStorage(): Storage {
   const data = new Map<string, string>()
@@ -68,3 +69,6 @@ Object.defineProperty(window, "matchMedia", {
     dispatchEvent: () => false,
   }),
 })
+
+// Запит після помилки повторюється за секунду, тож типової секунди очікування замало.
+configure({ asyncUtilTimeout: 3000 })

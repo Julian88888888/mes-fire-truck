@@ -67,11 +67,19 @@ const relatedKeys = [
   "operator-queue",
 ]
 
+const todayClasses: Record<Person["absence"], string> = {
+  none: "bg-state-done text-state-done-fg",
+  vacation: "bg-state-work text-state-work-fg",
+  sick: "bg-state-break text-state-break-fg",
+  unpaid: "bg-state-wait text-state-wait-fg",
+  no_show: "bg-state-bad text-state-bad-fg",
+  coming: "bg-state-break text-state-break-fg",
+  left: "bg-state-wait text-state-wait-fg",
+}
+
 function todayClass(person: Person) {
   if (person.status !== "active") return "bg-state-wait text-state-wait-fg"
-  if (person.absence === "vacation") return "bg-state-work text-state-work-fg"
-  if (person.absence === "sick") return "bg-state-break text-state-break-fg"
-  return "bg-state-done text-state-done-fg"
+  return todayClasses[person.absence]
 }
 
 export function PeoplePage({ token, me, page, sessionRoutes }: PageProps) {
@@ -620,6 +628,9 @@ export function PeoplePage({ token, me, page, sessionRoutes }: PageProps) {
           canManageAdmins={canManageAdmins}
           canAssign={canAssign}
           canHistory={canHistory}
+          canMark={
+            sessionRoutes.includes("timesheet.absences") && !!opened && canEditPerson(opened)
+          }
           hasNext={next !== undefined}
           onChanged={replacePerson}
           onCreated={(created, { openCard, keepOpen }) => {

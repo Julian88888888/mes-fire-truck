@@ -224,29 +224,62 @@ test("saving other fields keeps an absence set by someone else, also on retry", 
   await user.click(within(card).getByRole("button", { name: "Зберегти" }))
 
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
-  expect(sent.map((item) => item.body)).toEqual([{ role_id: 2 }, { name: "Олег" }, { name: "Олег" }])
-  expect(within(screen.getByRole("row", { name: /Рой/ })).getByText("Лікарняний")).toBeInTheDocument()
+  expect(sent.map((item) => item.body)).toEqual([
+    { role_id: 2 },
+    { name: "Олег" },
+    { name: "Олег" },
+  ])
+  expect(
+    within(screen.getByRole("row", { name: /Рой/ })).getByText("Лікарняний, ще не закрито"),
+  ).toBeInTheDocument()
 })
 
-test("a disabled person is enabled together with a new absence", async () => {
+const timesheetPage: AppPage = {
+  id: "timesheet",
+  path: "/timesheet",
+  title: "Табель",
+  routes: ["timesheet.read", "timesheet.absences"],
+}
+
+test("an absence is recorded from the card without losing other edits", async () => {
   const user = userEvent.setup()
-  let current: Person = { ...technologist, status: "disabled" }
-  const sent = serve([peoplePage(managerRoutes)], base, (request) => {
+  let current: Person = technologist
+  const sent = serve([peoplePage(managerRoutes), timesheetPage], base, (request) => {
     if (isPeopleList(request)) return { body: [base, current] }
-    if (request.method !== "PATCH") return undefined
-    current = { ...current, ...(request.body as Partial<Person>) }
-    return { body: current }
+    if (request.method === "POST" && request.url.includes("/api/timesheet/absences")) {
+      if (!request.url.includes("preview")) current = { ...current, absence: "sick" }
+      return { body: { items: [], moved: [] } }
+    }
+    if (request.url.includes("/api/timesheet/")) return { body: [] }
   })
   await user.click(await screen.findByRole("button", { name: /Редагувати Рой/ }))
   const card = await screen.findByRole("dialog")
-  await user.click(within(card).getByRole("combobox", { name: "Стан" }))
-  await user.click(await screen.findByRole("option", { name: "Активний" }))
-  await user.click(within(card).getByRole("combobox", { name: "Сьогодні" }))
-  await user.click(await screen.findByRole("option", { name: "Відпустка" }))
-  await user.click(within(card).getByRole("button", { name: "Зберегти" }))
-  await waitFor(() =>
-    expect(sent.map((item) => item.body)).toEqual([{ status: "active" }, { absence: "vacation" }]),
+  fireEvent.change(within(card).getByLabelText("Ім’я"), { target: { value: "Олег" } })
+  await user.click(within(card).getByRole("button", { name: "Записати відсутність" }))
+  const form = await screen.findByRole("dialog", { name: "Записати відсутність" })
+  await user.click(within(form).getByRole("combobox", { name: "Причина" }))
+  await user.click(await screen.findByRole("option", { name: "Лікарняний" }))
+  await user.click(within(form).getByRole("button", { name: "Зберегти" }))
+
+  expect(await within(card).findByText("Лікарняний, ще не закрито")).toBeInTheDocument()
+  expect(within(card).getByLabelText("Ім’я")).toHaveValue("Олег")
+  expect(sent.map((item) => item.url.replace(/^.*\/api/, ""))).toEqual([
+    "/timesheet/absences?preview=true",
+    "/timesheet/absences",
+  ])
+  expect(sent[1].body).toMatchObject({ user_id: 3, kind: "sick", date_to: null })
+})
+
+test("without timesheet rights the card only shows the state", async () => {
+  const user = userEvent.setup()
+  const away: Person = { ...technologist, absence: "coming", absence_time: "14:00:00" }
+  serve([peoplePage(managerRoutes)], base, (request) =>
+    isPeopleList(request) ? { body: [base, away] } : undefined,
   )
+  await user.click(await screen.findByRole("button", { name: /Редагувати Рой/ }))
+  const card = await screen.findByRole("dialog")
+  expect(within(card).getByText("З 14:00")).toBeInTheDocument()
+  expect(within(card).queryByRole("button", { name: "Вийшов на роботу" })).not.toBeInTheDocument()
 })
 
 test("a person added before the list has loaded does not replace it", async () => {
@@ -257,9 +290,7 @@ test("a person added before the list has loaded does not replace it", async () =
     if (isPeopleList(request)) {
       listCalls += 1
       // Перший запит зависає: людину додають раніше, ніж приходить список.
-      return listCalls === 1
-        ? new Promise<Answer>(() => {})
-        : { body: [added, base, technologist] }
+      return listCalls === 1 ? new Promise<Answer>(() => {}) : { body: [added, base, technologist] }
     }
     if (request.method === "POST") return { status: 201, body: added }
   })
@@ -409,25 +440,28 @@ test("an executor's level is sent only when it was changed in the card", async (
 test.each([
   { stored: 3, expected: [{ role_id: 4 }, { name: "Олег" }] },
   { stored: null, expected: [{ role_id: 4 }, { name: "Олег", qualification_level: 5 }] },
-])("a new executor keeps the stored level $stored or must get one", async ({ stored, expected }) => {
-  const user = userEvent.setup()
-  const sent = servePatches({ ...technologist, qualification_level: stored })
-  await user.click(await screen.findByRole("button", { name: /Редагувати Рой/ }))
-  const card = await screen.findByRole("dialog")
-  fireEvent.change(within(card).getByLabelText("Ім’я"), { target: { value: "Олег" } })
-  await user.click(within(card).getByRole("combobox", { name: "Роль" }))
-  await user.click(await screen.findByRole("option", { name: "Виконавець" }))
-  await user.click(within(card).getByRole("button", { name: "Зберегти" }))
-  if (stored === null) {
-    expect(await within(card).findByText("Вкажіть рівень кваліфікації.")).toBeInTheDocument()
-    expect(sent).toEqual([])
-    await user.click(within(card).getByRole("combobox", { name: "Рівень кваліфікації" }))
-    await user.click(await screen.findByRole("option", { name: "5" }))
+])(
+  "a new executor keeps the stored level $stored or must get one",
+  async ({ stored, expected }) => {
+    const user = userEvent.setup()
+    const sent = servePatches({ ...technologist, qualification_level: stored })
+    await user.click(await screen.findByRole("button", { name: /Редагувати Рой/ }))
+    const card = await screen.findByRole("dialog")
+    fireEvent.change(within(card).getByLabelText("Ім’я"), { target: { value: "Олег" } })
+    await user.click(within(card).getByRole("combobox", { name: "Роль" }))
+    await user.click(await screen.findByRole("option", { name: "Виконавець" }))
     await user.click(within(card).getByRole("button", { name: "Зберегти" }))
-  }
-  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
-  expect(sent.map((item) => item.body)).toEqual(expected)
-})
+    if (stored === null) {
+      expect(await within(card).findByText("Вкажіть рівень кваліфікації.")).toBeInTheDocument()
+      expect(sent).toEqual([])
+      await user.click(within(card).getByRole("combobox", { name: "Рівень кваліфікації" }))
+      await user.click(await screen.findByRole("option", { name: "5" }))
+      await user.click(within(card).getByRole("button", { name: "Зберегти" }))
+    }
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
+    expect(sent.map((item) => item.body)).toEqual(expected)
+  },
+)
 
 test("the next user on the same tab does not see the previous user's people", async () => {
   const user = userEvent.setup()

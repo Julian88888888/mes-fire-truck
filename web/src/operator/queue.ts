@@ -1,4 +1,5 @@
 import { stepWorkMinutes } from "@/pages/order-time"
+import { idleLabel } from "@/tasks/stops"
 
 import type { GroupedRow, OperatorGroupId, OperatorKind, OperatorRow } from "./types"
 
@@ -53,7 +54,7 @@ export function classifyRow(row: OperatorRow, executorId: number, busy: boolean,
   }
   if (row.step_status === "in_progress" && row.taken_by_id === executorId) {
     if (row.broken) {
-      return { group: 1, kind: "break", statusText: "🔧 Поломка" }
+      return { group: 1, kind: "break", statusText: `🔧 ${idleLabel(row.stop_reason ?? "breakdown")}` }
     }
     return { group: 1, kind: "work", statusText: "● У роботі" }
   }
@@ -183,6 +184,11 @@ export function compactStatus(text: string) {
   const at = text.indexOf(marker)
   if (at < 0) return text
   return `${text.slice(0, at + marker.length)}${compactPeople(text.slice(at + marker.length).split(", "))}`
+}
+
+/** Поломку лагодять, решту причин просто усувають. */
+export function resumeLabel(row: { stop_reason?: string | null }) {
+  return (row.stop_reason ?? "breakdown") === "breakdown" ? "Полагоджено" : "Продовжити"
 }
 
 export function rowTone(kind: OperatorKind) {

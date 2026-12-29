@@ -1,9 +1,10 @@
 import { useQuery } from "@tanstack/react-query"
 
+import { absenceLabel } from "@/absence"
 import { apiJson, authHeaders } from "@/api/client"
 import type { AuditEvent, Role } from "@/types"
 
-import { absenceLabel, statusLabel } from "./people-list"
+import { statusLabel } from "./people-list"
 
 const fieldLabel: Record<string, string> = {
   surname: "Прізвище",
@@ -16,6 +17,8 @@ const fieldLabel: Record<string, string> = {
   role_id: "Роль",
   status: "Стан",
   absence: "Відсутність",
+  schedule: "Графік",
+  extra_work: "Додатковий час",
   qualification_level: "Рівень кваліфікації",
   operations: "Операції",
 }

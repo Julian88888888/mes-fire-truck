@@ -74,6 +74,7 @@
 }
 
 :root {
+  color-scheme: light;
   --background: #f6f6f4;
   --foreground: #1d1d1b;
   --card: #ffffff;
@@ -137,6 +138,7 @@
 }
 
 .dark {
+  color-scheme: dark;
   --background: #1c1c1a;
   --foreground: #ececea;
   --card: #262624;
@@ -200,6 +202,7 @@
 
 @media (prefers-color-scheme: dark) {
   :root:not(.light) {
+    color-scheme: dark;
     --background: #1c1c1a;
     --foreground: #ececea;
     --card: #262624;

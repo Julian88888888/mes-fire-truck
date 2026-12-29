@@ -1,3 +1,4 @@
+import { liveNow, type OrderLive } from "@/tasks/live"
 import type { components } from "@/api/schema"
 
 import { minutesBetween, stepWorkMinutes, stepWorkPace } from "./order-time"
@@ -215,7 +216,12 @@ export type AttentionItem = {
   orderNumber: string
 }
 
-export function attentionItems(orders: Order[], now = Date.now()): AttentionItem[] {
+/** Черга й простій рахуються в робочі години, тому беруться зі стану нарядів на сервері. */
+export function attentionItems(
+  orders: Order[],
+  now = Date.now(),
+  live?: Map<number, OrderLive>,
+): AttentionItem[] {
   const items: AttentionItem[] = []
   for (const order of orders) {
     if (order.qty_scrap > 0) {
@@ -236,6 +242,15 @@ export function attentionItems(orders: Order[], now = Date.now()): AttentionItem
         orderNumber: order.number,
       })
     }
+    const state = live?.get(order.id)
+    if (state?.now?.kind === "idle") {
+      items.push({
+        key: `${order.number}-stop`,
+        tone: "warn",
+        text: `${order.number} · ${liveNow(state, new Date(now))?.text}`,
+        orderNumber: order.number,
+      })
+    }
     for (const step of order.steps) {
       if (stepWorkPace(step, step.planned_minutes, now) === "late") {
         items.push({
@@ -248,7 +263,9 @@ export function attentionItems(orders: Order[], now = Date.now()): AttentionItem
       if (step.status === "assigned" && step.assigned_at) {
         const prev = order.steps.find((row) => row.step_no === step.step_no - 1)
         const from = prev?.finished_at ?? step.assigned_at
-        const wait = minutesBetween(from, new Date(now).toISOString())
+        const current = order.steps.find((row) => row.status !== "done" && row.status !== "skipped")
+        const queued = state?.now?.kind === "queue" && step === current ? state.now.minutes : null
+        const wait = state ? queued : minutesBetween(from, new Date(now).toISOString())
         if (wait != null && wait >= 30) {
           items.push({
             key: `${order.number}-wait-${step.step_no}`,

@@ -5,6 +5,7 @@ import { useForm, useWatch } from "react-hook-form"
 import { toast } from "sonner"
 import { z } from "zod"
 
+import { takesWork } from "@/absence"
 import { apiJson, authHeaders } from "@/api/client"
 import type { components } from "@/api/schema"
 import { Button } from "@/components/ui/button"
@@ -46,6 +47,7 @@ import {
   executorLabel,
   GROUP_TITLES,
   groupQueue,
+  resumeLabel,
   OPERATOR_STORAGE_KEY,
   queueSummary,
   rowTeamNames,
@@ -53,10 +55,15 @@ import {
 } from "@/operator/queue"
 import { printOperatorSheet } from "@/operator/print"
 import type { GroupedRow, OperatorExecutor, OperatorQueue } from "@/operator/types"
+import { hotShifts } from "@/tasks/live"
+import { idleLabel } from "@/tasks/stops"
 import { SCRAP_REASONS } from "@/tasks/types"
 import type { PageProps } from "@/types"
 
 import { PageHeading } from "./heading"
+import type { Shift } from "./shift-list"
+import { StopDialog } from "./stop-dialog"
+import { UrgentDialog } from "./urgent-dialog"
 import "./operator.css"
 
 const finishSchema = z
@@ -89,6 +96,9 @@ export function OperatorPage({ token, page }: PageProps) {
   const [movingId, setMovingId] = useState<number | null>(null)
   const [movedId, setMovedId] = useState<number | null>(null)
   const [finishRow, setFinishRow] = useState<GroupedRow | null>(null)
+  const [stopping, setStopping] = useState<GroupedRow | null>(null)
+  const [interrupting, setInterrupting] = useState<GroupedRow | null>(null)
+  const [hotPreview, setHotPreview] = useState<{ row: GroupedRow; shifts: Shift[] } | null>(null)
   const [now, setNow] = useState(() => Date.now())
   const drag = useRef<{ stepId: number; group: number; target: number | null; after: boolean } | null>(
     null,
@@ -442,16 +452,25 @@ export function OperatorPage({ token, page }: PageProps) {
                     }
                     onRepair={() =>
                       action.mutate(async () => {
-                        await apiJson(`/api/order-steps/${row.step_id}/repair`, {
+                        await apiJson(`/api/order-steps/${row.step_id}/resume`, {
                           method: "POST",
                           headers: authHeaders(token),
                         })
                         setMenuKey(null)
-                        setMessage(`Полагоджено: ${row.part_name}`)
+                        setMessage(`${resumeLabel(row)}: ${row.part_name}`)
                       })
                     }
+                    onStop={() => setStopping(row)}
+                    onInterrupt={() => setInterrupting(row)}
                     onHot={() =>
                       action.mutate(async () => {
+                        if (!row.hot && row.launched) {
+                          const shifts = await hotShifts(token, row.order_id)
+                          if (shifts.length > 0) {
+                            setHotPreview({ row, shifts })
+                            return
+                          }
+                        }
                         await apiJson(`/api/orders/${row.order_id}`, {
                           method: "PATCH",
                           headers,
@@ -479,6 +498,67 @@ export function OperatorPage({ token, page }: PageProps) {
           </Table>
         </div>
       )}
+      {stopping ? (
+        <StopDialog
+          target={stopping.part_name}
+          busy={action.isPending}
+          onStop={(reason) =>
+            action.mutate(async () => {
+              await apiJson(`/api/order-steps/${stopping.step_id}/stop`, {
+                method: "POST",
+                headers,
+                body: JSON.stringify({ reason }),
+              })
+              setStopping(null)
+              setMenuKey(null)
+              setMessage(`Зупинено: ${stopping.part_name}`)
+            })
+          }
+          onClose={() => setStopping(null)}
+        />
+      ) : null}
+      {hotPreview ? (
+        <UrgentDialog
+          title="Зробити терміново?"
+          text={`${hotPreview.row.part_name} піде першою в черзі. Розпочату роботу це не перериває.`}
+          confirm="Терміново"
+          shifts={hotPreview.shifts}
+          busy={action.isPending}
+          onConfirm={() =>
+            action.mutate(async () => {
+              await apiJson(`/api/orders/${hotPreview.row.order_id}`, {
+                method: "PATCH",
+                headers,
+                body: JSON.stringify({ hot: true }),
+              })
+              setHotPreview(null)
+              setMenuKey(null)
+              setMessage(`Терміново: ${hotPreview.row.part_name}`)
+            })
+          }
+          onClose={() => setHotPreview(null)}
+        />
+      ) : null}
+      {interrupting ? (
+        <UrgentDialog
+          title="Перервати поточну роботу?"
+          text={`${interrupting.part_name} почнеться зараз. Поточна робота зупиниться, її час збережеться, і людина повернеться до неї після термінової.`}
+          confirm="Перервати зараз"
+          busy={action.isPending}
+          onConfirm={() =>
+            action.mutate(async () => {
+              await apiJson(`/api/order-steps/${interrupting.step_id}/start-now`, {
+                method: "POST",
+                headers: authHeaders(token),
+              })
+              setInterrupting(null)
+              setMenuKey(null)
+              setMessage(`Почато терміново: ${interrupting.part_name}`)
+            })
+          }
+          onClose={() => setInterrupting(null)}
+        />
+      ) : null}
       <Dialog open={finishRow !== null} onOpenChange={(open) => !open && setFinishRow(null)}>
         <DialogContent className="operator-dialog">
           <DialogHeader>
@@ -614,6 +694,8 @@ function OperatorRows({
   onDone,
   onRelease,
   onRepair,
+  onStop,
+  onInterrupt,
   onHot,
   onHandoff,
 }: {
@@ -637,6 +719,8 @@ function OperatorRows({
   onDone: () => void
   onRelease: () => void
   onRepair: () => void
+  onStop: () => void
+  onInterrupt: () => void
   onHot: () => void
   onHandoff: (id: number, name: string) => void
 }) {
@@ -658,7 +742,7 @@ function OperatorRows({
       const people = await apiJson<StepCandidate[]>(`/api/order-steps/${row.step_id}/candidates`, {
         headers: authHeaders(token),
       })
-      setReceivers(people.filter((person) => person.absence === "none" && person.can_assign))
+      setReceivers(people.filter((person) => takesWork(person.absence) && person.can_assign))
       setReceiversReady(true)
     } catch (error) {
       setReceiversFailed(true)
@@ -770,10 +854,10 @@ function OperatorRows({
               size="xs"
               className="operator-repair"
               disabled={pending}
-              aria-label={`Полагоджено: ${row.part_name}`}
+              aria-label={`${resumeLabel(row)}: ${row.part_name}`}
               onClick={onRepair}
             >
-              Полагоджено
+              {resumeLabel(row)}
             </Button>
           ) : (
             <span className="operator-clip">{statusText}</span>
@@ -781,6 +865,9 @@ function OperatorRows({
         </TableCell>
         <TableCell className="operator-actions">
           <div className="operator-row-actions">
+            {row.kind === "break" ? (
+              <span className="operator-clip text-xs">{idleLabel(row.stop_reason ?? "breakdown")}</span>
+            ) : null}
             {canGive ? (
               <Select
                 disabled={pending || (receiversReady && receivers.length === 0)}
@@ -861,10 +948,18 @@ function OperatorRows({
                   >
                     ✓ Зроблено
                   </Button>
+                  <Button type="button" variant="outline" disabled={pending} onClick={onStop}>
+                    Зупинити
+                  </Button>
                   <Button type="button" variant="outline" disabled={pending} onClick={onRelease}>
                     Зняти з роботи
                   </Button>
                 </>
+              ) : null}
+              {row.kind === "busy" && row.hot ? (
+                <Button type="button" variant="outline" disabled={pending} onClick={onInterrupt}>
+                  Перервати зараз
+                </Button>
               ) : null}
               {row.kind === "break" ? (
                 <>
@@ -875,7 +970,7 @@ function OperatorRows({
                     disabled={pending}
                     onClick={onRepair}
                   >
-                    Полагоджено
+                    {resumeLabel(row)}
                   </Button>
                   <Button type="button" variant="outline" disabled={pending} onClick={onRelease}>
                     Зняти з роботи

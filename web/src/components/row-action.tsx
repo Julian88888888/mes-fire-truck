@@ -1,4 +1,14 @@
-import { History, Pencil, Power, PowerOff, Trash2, type LucideIcon } from "lucide-react"
+import {
+  Check,
+  FileText,
+  History,
+  Pencil,
+  Power,
+  PowerOff,
+  Trash2,
+  Undo2,
+  type LucideIcon,
+} from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 
@@ -7,6 +17,9 @@ const actions = {
   edit: { label: "Редагувати", icon: Pencil },
   disable: { label: "Вимкнути", icon: PowerOff },
   enable: { label: "Увімкнути", icon: Power },
+  approve: { label: "Погодити", icon: Check },
+  reopen: { label: "Повернути в чернетки", icon: Undo2 },
+  memo: { label: "Службова у Word", icon: FileText },
   delete: { label: "Видалити", icon: Trash2 },
 } satisfies Record<string, { label: string; icon: LucideIcon }>
 

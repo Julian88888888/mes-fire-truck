@@ -3,6 +3,7 @@ import { Link } from "react-router-dom"
 import {
   BookOpen,
   Box,
+  CalendarDays,
   ClipboardList,
   Factory,
   IdCard,
@@ -63,6 +64,7 @@ const pageIcons: Record<string, LucideIcon> = {
   operator: ClipboardList,
   accounting: BookOpen,
   overview: LayoutDashboard,
+  timesheet: CalendarDays,
   "parts-import": Upload,
 }
 
