@@ -327,3 +327,116 @@ async def test_performer_asks_for_an_evening(client, admin, at) -> None:
     stranger = await login(client, "DISPA2")
     refused = await client.post("/api/me/extra", headers=stranger, json={"until": "19:00"})
     assert refused.status_code == 403
+
+
+async def test_clock_goes_on_after_a_cancelled_long_vacation(client, admin, at) -> None:
+    person = await worker(client, admin, "Бойко", 60)
+    order = await launch(client, admin)
+    await take_step(client, admin, order["steps"][0]["id"])
+    await at(28, 17, 30)
+    made = await absent(client, admin, person["id"], "vacation", "2026-12-29", "2027-01-25")
+    absence_id = made.json()["items"][0]["id"]
+    url = f"/api/timesheet/absences/{absence_id}"
+    assert (await client.delete(url, headers=admin)).status_code in {200, 204}
+    await at(29, 10)
+    # Понеділок з 9:00: 390 хв, вівторок 8:00–10:00: 120 хв.
+    step = await step_of(client, admin, order)
+    assert step["clock_started_at"] is not None
+    assert await spent(client, admin, order) == 510
+
+
+async def test_leaving_early_does_not_block_approved_weekend_work(client, admin, at) -> None:
+    person = await worker(client, admin, "Бойко", 61)
+    order = await launch(client, admin)
+    friday, saturday = "2026-12-25", "2026-12-26"
+    left = await absent(
+        client, admin, person["id"], "unpaid", friday, friday, work_from="08:00", work_to="14:00"
+    )
+    assert left.status_code == 200, left.text
+    body = {"user_ids": [person["id"]], "work_date": saturday}
+    body |= {"start_time": "08:00", "end_time": "15:00"}
+    await client.post("/api/timesheet/extra", headers=admin, json=body)
+    row = (await client.get("/api/timesheet/extra", headers=admin)).json()[0]
+    status = {"ids": [row["id"]], "status": "approved"}
+    await client.put("/api/timesheet/extra/status", headers=admin, json=status)
+    step_id = order["steps"][0]["id"]
+    await at(25, 15)
+    assert (await post(client, admin, step_id, "start")).status_code == 422
+    await at(26, 9)
+    assert (await post(client, admin, step_id, "start")).status_code == 200
+    await at(26, 10)
+    assert await spent(client, admin, order) == 60
+
+
+async def test_pause_stays_a_pause_when_the_person_falls_ill(client, admin, at) -> None:
+    person = await worker(client, admin, "Бойко", 62)
+    await worker(client, admin, "Рой", 63)
+    order = await launch(client, admin)
+    await take_step(client, admin, order["steps"][0]["id"])
+    await at(28, 10)
+    url = f"/api/orders/{order['id']}"
+    await client.patch(url, headers=admin, json={"status": "paused"})
+    await absent(client, admin, person["id"], "sick", MONDAY)
+    await at(28, 11, 15)
+    total = (await order_time(client, admin, order))["total"]
+    assert total["idle_reasons"] == {"pause": 60}
+    assert (total["queue_minutes"], total["work_minutes"]) == (0, 60)
+    await client.patch(url, headers=admin, json={"status": "in_progress"})
+    step = await step_of(client, admin, order)
+    assert (step["status"], step["broken"]) == ("assigned", False)
+
+
+@pytest.mark.parametrize("move", ["sick", "assign"])
+async def test_blocker_stays_when_the_person_changes(client, admin, at, move) -> None:
+    first = await worker(client, admin, "Бойко", 64)
+    second = await worker(client, admin, "Рой", 65)
+    order = await launch(client, admin)
+    step_id = order["steps"][0]["id"]
+    owner = (await step_of(client, admin, order))["assignee_id"]
+    other = second["id"] if owner == first["id"] else first["id"]
+    await take_step(client, admin, step_id)
+    await post(client, admin, step_id, "stop", reason="no_material")
+    if move == "sick":
+        await absent(client, admin, owner, "sick", MONDAY)
+    else:
+        assert (await post(client, admin, step_id, "assign", user_id=other)).status_code == 200
+    step = await step_of(client, admin, order)
+    assert (step["assignee_id"], step["broken"]) == (other, True)
+    assert step["stop_reason"] == "no_material"
+    assert (await post(client, admin, step_id, "start")).status_code == 422
+    # Перешкоду усунули, але нова людина ще має взяти операцію сама.
+    assert (await post(client, admin, step_id, "resume")).status_code == 200
+    assert (await step_of(client, admin, order))["status"] == "assigned"
+    await take_step(client, admin, step_id)
+
+
+@pytest.mark.parametrize("action", ["stop", "pause"])
+async def test_undo_cannot_give_two_works_at_once(client, admin, at, action) -> None:
+    await worker(client, admin, "Бойко", 66)
+    first = await launch(client, admin)
+    second = await launch(client, admin, code="ST-02")
+    first_id, second_id = (row["steps"][0]["id"] for row in (first, second))
+    await take_step(client, admin, first_id)
+    if action == "stop":
+        await post(client, admin, first_id, "stop", reason="no_tool")
+    else:
+        body = {"status": "paused"}
+        await client.patch(f"/api/orders/{first['id']}", headers=admin, json=body)
+    insert_user(
+        surname="Майстер",
+        name="Перший",
+        phone="+380501110066",
+        role_id=role_id_of("master_1"),
+        employee_code="MASTER66",
+    )
+    other = await login(client, "MASTER66")
+    await take_step(client, other, second_id)
+    refused = await client.post("/api/operator/undo", headers=admin)
+    assert refused.status_code == 422
+    assert "іншу роботу" in refused.json()["detail"]
+    if action == "stop":
+        assert (await step_of(client, admin, first))["broken"] is True
+    # Коли людина звільнилася, ту саму дію вже можна скасувати.
+    await post(client, other, second_id, "stop", reason="no_tool")
+    assert (await client.post("/api/operator/undo", headers=admin)).status_code == 200
+    assert (await step_of(client, admin, first))["broken"] is False

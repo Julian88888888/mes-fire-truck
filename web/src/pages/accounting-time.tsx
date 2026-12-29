@@ -110,6 +110,9 @@ export function TimeReport({ token }: { token: string }) {
           <DataTable columns={operationColumns} data={report.operations} emptyMessage={empty} />
         )}
       </QueryCard>
+      <p className="text-muted-foreground text-sm">
+        Якщо операцію передали іншому, увесь її час записано останньому виконавцю.
+      </p>
       <QueryCard query={query}>
         {(report) => (
           <DataTable columns={peopleColumns} data={report.people} emptyMessage={empty} />

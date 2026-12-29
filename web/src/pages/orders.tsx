@@ -183,6 +183,9 @@ export function OrdersPage({ token, page }: PageProps) {
 
   const ordersQuery = useQuery({
     queryKey: ["orders", "cards"],
+    // На сервері лічильник стає на перерву, тож відкрита сторінка має про це дізнатися.
+    refetchInterval: 60_000,
+    refetchOnWindowFocus: true,
     queryFn: () => fetchAllOrders(token),
   })
   const partsQuery = useQuery({

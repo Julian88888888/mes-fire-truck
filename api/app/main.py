@@ -372,6 +372,8 @@ async def update_user(
 ) -> UserOut:
     fields = payload.model_fields_set
     can_manage_admins = manages_admins(current)
+    # Замок розподілу завжди перший: фонове оновлення бере його, а вже потім рядки людей.
+    await lock_dispatch(session)
     # Блокуємо рядок, щоб людину не зробили адміном між перевіркою і збереженням.
     # populate_existing: власну картку вже прочитано під час входу, до блокування.
     user = await session.get(

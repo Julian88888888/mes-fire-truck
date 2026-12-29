@@ -1165,6 +1165,7 @@ async def set_schedule_status(
     session: AsyncSession = Depends(get_session),
     current: User = Depends(require_route("timesheet.schedules")),
 ) -> ScheduleOut:
+    await lock_dispatch(session)
     schedule = await _schedule_or_404(session, schedule_id)
     if schedule.is_default and not payload.is_active:
         raise bad("Основний графік вимкнути не можна.")

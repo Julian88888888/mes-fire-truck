@@ -32,7 +32,6 @@ async def recent_calendar(
         now.date() - timedelta(days=LOOK_BACK_DAYS),
         now.date(),
         user_ids=user_ids,
-        with_extra=False,
     )
 
 

@@ -13,6 +13,7 @@ from app.forecast import Forecast, build_forecast, rank, seconds_left
 from app.models import Order, OrderStep, User
 from app.orders import _person_name
 from app.schemas import PerformerQueueOut, PerformerTaskOut
+from app.shared import shared
 from app.stepclock import STOP_LABEL, current_stop
 
 router = APIRouter()
@@ -94,8 +95,14 @@ def _soon_urgent(
     return 0, f"Скоро звільниться термінова {name}. Уточніть у майстра, чи починати довгу роботу."
 
 
-async def performer_queue(session: AsyncSession, person: User) -> PerformerQueueOut:
-    forecast = await build_forecast(session)
+async def performer_queue(
+    session: AsyncSession, person: User, *, fresh: bool = False
+) -> PerformerQueueOut:
+    """`fresh` — для запиту, який сам змінює дані: спільний прогноз йому не підходить."""
+    if fresh:
+        forecast = await build_forecast(session)
+    else:
+        forecast = await shared("forecast", lambda: build_forecast(session))
     now = clock.now()
     kind = forecast.calendar.kind_at(person.id, now)
     result = PerformerQueueOut(

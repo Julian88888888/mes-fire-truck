@@ -79,6 +79,7 @@ from app.stepclock import (
     current_stop,
     drop_work,
     freeze_clock,
+    keep_blocked,
     open_stop,
     settle_clocks,
     start_clock,
@@ -805,19 +806,23 @@ async def redispatch(session: AsyncSession) -> None:
     loads = _load_map(await _open_minutes(session))
     shop = {person.id: person for person in people}
     for order in orders:
+        blocked = []
         for step in order.steps:
             if step.status == "in_progress":
                 assignee = step.assignee
                 current = shop.get(step.assignee_id) if step.assignee_id is not None else None
                 unfit = assignee is None or not _person_fits_step(current, order, step)
                 if unfit:
-                    await drop_work(session, step, _now())
+                    if await drop_work(session, step, _now(), new_person=True):
+                        blocked.append(step)
                     step.assignee_id = None
                     step.assignee = None
         note = await designate_order(
             session, order, loads=loads, people=people, planner=planner
         )
         order.dispatch_note = _clip_dispatch_note(note)
+        for step in blocked:
+            keep_blocked(step)
         await session.flush()
         if order.status == "in_progress":
             current = _current_step(order)
@@ -825,6 +830,8 @@ async def redispatch(session: AsyncSession) -> None:
                 await open_step(session, current, current.qty_in or _qty_current(order))
             await _auto_finish_cutting(session, order)
         loads = _load_map(await _open_minutes(session))
+    # Термінову могли щойно зняти з людини, яка заради неї перервала роботу.
+    await end_urgent(session)
 
 
 async def end_urgent(session: AsyncSession) -> None:
@@ -852,7 +859,7 @@ async def end_urgent(session: AsyncSession) -> None:
 async def _wait_again(session: AsyncSession, step: OrderStep, now: datetime) -> None:
     """Перешкоди вже немає, але людина ще не взялася: розпочата операція чекає в черзі."""
     step.broken = False
-    step.status = "assigned"
+    step.status = "assigned" if step.assignee_id is not None else "queued"
     await open_stop(session, step, RELEASED, now)
 
 
@@ -1236,7 +1243,8 @@ async def patch_order(
         for step in order.steps:
             stop = current_stop(step)
             if stop is not None and stop.reason == "pause":
-                if step.status != "in_progress" and step.started_at is not None:
+                begun = step.started_at is not None or step.spent_minutes or step.spent_seconds
+                if step.status != "in_progress" and begun:
                     await open_stop(session, step, RELEASED, now)
                 else:
                     close_stop(step, now)
@@ -1290,6 +1298,7 @@ async def delete_order(
     await session.flush()
     if allows(current.role.code, "operator.undo"):
         await seal_deleted_undo(session, current, order_id)
+    await end_urgent(session)
     await session.commit()
 
 
@@ -1350,7 +1359,7 @@ async def assign_manually(
     receiver = shop.get(person.id)
     if receiver is None or not receiver.family_ok(step.operation_name):
         raise HTTPException(status_code=422, detail="Людина не виконує цю операцію.")
-    if step.status == "in_progress" and person.id != step.assignee_id:
+    if step.status == "in_progress" and not step.broken and person.id != step.assignee_id:
         busy = await _busy_in_progress_step(session, person.id, except_step_id=step.id)
         if busy is not None:
             raise HTTPException(status_code=422, detail="У людини вже є операція у роботі.")
@@ -1358,9 +1367,12 @@ async def assign_manually(
     previous_id = step.assignee_id
     now = _now()
     _include_on_step(step, person.id)
+    blocked = False
     if step.status == "in_progress" and person.id != previous_id:
-        await drop_work(session, step, now)
+        blocked = await drop_work(session, step, now, new_person=True)
     _put_assignee(step, person)
+    if blocked:
+        keep_blocked(step)
     if old and _person_name(person) != old:
         step.order.last_handoff_step_no = step.step_no
         step.order.last_handoff_from = old
@@ -1378,6 +1390,8 @@ async def assign_manually(
         old_value=old,
         new_value=_person_name(person),
     )
+    await session.flush()
+    await end_urgent(session)
     await _seal_undo(session, current, step.order_id)
     await session.commit()
     return to_order(await _order_or_404(session, step.order_id), with_steps=True)
@@ -1476,7 +1490,7 @@ async def _check_turn(session: AsyncSession, step: OrderStep, current: User, not
     """Виконавець бере запропоновану роботу або каже, чому іншу."""
     from app.performer import performer_queue
 
-    offered = (await performer_queue(session, current)).next
+    offered = (await performer_queue(session, current, fresh=True)).next
     if offered is None or offered.step_id == step.id:
         return
     if not note:
@@ -1795,7 +1809,8 @@ async def _resume(session: AsyncSession, step_id: int, current: User) -> OrderOu
     busy = None
     if step.assignee_id is not None:
         busy = await _busy_in_progress_step(session, step.assignee_id, except_step_id=step.id)
-    if busy is not None:
+    if busy is not None or step.started_at is None:
+        # Людина зайнята або ще не бралася за цю операцію.
         await _wait_again(session, step, now)
     else:
         close_stop(step, now)

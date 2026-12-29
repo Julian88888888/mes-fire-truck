@@ -292,6 +292,9 @@ export function AccountingPage({ token, page }: PageProps) {
 
   const allOrdersQuery = useQuery({
     queryKey: ["accounting-all"],
+    // На сервері лічильник стає на перерву, тож відкрита сторінка має про це дізнатися.
+    refetchInterval: 60_000,
+    refetchOnWindowFocus: true,
     queryFn: () => fetchAllOrders(token),
   })
   const ordersQuery = useQuery({

@@ -27,6 +27,7 @@ from tests.helpers import insert_user
 
 get_settings.cache_clear()
 
+from app import shared
 from app.main import app
 from app.shopcal import Calendar, at_minute
 from app.worktime import DAY_END
@@ -80,6 +81,8 @@ def _reset_operations(connection: psycopg.Connection) -> None:
 
 @pytest.fixture(autouse=True)
 def clean_users() -> None:
+    # База очищується повз сесію, тому спільний прогноз треба забути вручну.
+    shared.forget()
     url = get_settings().alembic_database_url.replace("+psycopg", "", 1)
     with psycopg.connect(url, autocommit=True) as connection:
         connection.execute("TRUNCATE users RESTART IDENTITY CASCADE")

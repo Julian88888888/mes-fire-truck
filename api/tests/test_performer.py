@@ -218,3 +218,50 @@ async def test_master_choice_survives_the_hot_mark(client, admin, at) -> None:
     assert moved.status_code == 200, moved.text
     await hot(client, admin, urgent)
     assert (await step_of(client, admin, urgent))["assignee_id"] == owner
+
+
+@pytest.mark.parametrize("action", ["delete", "assign"])
+async def test_interrupted_work_returns_when_the_urgent_goes_away(
+    client, admin, at, action
+) -> None:
+    person = await worker(client, admin, "Бойко", 60)
+    mine = await login(client, person["employee_code"])
+    usual = await launch(client, admin, code="PX-01")
+    urgent = await launch(client, admin, code="PX-02")
+    await take_step(client, mine, usual["steps"][0]["id"])
+    await hot(client, admin, urgent)
+    urgent_id = urgent["steps"][0]["id"]
+    assert (await post(client, admin, urgent_id, "start-now")).status_code == 200
+    if action == "delete":
+        url = f"/api/orders/{urgent['id']}"
+        assert (await client.delete(url, headers=admin)).status_code == 204
+    else:
+        other = await worker(client, admin, "Рой", 61)
+        moved = await post(client, admin, urgent_id, "assign", user_id=other["id"])
+        assert moved.status_code == 200, moved.text
+    result = await queue(client, mine)
+    assert result["next"]["order_number"] == usual["number"]
+    assert result["blocked"] == []
+
+
+async def test_forecast_is_shared_until_something_changes(client, admin, at, monkeypatch) -> None:
+    from app import performer
+
+    built = []
+    build = performer.build_forecast
+
+    async def counted(session):
+        built.append(1)
+        return await build(session)
+
+    monkeypatch.setattr(performer, "build_forecast", counted)
+    person = await worker(client, admin, "Бойко", 62)
+    mine = await login(client, person["employee_code"])
+    order = await launch(client, admin)
+    await queue(client, mine)
+    await queue(client, mine)
+    assert len(built) == 1
+    # Після зміни відповідь одразу нова, а не через кілька секунд.
+    await post(client, admin, order["steps"][0]["id"], "start")
+    assert (await queue(client, mine))["now"]["order_number"] == order["number"]
+    assert len(built) == 2

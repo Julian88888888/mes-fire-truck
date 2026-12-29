@@ -1,7 +1,7 @@
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -281,16 +281,40 @@ async def save_operator_queue_order(
     return visible
 
 
+async def _doubly_busy(session: AsyncSession) -> set[int]:
+    """Хто виконує більше однієї операції одразу."""
+    return set(
+        await session.scalars(
+            select(OrderStep.assignee_id)
+            .join(Order, Order.id == OrderStep.order_id)
+            .where(
+                Order.status == "in_progress",
+                OrderStep.status == "in_progress",
+                OrderStep.broken.is_(False),
+                OrderStep.assignee_id.is_not(None),
+            )
+            .group_by(OrderStep.assignee_id)
+            .having(func.count() > 1)
+        )
+    )
+
+
 @router.post("/api/operator/undo")
 async def undo_operator_action(
     session: AsyncSession = Depends(get_session),
     current: User = Depends(require_route("operator.undo")),
 ) -> dict[str, bool]:
     await lock_dispatch(session)
+    before = await _doubly_busy(session)
     restored = await pop_undo(session, current)
     if not restored:
         raise HTTPException(status_code=422, detail="Немає дії для скасування.")
     await session.flush()
+    if await _doubly_busy(session) - before:
+        raise HTTPException(
+            status_code=422,
+            detail="Людина вже взяла іншу роботу. Спершу зупиніть її, тоді скасуйте дію.",
+        )
     await end_urgent(session)
     await settle_clocks(session)
     await session.commit()

@@ -129,6 +129,9 @@ export function OperatorPage({ token, page }: PageProps) {
   const queueQuery = useQuery({
     queryKey: ["operator-queue", selectedId],
     enabled: selectedId != null,
+    // На сервері лічильник стає на перерву, тож відкрита сторінка має про це дізнатися.
+    refetchInterval: 60_000,
+    refetchOnWindowFocus: true,
     queryFn: () =>
       apiJson<OperatorQueue>(`/api/operator/queue?executor_id=${selectedId}`, {
         headers: authHeaders(token),

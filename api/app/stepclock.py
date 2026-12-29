@@ -12,6 +12,7 @@ from datetime import date, datetime, timedelta
 
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app import clock
 from app.dispatch import PRESENT
@@ -20,6 +21,8 @@ from app.shopcal import Calendar, at_minute, load_calendar, shop_day
 from app.worktime import DAY_END
 
 RELEASED = "released"
+# Перешкода самої роботи: зі зміною людини вона не зникає.
+BLOCKERS = ("breakdown", "no_material", "no_tool", "drawing")
 STOP_LABEL = {
     "breakdown": "Поломка",
     "no_material": "Немає матеріалу",
@@ -85,16 +88,21 @@ async def settle_clocks(session: AsyncSession) -> None:
         await session.scalars(
             select(OrderStep)
             .join(Order, Order.id == OrderStep.order_id)
+            .options(selectinload(OrderStep.assignee))
             .where(
                 Order.status == "in_progress",
                 OrderStep.status == "in_progress",
-                OrderStep.clock_started_at.is_not(None),
+                or_(OrderStep.clock_started_at.is_not(None), OrderStep.broken.is_(False)),
             )
         )
     )
+    now = clock.now()
+    for step in steps:
+        # Лічильник міг стати, бо робочого часу попереду не було; тепер він міг з'явитися.
+        start_clock(step, now)
+    steps = [step for step in steps if step.clock_started_at is not None]
     if not steps:
         return
-    now = clock.now()
     first = min(now, *(step.clock_started_at for step in steps))
     calendar = await load_calendar(
         session,
@@ -131,13 +139,29 @@ async def open_stop(
     step.stops.append(OrderStepStop(reason=reason, started_at=now, stopped_by=actor_id))
 
 
-async def drop_work(session: AsyncSession, step: OrderStep, now: datetime) -> None:
-    """Операцію зняли з роботи: час зберігається, а далі вона знову чекає в черзі."""
+async def drop_work(
+    session: AsyncSession, step: OrderStep, now: datetime, *, new_person: bool = False
+) -> bool:
+    """Операцію зняли з роботи: час зберігається, а далі вона знову чекає в черзі.
+
+    Якщо змінюється лише людина, пауза й перешкода лишаються. True — нова людина теж не може
+    почати: після призначення операцію треба знову позначити зупиненою через `keep_blocked`.
+    """
     freeze_clock(step, now)
     step.status = "assigned"
     step.started_at = None
     step.broken = False
+    stop = current_stop(step)
+    if new_person and stop is not None and stop.reason in (*BLOCKERS, "pause"):
+        return stop.reason in BLOCKERS
     await open_stop(session, step, RELEASED, now)
+    return False
+
+
+def keep_blocked(step: OrderStep) -> None:
+    """Перешкода лишилася, але нова людина операцію ще не починала."""
+    step.status = "in_progress"
+    step.broken = True
 
 
 async def credit_day(

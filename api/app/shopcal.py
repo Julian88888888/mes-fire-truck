@@ -218,6 +218,10 @@ class Calendar:
         """Найближчий робочий момент, зокрема зараз."""
         return self.add_work(user_id, moment, 0)
 
+    def extra_starts(self, user_id: int, day: date) -> list[int]:
+        rows = self.extra.get((user_id, day), [])
+        return [minutes_of(row.start_time) for row in rows if row.status == "approved"]
+
     def state(self, user_id: int, now: datetime) -> tuple[str, Absence | None]:
         """Стан зараз і запис, через який людини немає."""
         today = now.date()
@@ -230,12 +234,15 @@ class Calendar:
         shift = self.shift(user_id, today)
         if shift is not None and minute >= shift.start:
             return PRESENT, None
+        # Погоджений додатковий час у вихідний — теж робота, на яку людина повертається.
+        if any(start <= minute for start in self.extra_starts(user_id, today)):
+            return PRESENT, None
         for back in range(1, LOOK_BACK_DAYS):
             day = today - timedelta(days=back)
             for row in self.away_rows(user_id, day):
                 if row.time_from is not None and row.time_to is None:
                     return "left", row
-            if self.shift(user_id, day) is not None:
+            if self.shift(user_id, day) is not None or self.extra_starts(user_id, day):
                 break
         return PRESENT, None
 

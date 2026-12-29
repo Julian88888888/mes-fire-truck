@@ -28,6 +28,7 @@ from app.schemas import (
     TimeSegmentOut,
     TimeTotalOut,
 )
+from app.shared import shared
 from app.shopcal import Calendar, at_minute, load_calendar, shop_day
 from app.stepclock import RELEASED, clock_seconds, current_stop
 
@@ -109,7 +110,11 @@ def totals(segments: list[Segment], step: OrderStep | None = None, now: datetime
         kinds[row.kind] += row.seconds
         if row.reason is not None:
             reasons[row.reason] += row.seconds
-    if step is not None and now is not None and any(row.reason == RELEASED for row in step.stops):
+    if (
+        step is not None
+        and now is not None
+        and (step.started_at is None or any(row.reason == RELEASED for row in step.stops))
+    ):
         # Після «зняти з роботи» початок попередньої спроби не зберігається, але час — так.
         lost = min(max(0, clock_seconds(step, now) - kinds["work"]), kinds["queue"])
         kinds["work"] += lost
@@ -207,6 +212,10 @@ async def live_orders(
     _: User = Depends(require_route("orders.list")),
 ) -> list[OrderLiveOut]:
     """Стан відкритих нарядів саме зараз і дата готовності."""
+    return await shared("orders.live", lambda: _live(session))
+
+
+async def _live(session: AsyncSession) -> list[OrderLiveOut]:
     now = clock.now()
     orders = await open_orders(session)
     if not orders:
