@@ -126,9 +126,9 @@ beforeEach(() => {
 test("sections page shows masters and sends only what was changed", async () => {
   const user = userEvent.setup()
   const sent = serve(sectionsPage)
-  const free = await screen.findByRole("row", { name: /Складальна/ })
+  const free = await screen.findByRole("article", { name: "Складальна" })
   expect(within(free).getByText("Без майстра")).toBeInTheDocument()
-  expect(screen.getByRole("row", { name: /Механічна/ })).toHaveTextContent("Коваль Степан")
+  expect(screen.getByRole("article", { name: "Механічна" })).toHaveTextContent("Коваль Степан")
   expect(screen.queryByRole("button", { name: "Видалити Механічна" })).not.toBeInTheDocument()
 
   await user.click(screen.getByRole("button", { name: "Редагувати Складальна" }))

@@ -1,12 +1,18 @@
-import { keepPreviousData, useQuery } from "@tanstack/react-query"
-import { FormEvent, useState } from "react"
+import { useState } from "react"
+import { zodResolver } from "@hookform/resolvers/zod"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { type ColumnDef } from "@tanstack/react-table"
+import { ArrowDown, ArrowUp, CircleCheck, CopyCheck, Plus, PowerOff, Search } from "lucide-react"
+import { useForm, useWatch } from "react-hook-form"
+import { toast } from "sonner"
+import { z } from "zod"
 
-import { apiJson, authHeaders as readHeaders } from "@/api/client"
-import { queryClient } from "@/api/query-client"
+import { apiJson, authHeaders } from "@/api/client"
+import type { components } from "@/api/schema"
 import { RowAction } from "@/components/row-action"
-import { Badge } from "@/components/ui/badge"
+import { tintClass } from "@/components/tint"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent } from "@/components/ui/card"
+import { DataTable } from "@/components/ui/data-table"
 import {
   Dialog,
   DialogContent,
@@ -15,8 +21,16 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import {
+  Form,
+  FormControl,
+  FormField,
+  FormItem,
+  FormLabel,
+  FormMessage,
+} from "@/components/ui/form"
 import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group"
 import {
   Select,
   SelectContent,
@@ -24,142 +38,309 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table"
 import { Textarea } from "@/components/ui/textarea"
-import { TextField } from "@/fields"
-import type { Operation, PageProps } from "@/types"
+import { IconTile, TintBadge } from "@/components/visuals"
+import { cn } from "@/lib/utils"
+import type { PageProps } from "@/types"
 
 import { PageHeading } from "./heading"
+import {
+  groupByOperation,
+  operationGroup,
+  similarKey,
+  similarNames,
+  type OperationGroupId,
+} from "./operation-groups"
+import { QueryCard } from "./query-card"
 
+type Operation = components["schemas"]["OperationOut"]
 type SortKey = "code" | "name"
+type StateFilter = "true" | "false" | "all"
 
-function authHeaders(token: string) {
-  return { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }
-}
+const formSchema = z.object({
+  name: z.string().trim().min(1, "Вкажіть назву."),
+  description: z.string(),
+  isActive: z.boolean(),
+})
 
-async function readError(response: Response) {
-  const body = (await response.json()) as { detail?: string }
-  return body.detail ?? "Не вдалося зберегти операцію."
-}
+type FormValues = z.infer<typeof formSchema>
+
+const collator = new Intl.Collator("uk-UA", { numeric: true })
+const quoted = (rows: Operation[]) => rows.map((row) => `«${row.name}»`).join(", ")
 
 export function OperationsPage({ token, page }: PageProps) {
+  const queryClient = useQueryClient()
   const [query, setQuery] = useState("")
-  const [active, setActive] = useState("true")
-  const [sort, setSort] = useState<SortKey>("code")
-  const [order, setOrder] = useState<"asc" | "desc">("asc")
+  const [state, setState] = useState<StateFilter>("true")
+  const [group, setGroup] = useState<OperationGroupId | null>(null)
+  const [onlySimilar, setOnlySimilar] = useState(false)
+  const [sort, setSort] = useState<{ key: SortKey; descending: boolean }>({
+    key: "code",
+    descending: false,
+  })
+  const [formOpen, setFormOpen] = useState(false)
   const [editing, setEditing] = useState<Operation | null>(null)
-  const [creating, setCreating] = useState(false)
   const [removing, setRemoving] = useState<Operation | null>(null)
-  const [name, setName] = useState("")
-  const [description, setDescription] = useState("")
-  const [isActive, setIsActive] = useState(true)
-  const [error, setError] = useState("")
 
-  const listQuery = useQuery({
-    queryKey: ["operations", "list", query, active, sort, order],
+  // Довідник невеликий, тож беремо його цілим: групи й схожі назви рахуються з усіх рядків.
+  const operationsQuery = useQuery({
+    queryKey: ["operations", "catalog"],
     staleTime: 0,
-    placeholderData: keepPreviousData,
-    queryFn: () => {
-      const params = new URLSearchParams({ q: query, active, sort, order })
-      return apiJson<Operation[]>(`/api/operations?${params}`, { headers: readHeaders(token) })
+    queryFn: () =>
+      apiJson<Operation[]>("/api/operations?active=all", { headers: authHeaders(token) }),
+  })
+
+  const form = useForm<FormValues>({
+    resolver: zodResolver(formSchema),
+    defaultValues: { name: "", description: "", isActive: true },
+  })
+  const typedName = useWatch({ control: form.control, name: "name" })
+
+  const refresh = () =>
+    Promise.all(
+      ["operations", "accounting-history"].map((key) =>
+        queryClient.invalidateQueries({ queryKey: [key] }),
+      ),
+    )
+
+  const saveMutation = useMutation({
+    mutationFn: ({ target, values }: { target: Operation | null; values: FormValues }) => {
+      const { name, description, isActive } = values
+      return apiJson<Operation>(target ? `/api/operations/${target.id}` : "/api/operations", {
+        method: target ? "PUT" : "POST",
+        headers: authHeaders(token, true),
+        body: JSON.stringify(
+          target ? { name, description, is_active: isActive } : { name, description },
+        ),
+      })
+    },
+    onSuccess: async (_saved, { target }) => {
+      toast.success(target ? "Операцію змінено." : "Операцію додано.")
+      setFormOpen(false)
+      await refresh()
+    },
+    onError: (error: Error) => form.setError("root", { message: error.message }),
+  })
+
+  const deleteMutation = useMutation({
+    mutationFn: (operation: Operation) =>
+      apiJson<void>(`/api/operations/${operation.id}`, {
+        method: "DELETE",
+        headers: authHeaders(token),
+      }),
+    onSuccess: async () => {
+      toast.success("Операцію вимкнено.")
+      setRemoving(null)
+      await refresh()
     },
   })
-  const rows = Array.isArray(listQuery.data) ? listQuery.data : []
 
-  function toggleSort(next: SortKey) {
-    if (sort === next) {
-      setOrder((current) => (current === "asc" ? "desc" : "asc"))
-      return
-    }
-    setSort(next)
-    setOrder("asc")
-  }
-
-  function openCreate() {
-    setError("")
-    setEditing(null)
-    setCreating(true)
-    setName("")
-    setDescription("")
-    setIsActive(true)
-  }
-
-  function openEdit(operation: Operation) {
-    setError("")
-    setCreating(false)
+  function openForm(operation: Operation | null) {
+    form.reset({
+      name: operation?.name ?? "",
+      description: operation?.description ?? "",
+      isActive: operation?.is_active ?? true,
+    })
     setEditing(operation)
-    setName(operation.name)
-    setDescription(operation.description)
-    setIsActive(operation.is_active)
+    setFormOpen(true)
   }
 
-  function closeForm() {
-    setCreating(false)
-    setEditing(null)
+  function toggleSort(key: SortKey) {
+    setSort((current) => ({ key, descending: current.key === key && !current.descending }))
   }
 
-  const reload = () => queryClient.invalidateQueries({ queryKey: ["operations"] })
+  const all = operationsQuery.data ?? []
+  const active = all.filter((row) => row.is_active)
+  const inState = state === "all" ? all : all.filter((row) => String(row.is_active) === state)
+  const similar = similarNames(active)
+  const similarIds = new Set(similar.flat().map((row) => row.id))
+  const showSimilar = onlySimilar && similar.length > 0
 
-  async function onSubmit(event: FormEvent) {
-    event.preventDefault()
-    setError("")
-    const payload = editing ? { name, description, is_active: isActive } : { name, description }
-    const response = await fetch(editing ? `/api/operations/${editing.id}` : "/api/operations", {
-      method: editing ? "PUT" : "POST",
-      headers: authHeaders(token),
-      body: JSON.stringify(payload),
+  const needle = query.trim().toLocaleLowerCase("uk-UA")
+  const rows = (showSimilar ? active.filter((row) => similarIds.has(row.id)) : inState)
+    .filter((row) => showSimilar || !group || operationGroup(row.name).id === group)
+    .filter((row) => `${row.code} ${row.name}`.toLocaleLowerCase("uk-UA").includes(needle))
+    .sort((left, right) => {
+      const order = collator.compare(left[sort.key], right[sort.key])
+      return sort.descending ? -order : order
     })
-    if (!response.ok) {
-      setError(await readError(response))
-      return
-    }
-    closeForm()
-    await queryClient.invalidateQueries({ queryKey: ["accounting-history"] })
-    await reload()
+  // Схожі назви мають стояти поруч, інакше їх не порівняти.
+  if (showSimilar) {
+    rows.sort((left, right) => collator.compare(similarKey(left.name), similarKey(right.name)))
   }
 
-  async function onDelete() {
-    if (!removing) return
-    setError("")
-    const response = await fetch(`/api/operations/${removing.id}`, {
-      method: "DELETE",
-      headers: { Authorization: `Bearer ${token}` },
-    })
-    if (!response.ok) {
-      setError(await readError(response))
-      return
-    }
-    setRemoving(null)
-    await queryClient.invalidateQueries({ queryKey: ["accounting-history"] })
-    await reload()
+  const typed = typedName.trim()
+  const typedGroup = operationGroup(typed)
+  const typedSimilar = typed
+    ? active.filter((row) => row.id !== editing?.id && similarKey(row.name) === similarKey(typed))
+    : []
+
+  const sortHeader = (key: SortKey, label: string) => {
+    const Arrow = sort.descending ? ArrowDown : ArrowUp
+    return (
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        className="-ml-2.5"
+        onClick={() => toggleSort(key)}
+      >
+        {label}
+        {sort.key === key && !showSimilar ? (
+          <Arrow role="img" aria-label={sort.descending ? "за спаданням" : "за зростанням"} />
+        ) : null}
+      </Button>
+    )
   }
 
-  const formOpen = creating || editing !== null
+  const columns: ColumnDef<Operation>[] = [
+    {
+      accessorKey: "code",
+      header: () => sortHeader("code", "Код"),
+      cell: ({ row }) => (
+        <span className="text-muted-foreground tabular-nums">{row.original.code}</span>
+      ),
+    },
+    {
+      accessorKey: "name",
+      header: () => sortHeader("name", "Назва"),
+      cell: ({ row }) => {
+        const look = operationGroup(row.original.name)
+        return (
+          <div className="flex min-w-40 items-center gap-3 whitespace-normal">
+            <IconTile icon={look.icon} tint={look.tint} size="sm" />
+            <span className="font-medium">{row.original.name}</span>
+          </div>
+        )
+      },
+    },
+    {
+      id: "group",
+      // На вузькому екрані групу показує іконка, щоб дії рядка лишалися на видноті.
+      header: () => <span className="hidden md:inline">Група</span>,
+      cell: ({ row }) => (
+        <span className="text-muted-foreground hidden md:inline">
+          {operationGroup(row.original.name).label}
+        </span>
+      ),
+    },
+    {
+      accessorKey: "is_active",
+      header: "Стан",
+      cell: ({ row }) =>
+        row.original.is_active ? (
+          <TintBadge tint="green" icon={CircleCheck}>
+            Активна
+          </TintBadge>
+        ) : (
+          <TintBadge tint="gray" icon={PowerOff}>
+            Вимкнена
+          </TintBadge>
+        ),
+    },
+    {
+      id: "actions",
+      header: () => <span className="sr-only">Дії</span>,
+      cell: ({ row }) => {
+        const operation = row.original
+        return (
+          <div className="flex justify-end gap-1">
+            <RowAction action="edit" target={operation.name} onClick={() => openForm(operation)} />
+            {operation.is_active ? (
+              <RowAction
+                action="delete"
+                target={operation.name}
+                onClick={() => {
+                  deleteMutation.reset()
+                  setRemoving(operation)
+                }}
+              />
+            ) : null}
+          </div>
+        )
+      },
+    },
+  ]
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 py-4 sm:px-6">
-      <PageHeading title={page.title} />
-      <div className="flex flex-wrap items-end gap-3">
-        <div className="grid min-w-56 gap-2">
-          <Label htmlFor="operation-search">Пошук</Label>
-          <Input
-            id="operation-search"
+      <PageHeading title={page.title}>
+        <Button type="button" onClick={() => openForm(null)}>
+          <Plus aria-hidden="true" />
+          Додати
+        </Button>
+      </PageHeading>
+
+      {similar.length > 0 ? (
+        <div
+          className={cn(
+            "flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl px-4 py-3",
+            tintClass.amber,
+          )}
+        >
+          <CopyCheck className="size-5 shrink-0" aria-hidden="true" />
+          <p className="min-w-60 flex-1">
+            <span className="font-semibold">Є схожі назви: {similar.length}.</span> Наприклад,{" "}
+            {quoted(similar[0])}. Можливо, це та сама операція.
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            aria-pressed={showSimilar}
+            className="text-foreground"
+            onClick={() => setOnlySimilar(!showSimilar)}
+          >
+            {showSimilar ? "Повернутися до груп" : "Показати схожі"}
+          </Button>
+        </div>
+      ) : null}
+
+      {operationsQuery.data && !showSimilar ? (
+        <div
+          className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5"
+          role="group"
+          aria-label="Групи операцій"
+        >
+          {groupByOperation(inState).map((item) => {
+            const pressed = group === item.group.id
+            return (
+              <Button
+                key={item.group.id}
+                type="button"
+                variant="outline"
+                aria-pressed={pressed}
+                disabled={item.rows.length === 0 && !pressed}
+                className={cn(
+                  "bg-card dark:bg-card h-auto justify-start gap-2.5 rounded-xl px-3 py-2.5 text-left font-normal whitespace-normal hover:shadow-md",
+                  pressed && "border-ring ring-ring ring-1",
+                )}
+                onClick={() => setGroup(pressed ? null : item.group.id)}
+              >
+                <IconTile icon={item.group.icon} tint={item.group.tint} size="sm" />
+                <span className="min-w-0 flex-1 leading-tight">{item.group.label}</span>{" "}
+                <span className="text-[15px] font-semibold tabular-nums">{item.rows.length}</span>
+              </Button>
+            )
+          })}
+        </div>
+      ) : null}
+
+      <div className="flex flex-wrap items-center gap-3">
+        <InputGroup className="bg-card w-full max-w-xs">
+          <InputGroupAddon>
+            <Search aria-hidden="true" />
+          </InputGroupAddon>
+          <InputGroupInput
+            placeholder="Код або назва"
             aria-label="Пошук"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
           />
-        </div>
-        <div className="grid gap-2">
-          <Label htmlFor="operation-state">Стан</Label>
-          <Select value={active} onValueChange={setActive}>
-            <SelectTrigger id="operation-state" aria-label="Стан" className="w-40">
+        </InputGroup>
+        {showSimilar ? null : (
+          <Select value={state} onValueChange={(value) => setState(value as StateFilter)}>
+            <SelectTrigger aria-label="Стан" className="bg-card w-40">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -168,62 +349,25 @@ export function OperationsPage({ token, page }: PageProps) {
               <SelectItem value="all">Усі</SelectItem>
             </SelectContent>
           </Select>
-        </div>
-        <Button type="button" onClick={openCreate}>
-          Додати
-        </Button>
+        )}
+        {operationsQuery.data ? (
+          <p className="text-muted-foreground text-sm" role="status">
+            Показано {rows.length} з {showSimilar ? similarIds.size : inState.length}
+          </p>
+        ) : null}
       </div>
-      <Card className="py-0">
-        <CardContent className="px-0">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>
-                  <Button type="button" variant="ghost" size="sm" onClick={() => toggleSort("code")}>
-                    Код
-                  </Button>
-                </TableHead>
-                <TableHead>
-                  <Button type="button" variant="ghost" size="sm" onClick={() => toggleSort("name")}>
-                    Назва
-                  </Button>
-                </TableHead>
-                <TableHead>Стан</TableHead>
-                <TableHead />
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {rows.map((operation) => (
-                <TableRow key={operation.id}>
-                  <TableCell>{operation.code}</TableCell>
-                  <TableCell className="min-w-48 whitespace-normal">{operation.name}</TableCell>
-                  <TableCell>
-                    <Badge variant={operation.is_active ? "secondary" : "outline"}>
-                      {operation.is_active ? "Активна" : "Вимкнена"}
-                    </Badge>
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <div className="flex justify-end gap-1">
-                      <RowAction action="edit" target={operation.name} onClick={() => openEdit(operation)} />
-                      {operation.is_active ? (
-                        <RowAction
-                          action="delete"
-                          target={operation.name}
-                          onClick={() => {
-                            setError("")
-                            setRemoving(operation)
-                          }}
-                        />
-                      ) : null}
-                    </div>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </CardContent>
-      </Card>
-      <Dialog open={formOpen} onOpenChange={(open) => { if (!open) closeForm() }}>
+
+      <QueryCard query={operationsQuery} className="rounded-xl">
+        {() => (
+          <DataTable
+            columns={columns}
+            data={rows}
+            emptyMessage={all.length > 0 ? "Нічого не знайдено." : "Операцій ще немає."}
+          />
+        )}
+      </QueryCard>
+
+      <Dialog open={formOpen} onOpenChange={setFormOpen}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{editing ? "Редагувати" : "Нова операція"}</DialogTitle>
@@ -231,58 +375,112 @@ export function OperationsPage({ token, page }: PageProps) {
               {editing ? `Код ${editing.code}.` : "Код поставить сервер."}
             </DialogDescription>
           </DialogHeader>
-          <form onSubmit={onSubmit} className="grid gap-4">
-            <TextField label="Назва" value={name} onChange={(event) => setName(event.target.value)} />
-            <div className="grid gap-2">
-              <Label htmlFor="operation-description">Опис</Label>
-              <Textarea
-                id="operation-description"
-                aria-label="Опис"
-                value={description}
-                onChange={(event) => setDescription(event.target.value)}
+          <Form {...form}>
+            <form
+              className="grid gap-4"
+              onSubmit={form.handleSubmit((values) =>
+                saveMutation.mutate({ target: editing, values }),
+              )}
+            >
+              <FormField
+                control={form.control}
+                name="name"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Назва</FormLabel>
+                    <FormControl>
+                      <Input {...field} />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
               />
-            </div>
-            {editing ? (
-              <div className="grid gap-2">
-                <Label htmlFor="operation-active">Стан</Label>
-                <Select value={isActive ? "true" : "false"} onValueChange={(value) => setIsActive(value === "true")}>
-                  <SelectTrigger id="operation-active" aria-label="Стан операції" className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="true">Активна</SelectItem>
-                    <SelectItem value="false">Вимкнена</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-            ) : null}
-            {error ? (
-              <p role="alert" className="text-sm text-destructive">
-                {error}
-              </p>
-            ) : null}
-            <DialogFooter>
-              <Button type="submit">Зберегти</Button>
-            </DialogFooter>
-          </form>
+              {typed ? (
+                <div className="grid gap-2 text-sm" aria-live="polite">
+                  <p className="text-muted-foreground flex items-center gap-2">
+                    <IconTile icon={typedGroup.icon} tint={typedGroup.tint} size="sm" />
+                    Група: {typedGroup.label}
+                  </p>
+                  {typedSimilar.length > 0 ? (
+                    <p className={cn("rounded-lg px-3 py-2", tintClass.amber)}>
+                      Уже є схожа: {quoted(typedSimilar)}. Перевірте, чи це не та сама операція.
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
+              <FormField
+                control={form.control}
+                name="description"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Опис</FormLabel>
+                    <FormControl>
+                      <Textarea {...field} />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              {editing ? (
+                <FormField
+                  control={form.control}
+                  name="isActive"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Стан операції</FormLabel>
+                      <Select
+                        value={String(field.value)}
+                        onValueChange={(value) => field.onChange(value === "true")}
+                      >
+                        <FormControl>
+                          <SelectTrigger className="w-full">
+                            <SelectValue />
+                          </SelectTrigger>
+                        </FormControl>
+                        <SelectContent>
+                          <SelectItem value="true">Активна</SelectItem>
+                          <SelectItem value="false">Вимкнена</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </FormItem>
+                  )}
+                />
+              ) : null}
+              {form.formState.errors.root ? (
+                <p role="alert" className="text-destructive text-sm">
+                  {form.formState.errors.root.message}
+                </p>
+              ) : null}
+              <DialogFooter>
+                <Button type="submit" disabled={saveMutation.isPending}>
+                  Зберегти
+                </Button>
+              </DialogFooter>
+            </form>
+          </Form>
         </DialogContent>
       </Dialog>
-      <Dialog open={removing !== null} onOpenChange={(open) => { if (!open) setRemoving(null) }}>
+      <Dialog open={removing !== null} onOpenChange={(open) => !open && setRemoving(null)}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Видалити {removing?.name}?</DialogTitle>
             <DialogDescription>Операція лишиться в довіднику як вимкнена.</DialogDescription>
           </DialogHeader>
-          {error ? (
-            <p role="alert" className="text-sm text-destructive">
-              {error}
+          {deleteMutation.isError ? (
+            <p role="alert" className="text-destructive text-sm">
+              {deleteMutation.error.message}
             </p>
           ) : null}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => setRemoving(null)}>
               Скасувати
             </Button>
-            <Button type="button" variant="destructive" onClick={() => void onDelete()}>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={deleteMutation.isPending}
+              onClick={() => removing && deleteMutation.mutate(removing)}
+            >
               Видалити
             </Button>
           </DialogFooter>

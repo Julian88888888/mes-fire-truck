@@ -1,7 +1,7 @@
 import { useState } from "react"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { type ColumnDef } from "@tanstack/react-table"
+import { Plus, PowerOff, Search, Users } from "lucide-react"
 import { useForm } from "react-hook-form"
 import { toast } from "sonner"
 import { z } from "zod"
@@ -9,10 +9,9 @@ import { z } from "zod"
 import { apiJson, authHeaders } from "@/api/client"
 import type { components } from "@/api/schema"
 import { RowAction } from "@/components/row-action"
-import { Badge } from "@/components/ui/badge"
+import { tintClass } from "@/components/tint"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
-import { DataTable } from "@/components/ui/data-table"
 import {
   Dialog,
   DialogContent,
@@ -21,12 +20,24 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form"
+import {
+  Form,
+  FormControl,
+  FormField,
+  FormItem,
+  FormLabel,
+  FormMessage,
+} from "@/components/ui/form"
 import { Input } from "@/components/ui/input"
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group"
 import { Skeleton } from "@/components/ui/skeleton"
+import { IconTile, Panel, TintBadge } from "@/components/visuals"
+import { cn } from "@/lib/utils"
 import type { PageProps } from "@/types"
 
 import { PageHeading } from "./heading"
+import { operationGroup } from "./operation-groups"
+import { peopleWord } from "./people-list"
 
 type Profession = components["schemas"]["ProfessionOut"]
 
@@ -35,6 +46,46 @@ const formSchema = z.object({
 })
 
 type FormValues = z.infer<typeof formSchema>
+
+/** Частка кожної професії: ширина смужки — кількість людей. */
+function ProfessionStrip({ rows }: { rows: Profession[] }) {
+  const used = rows.filter((row) => row.people_count > 0)
+  const total = used.reduce((sum, row) => sum + row.people_count, 0)
+  if (total === 0) return null
+  return (
+    <Panel
+      title="Хто працює в цеху"
+      description="Частка кожної професії"
+      action={
+        <TintBadge tint="blue" icon={Users}>
+          {total} {peopleWord(total)}
+        </TintBadge>
+      }
+    >
+      <ul className="flex flex-wrap gap-1">
+        {used.map((row) => {
+          const { icon: Icon, tint } = operationGroup(row.name)
+          return (
+            <li
+              key={row.id}
+              className={cn(
+                "grid min-w-24 justify-items-center gap-0.5 rounded-lg p-2 text-center",
+                tintClass[tint],
+              )}
+              style={{ flexGrow: row.people_count, flexBasis: 0 }}
+            >
+              <span className="flex items-center gap-1.5 text-[15px] font-semibold tabular-nums">
+                <Icon className="size-4" aria-hidden="true" />
+                {row.people_count}
+              </span>
+              <span className="text-xs break-words">{row.name}</span>
+            </li>
+          )
+        })}
+      </ul>
+    </Panel>
+  )
+}
 
 export function ProfessionsPage({ token, page }: PageProps) {
   const queryClient = useQueryClient()
@@ -109,82 +160,112 @@ export function ProfessionsPage({ token, page }: PageProps) {
   }
 
   const needle = query.trim().toLocaleLowerCase("uk-UA")
-  const rows = (professionsQuery.data ?? []).filter((row) =>
-    row.name.toLocaleLowerCase("uk-UA").includes(needle),
+  // Спершу професії, які є в людей; серед рівних — за абеткою, як віддав сервер.
+  const all = [...(professionsQuery.data ?? [])].sort(
+    (left, right) => right.people_count - left.people_count,
   )
-
-  const columns: ColumnDef<Profession>[] = [
-    { accessorKey: "name", header: "Назва" },
-    { accessorKey: "people_count", header: "Людей" },
-    {
-      accessorKey: "is_active",
-      header: "Стан",
-      cell: ({ row }) => (
-        <Badge variant={row.original.is_active ? "secondary" : "outline"}>
-          {row.original.is_active ? "Активна" : "Вимкнена"}
-        </Badge>
-      ),
-    },
-    {
-      id: "actions",
-      header: () => <span className="sr-only">Дії</span>,
-      cell: ({ row }) => {
-        const profession = row.original
-        return (
-          <div className="flex justify-end gap-1">
-            <RowAction action="edit" target={profession.name} onClick={() => openForm(profession)} />
-            <RowAction
-              action={profession.is_active ? "disable" : "enable"}
-              target={profession.name}
-              disabled={stateMutation.isPending}
-              onClick={() => stateMutation.mutate(profession)}
-            />
-            {profession.people_count === 0 ? (
-              <RowAction
-                action="delete"
-                target={profession.name}
-                onClick={() => setRemoving(profession)}
-              />
-            ) : null}
-          </div>
-        )
-      },
-    },
-  ]
+  const rows = all.filter((row) => row.name.toLocaleLowerCase("uk-UA").includes(needle))
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 py-4 sm:px-6">
-      <PageHeading title={page.title} />
-      <div className="flex flex-wrap items-center gap-3">
-        <Input
-          className="max-w-xs"
-          placeholder="Назва"
-          aria-label="Пошук професії"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-        />
+      <PageHeading title={page.title}>
         <Button type="button" onClick={() => openForm(null)}>
+          <Plus aria-hidden="true" />
           Додати
         </Button>
+      </PageHeading>
+      <ProfessionStrip rows={all} />
+      <div className="flex flex-wrap items-center gap-3">
+        <InputGroup className="bg-card w-full max-w-xs">
+          <InputGroupAddon>
+            <Search aria-hidden="true" />
+          </InputGroupAddon>
+          <InputGroupInput
+            placeholder="Назва"
+            aria-label="Пошук професії"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+          />
+        </InputGroup>
       </div>
-      <Card className="py-0">
-        <CardContent className="px-0">
-          {professionsQuery.isLoading ? (
-            <div className="grid gap-3 p-4">
-              <Skeleton className="h-8 w-full" />
-              <Skeleton className="h-8 w-full" />
-            </div>
-          ) : professionsQuery.isLoadingError ? (
-            <p className="p-4 text-sm text-destructive">{professionsQuery.error.message}</p>
-          ) : (
-            <DataTable
-              columns={columns}
-              data={rows}
-              emptyMessage={needle ? "Нічого не знайдено." : "Професій ще немає."}
-            />
-          )}
-        </CardContent>
-      </Card>
+      {professionsQuery.isLoading ? (
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <Skeleton className="h-28 rounded-xl" />
+          <Skeleton className="h-28 rounded-xl" />
+        </div>
+      ) : professionsQuery.isLoadingError ? (
+        <p className="text-destructive text-sm">{professionsQuery.error.message}</p>
+      ) : rows.length === 0 ? (
+        <p className="text-muted-foreground text-sm">
+          {needle ? "Нічого не знайдено." : "Професій ще немає."}
+        </p>
+      ) : (
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {rows.map((profession) => {
+            const { icon, tint } = operationGroup(profession.name)
+            const unused = profession.people_count === 0
+            return (
+              <Card
+                key={profession.id}
+                role="article"
+                aria-label={profession.name}
+                className={cn(
+                  "rounded-xl [--card-spacing:--spacing(3.5)]",
+                  unused && "bg-muted/60",
+                )}
+              >
+                <CardContent className="grid h-full content-between gap-3">
+                  <div className="flex items-start gap-3">
+                    <IconTile icon={icon} tint={profession.is_active && !unused ? tint : "gray"} />
+                    <div className="min-w-0 flex-1">
+                      <h2 className="text-[15px] font-semibold break-words">{profession.name}</h2>
+                      <p className="text-muted-foreground">
+                        {unused
+                          ? "Цю професію ще ніхто не має"
+                          : peopleWord(profession.people_count)}
+                      </p>
+                    </div>
+                    {unused ? null : (
+                      <span className="text-2xl leading-tight font-semibold tabular-nums">
+                        {profession.people_count}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    {profession.is_active ? (
+                      <TintBadge tint="green">Активна</TintBadge>
+                    ) : (
+                      <TintBadge tint="gray" icon={PowerOff}>
+                        Вимкнена
+                      </TintBadge>
+                    )}
+                    <div className="flex justify-end gap-1">
+                      <RowAction
+                        action="edit"
+                        target={profession.name}
+                        onClick={() => openForm(profession)}
+                      />
+                      <RowAction
+                        action={profession.is_active ? "disable" : "enable"}
+                        target={profession.name}
+                        disabled={stateMutation.isPending}
+                        onClick={() => stateMutation.mutate(profession)}
+                      />
+                      {unused ? (
+                        <RowAction
+                          action="delete"
+                          target={profession.name}
+                          onClick={() => setRemoving(profession)}
+                        />
+                      ) : null}
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
+            )
+          })}
+        </div>
+      )}
       <Dialog open={formOpen} onOpenChange={setFormOpen}>
         <DialogContent>
           <DialogHeader>

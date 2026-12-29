@@ -1,18 +1,27 @@
 import { useState } from "react"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { type ColumnDef } from "@tanstack/react-table"
+import {
+  ArrowRight,
+  PowerOff,
+  Plus,
+  Search,
+  TriangleAlert,
+  UserPlus,
+  Users,
+  Warehouse,
+} from "lucide-react"
 import { useForm, useWatch } from "react-hook-form"
+import { Link } from "react-router-dom"
 import { toast } from "sonner"
 import { z } from "zod"
 
 import { apiJson, authHeaders } from "@/api/client"
 import type { components } from "@/api/schema"
 import { RowAction } from "@/components/row-action"
-import { Badge } from "@/components/ui/badge"
+import { solidClass, type Tint } from "@/components/tint"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
-import { DataTable } from "@/components/ui/data-table"
 import {
   Dialog,
   DialogContent,
@@ -30,12 +39,16 @@ import {
   FormMessage,
 } from "@/components/ui/form"
 import { Input } from "@/components/ui/input"
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group"
 import { Skeleton } from "@/components/ui/skeleton"
+import { IconTile, PersonAvatar, TintBadge } from "@/components/visuals"
+import { cn } from "@/lib/utils"
 import type { PageProps, Person } from "@/types"
 
 import { CheckList } from "./check-list"
 import { PageHeading } from "./heading"
-import { fullName, without } from "./people-list"
+import { operationGroup } from "./operation-groups"
+import { fullName, NO_PROFESSION, peopleWord, without } from "./people-list"
 
 type Section = components["schemas"]["SectionOut"]
 
@@ -49,7 +62,49 @@ type FormValues = z.infer<typeof formSchema>
 const masterIdsOf = (section: Section | null) =>
   (section?.masters ?? []).map((master) => master.id).sort((left, right) => left - right)
 
-export function SectionsPage({ token, page }: PageProps) {
+/** Склад дільниці за професіями, від найчисленнішої. */
+function Composition({ people }: { people: Person[] }) {
+  const counts = new Map<string, number>()
+  for (const person of people) {
+    const name = person.profession_name ?? NO_PROFESSION
+    counts.set(name, (counts.get(name) ?? 0) + 1)
+  }
+  if (counts.size === 0) return null
+  const parts = [...counts]
+    .map(([name, count]) => ({
+      name,
+      count,
+      tint: (name === NO_PROFESSION ? "gray" : operationGroup(name).tint) as Tint,
+    }))
+    .sort((left, right) => right.count - left.count)
+  return (
+    <div className="grid gap-1.5">
+      <p className="text-muted-foreground text-xs">Склад за професіями</p>
+      <div className="flex h-2 gap-0.5 overflow-hidden rounded-full" aria-hidden="true">
+        {parts.map((part) => (
+          <span
+            key={part.name}
+            className={cn("grow-x", solidClass[part.tint])}
+            style={{ flexGrow: part.count, flexBasis: 0 }}
+          />
+        ))}
+      </div>
+      <ul className="flex flex-wrap gap-x-3 gap-y-1 text-xs">
+        {parts.map((part) => (
+          <li key={part.name} className="flex items-center gap-1.5">
+            <span
+              aria-hidden="true"
+              className={cn("size-2 rounded-[2px]", solidClass[part.tint])}
+            />
+            {part.name} {part.count}
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+export function SectionsPage({ token, page, sessionPages }: PageProps) {
   const queryClient = useQueryClient()
   const [query, setQuery] = useState("")
   const [formOpen, setFormOpen] = useState(false)
@@ -155,7 +210,8 @@ export function SectionsPage({ token, page }: PageProps) {
   }
 
   const needle = query.trim().toLocaleLowerCase("uk-UA")
-  const rows = (sectionsQuery.data ?? []).filter((row) =>
+  const all = sectionsQuery.data ?? []
+  const rows = all.filter((row) =>
     [row.name, ...row.masters.map((master) => master.name)]
       .join(" ")
       .toLocaleLowerCase("uk-UA")
@@ -174,99 +230,171 @@ export function SectionsPage({ token, page }: PageProps) {
     .map((person) => ({ id: person.id, label: `${fullName(person)} · ${person.role_name}` }))
     .sort((left, right) => left.label.localeCompare(right.label, "uk-UA"))
 
-  const columns: ColumnDef<Section>[] = [
-    {
-      accessorKey: "name",
-      header: "Назва",
-      cell: ({ row }) => <div className="min-w-44 whitespace-normal">{row.original.name}</div>,
-    },
-    {
-      id: "masters",
-      header: "Майстри",
-      cell: ({ row }) =>
-        row.original.masters.length > 0 ? (
-          <ul className="grid gap-1">
-            {row.original.masters.map((master) => (
-              <li key={master.id}>
-                {master.name}
-                {master.status === "disabled" ? " (вимкнений)" : ""}
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <Badge variant="outline">Без майстра</Badge>
-        ),
-    },
-    { accessorKey: "people_count", header: "Людей" },
-    {
-      accessorKey: "is_active",
-      header: "Стан",
-      cell: ({ row }) => (
-        <Badge variant={row.original.is_active ? "secondary" : "outline"}>
-          {row.original.is_active ? "Активна" : "Вимкнена"}
-        </Badge>
-      ),
-    },
-    {
-      id: "actions",
-      header: () => <span className="sr-only">Дії</span>,
-      cell: ({ row }) => {
-        const section = row.original
-        return (
-          <div className="flex justify-end gap-1">
-            <RowAction action="edit" target={section.name} onClick={() => openForm(section)} />
-            <RowAction
-              action={section.is_active ? "disable" : "enable"}
-              target={section.name}
-              disabled={stateMutation.isPending}
-              onClick={() => stateMutation.mutate(section)}
-            />
-            {section.people_count === 0 && section.masters.length === 0 ? (
-              <RowAction
-                action="delete"
-                target={section.name}
-                onClick={() => setRemoving(section)}
-              />
-            ) : null}
-          </div>
-        )
-      },
-    },
-  ]
+  const activeSections = all.filter((row) => row.is_active)
+  const withoutMaster = activeSections.filter((row) => row.masters.length === 0).length
+  const placed = all.reduce((sum, row) => sum + row.people_count, 0)
+  // Керівники й комора дільниці не мають, тож рахуємо лише тих, хто має цехову професію.
+  const unplaced = people.filter(
+    (person) =>
+      person.status === "active" &&
+      !person.is_master &&
+      person.profession_id != null &&
+      person.section_id == null,
+  ).length
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 py-4 sm:px-6">
-      <PageHeading title={page.title} />
-      <div className="flex flex-wrap items-center gap-3">
-        <Input
-          className="max-w-xs"
-          placeholder="Назва або майстер"
-          aria-label="Пошук дільниці"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-        />
+      <PageHeading title={page.title}>
         <Button type="button" onClick={() => openForm(null)}>
+          <Plus aria-hidden="true" />
           Додати
         </Button>
+      </PageHeading>
+      <div className="flex flex-wrap items-center gap-3">
+        <InputGroup className="bg-card w-full max-w-xs">
+          <InputGroupAddon>
+            <Search aria-hidden="true" />
+          </InputGroupAddon>
+          <InputGroupInput
+            placeholder="Назва або майстер"
+            aria-label="Пошук дільниці"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+          />
+        </InputGroup>
+        {sectionsQuery.data ? (
+          <div className="flex flex-wrap gap-1.5">
+            <TintBadge tint="green" icon={Warehouse}>
+              Активних: {activeSections.length}
+            </TintBadge>
+            <TintBadge tint="blue" icon={Users}>
+              На дільницях: {placed} {peopleWord(placed)}
+            </TintBadge>
+            {withoutMaster > 0 ? (
+              <TintBadge tint="amber" icon={TriangleAlert}>
+                Не призначено майстра: {withoutMaster}
+              </TintBadge>
+            ) : null}
+          </div>
+        ) : null}
       </div>
-      <Card className="py-0">
-        <CardContent className="px-0">
-          {sectionsQuery.isLoading ? (
-            <div className="grid gap-3 p-4">
-              <Skeleton className="h-8 w-full" />
-              <Skeleton className="h-8 w-full" />
-            </div>
-          ) : sectionsQuery.isLoadingError ? (
-            <p className="text-destructive p-4 text-sm">{sectionsQuery.error.message}</p>
-          ) : (
-            <DataTable
-              columns={columns}
-              data={rows}
-              emptyMessage={needle ? "Нічого не знайдено." : "Дільниць ще немає."}
-            />
-          )}
-        </CardContent>
-      </Card>
+      {sectionsQuery.isLoading ? (
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <Skeleton className="h-40 rounded-xl" />
+          <Skeleton className="h-40 rounded-xl" />
+        </div>
+      ) : sectionsQuery.isLoadingError ? (
+        <p className="text-destructive text-sm">{sectionsQuery.error.message}</p>
+      ) : (
+        <>
+          {rows.length === 0 ? (
+            <p className="text-muted-foreground text-sm">
+              {needle ? "Нічого не знайдено." : "Дільниць ще немає."}
+            </p>
+          ) : null}
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {rows.map((section) => {
+              const look = operationGroup(section.name)
+              return (
+                <Card
+                  key={section.id}
+                  role="article"
+                  aria-label={section.name}
+                  className={cn(
+                    "rounded-xl [--card-spacing:--spacing(3.5)]",
+                    !section.is_active && "bg-muted/60",
+                  )}
+                >
+                  <CardContent className="grid content-start gap-3">
+                    <div className="flex items-start gap-3">
+                      <IconTile
+                        icon={look.id === "other" ? Warehouse : look.icon}
+                        tint={section.is_active ? look.tint : "gray"}
+                      />
+                      <div className="min-w-0 flex-1">
+                        <h2 className="text-[15px] font-semibold break-words">{section.name}</h2>
+                        <p className="text-muted-foreground">Людей: {section.people_count}</p>
+                      </div>
+                      <div className="flex justify-end gap-1">
+                        <RowAction
+                          action="edit"
+                          target={section.name}
+                          onClick={() => openForm(section)}
+                        />
+                        <RowAction
+                          action={section.is_active ? "disable" : "enable"}
+                          target={section.name}
+                          disabled={stateMutation.isPending}
+                          onClick={() => stateMutation.mutate(section)}
+                        />
+                        {section.people_count === 0 && section.masters.length === 0 ? (
+                          <RowAction
+                            action="delete"
+                            target={section.name}
+                            onClick={() => setRemoving(section)}
+                          />
+                        ) : null}
+                      </div>
+                    </div>
+                    {section.is_active ? null : (
+                      <TintBadge tint="gray" icon={PowerOff}>
+                        Вимкнена
+                      </TintBadge>
+                    )}
+                    {section.masters.length > 0 ? (
+                      <ul className="flex flex-wrap gap-x-4 gap-y-2" aria-label="Майстри">
+                        {section.masters.map((master) => (
+                          <li key={master.id} className="flex items-center gap-2">
+                            <PersonAvatar
+                              id={master.id}
+                              name={master.name}
+                              size="sm"
+                              muted={master.status === "disabled"}
+                            />
+                            <span>
+                              {master.name}
+                              {master.status === "disabled" ? " (вимкнений)" : ""}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <TintBadge tint="amber" icon={TriangleAlert}>
+                        Без майстра
+                      </TintBadge>
+                    )}
+                    <Composition
+                      people={people.filter((person) => person.section_id === section.id)}
+                    />
+                  </CardContent>
+                </Card>
+              )
+            })}
+            {unplaced > 0 && !needle ? (
+              <Card className="justify-center rounded-xl border-dashed bg-transparent [--card-spacing:--spacing(3.5)]">
+                <CardContent className="grid justify-items-start gap-2">
+                  <IconTile icon={UserPlus} tint="gray" />
+                  <h2 className="text-[15px] font-semibold">
+                    Без дільниці: {unplaced} {peopleWord(unplaced)}
+                  </h2>
+                  <p className="text-muted-foreground">
+                    Мають професію, але не стоять на жодній дільниці.
+                  </p>
+                  {sessionPages.includes("people") ? (
+                    <Link
+                      to="/people"
+                      className="text-primary inline-flex items-center gap-1 hover:underline"
+                    >
+                      Розподілити
+                      <ArrowRight className="size-3.5" aria-hidden="true" />
+                    </Link>
+                  ) : null}
+                </CardContent>
+              </Card>
+            ) : null}
+          </div>
+        </>
+      )}
       <Dialog open={formOpen} onOpenChange={setFormOpen}>
         <DialogContent>
           <DialogHeader>

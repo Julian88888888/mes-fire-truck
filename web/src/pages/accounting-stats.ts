@@ -216,6 +216,7 @@ export function aggregateProjects(orders: Order[]): ProjectAgg[] {
 
 export type AttentionItem = {
   key: string
+  kind: "scrap" | "idle" | "stop" | "late" | "wait"
   tone: "warn" | "bad"
   text: string
   orderNumber: string
@@ -234,6 +235,7 @@ export function attentionItems(
       if (order.family.waiting > 0) {
         items.push({
           key: `${order.number}-scrap`,
+          kind: "scrap",
           tone: "bad",
           text: `${order.number} · ${order.part_code} · брак чекає рішення ${order.family.waiting} шт`,
           orderNumber: order.number,
@@ -243,6 +245,7 @@ export function attentionItems(
       const scrapStep = order.steps.find((step) => (step.qty_scrap ?? 0) > 0)
       items.push({
         key: `${order.number}-scrap`,
+        kind: "scrap",
         tone: "bad",
         text: `${order.number} · ${order.part_code} · брак ${order.qty_scrap} шт${scrapStep?.scrap_note ? ` · ${scrapStep.scrap_note}` : ""}`,
         orderNumber: order.number,
@@ -252,6 +255,7 @@ export function attentionItems(
     if (order.steps.every((step) => step.status !== "done" && step.status !== "in_progress")) {
       items.push({
         key: `${order.number}-idle`,
+        kind: "idle",
         tone: "warn",
         text: `${order.number} · жодну операцію ще не взято`,
         orderNumber: order.number,
@@ -261,6 +265,7 @@ export function attentionItems(
     if (state?.now?.kind === "idle") {
       items.push({
         key: `${order.number}-stop`,
+        kind: "stop",
         tone: "warn",
         text: `${order.number} · ${liveNow(state, new Date(now))?.text}`,
         orderNumber: order.number,
@@ -270,6 +275,7 @@ export function attentionItems(
       if (stepWorkPace(step, step.planned_minutes, now) === "late") {
         items.push({
           key: `${order.number}-late-${step.step_no}`,
+          kind: "late",
           tone: "warn",
           text: `${order.number} · ${step.assignee_name ?? "операція"} · ${step.operation_name} · довше норми`,
           orderNumber: order.number,
@@ -284,6 +290,7 @@ export function attentionItems(
         if (wait != null && wait >= 30) {
           items.push({
             key: `${order.number}-wait-${step.step_no}`,
+            kind: "wait",
             tone: "warn",
             text: `${order.number} · ${step.assignee_name ?? "операція"} · призначено, не взято ${wait} хв`,
             orderNumber: order.number,

@@ -1,13 +1,38 @@
-import { useQuery } from "@tanstack/react-query"
+import { useState, type ReactNode } from "react"
+import { useQuery, type UseQueryResult } from "@tanstack/react-query"
+import {
+  ArrowRight,
+  Box,
+  CirclePlay,
+  Gauge,
+  Pause,
+  Route,
+  TriangleAlert,
+  UserCheck,
+  UserX,
+  Waypoints,
+  type LucideIcon,
+} from "lucide-react"
 import { Link } from "react-router-dom"
 
 import { absenceLabel, takesWork } from "@/absence"
 import { apiJson, authHeaders } from "@/api/client"
 import type { components } from "@/api/schema"
-import { Badge } from "@/components/ui/badge"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { solidClass, type Tint } from "@/components/tint"
+import { Card, CardContent, CardDescription, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import {
+  FilterChip,
+  IconTile,
+  liftClass,
+  LiveMark,
+  Meter,
+  Panel,
+  PersonAvatar,
+  StatCard,
+  TintBadge,
+} from "@/components/visuals"
 import { cn } from "@/lib/utils"
 import type { PageProps } from "@/types"
 
@@ -17,6 +42,9 @@ import { PageHeading } from "./heading"
 type PartList = components["schemas"]["PartListOut"]
 type OrderList = components["schemas"]["OrderListOut"]
 type LoadRow = components["schemas"]["ExecutorLoadOut"]
+
+/** Сторінку тримають відкритою на екрані, тож цифри оновлюються самі. */
+const live = { refetchInterval: 60_000, refetchOnWindowFocus: true } as const
 
 function personName(row: { surname: string; name: string }) {
   return [row.surname, row.name].filter(Boolean).join(" ")
@@ -29,8 +57,10 @@ function formatMinutes(value: string | number | null | undefined) {
   return text.replace(/\.?0+$/, "") || "0"
 }
 
-function countText(value: number | undefined) {
-  return value == null ? "—" : String(value)
+/** Немає значення — ще вантажиться; риска — запит не вдався. */
+function countText(query: Pick<UseQueryResult<unknown>, "isError">, value: number | undefined) {
+  if (value != null) return String(value)
+  return query.isError ? "—" : undefined
 }
 
 async function fetchTotal(url: string, token: string) {
@@ -38,126 +68,281 @@ async function fetchTotal(url: string, token: string) {
   return data.total
 }
 
-function KpiValue({ value, failed }: { value: string; failed: boolean }) {
-  if (!failed && value === "—") return <Skeleton className="h-8 w-16" />
-  return value
-}
-
-function KpiLink({
+/** Без адреси картка лишається звичайним лічильником. */
+function CardLink({
   to,
   label,
   value,
-  hint,
-  failed = false,
-  tone = "default",
+  children,
 }: {
-  /** Без адреси картка лишається звичайним лічильником. */
   to?: string
   label: string
-  value: string
-  hint: string
-  failed?: boolean
-  tone?: "default" | "danger"
+  value: string | undefined
+  children: (className: string) => ReactNode
 }) {
-  if (!to) return <KpiStat label={label} value={value} hint={hint} failed={failed} tone={tone} />
+  if (!to) {
+    return (
+      <div className="relative h-full">
+        <span className="sr-only">
+          {label}: {value ?? "—"}
+        </span>
+        {children("")}
+      </div>
+    )
+  }
   return (
-    <Link to={to} aria-label={`${label}: ${value}`} className="block h-full">
-      <Card size="sm" className="h-full transition-colors hover:bg-chart-hover">
-        <CardHeader>
-          <CardTitle className="text-muted-foreground">{label}</CardTitle>
-          <CardDescription>{hint}</CardDescription>
-        </CardHeader>
-        <CardContent
-          className={cn("text-2xl font-medium tracking-tight", tone === "danger" && value !== "0" && value !== "—" && "text-destructive")}
-        >
-          <KpiValue value={value} failed={failed} />
-        </CardContent>
-      </Card>
+    <Link
+      to={to}
+      aria-label={`${label}: ${value ?? "—"}`}
+      className="group/link block h-full focus-visible:outline-none"
+    >
+      {children(liftClass)}
     </Link>
   )
 }
 
-function KpiStat({
+function ActionCard({
+  to,
+  icon,
+  tint,
   label,
   value,
   hint,
-  failed = false,
-  tone = "default",
+  action,
 }: {
+  to?: string
+  icon: LucideIcon
+  tint: Tint
   label: string
-  value: string
+  value: string | undefined
   hint: string
-  failed?: boolean
-  tone?: "default" | "danger"
+  /** Куди веде картка. */
+  action?: string
 }) {
+  // Нуль означає, що робити нічого: колір тривоги тоді лише заважає.
+  const calm = value === "0" || value === "—"
   return (
-    <Card size="sm" className="h-full">
-      <CardHeader>
-        <CardTitle className="text-muted-foreground">{label}</CardTitle>
-        <CardDescription>{hint}</CardDescription>
-      </CardHeader>
-      <CardContent
-        className={cn("text-2xl font-medium tracking-tight", tone === "danger" && value !== "0" && value !== "—" && "text-destructive")}
-      >
-        <KpiValue value={value} failed={failed} />
-        <span className="sr-only">
-          {label}: {value}
-        </span>
-      </CardContent>
-    </Card>
+    <CardLink to={to} label={label} value={value}>
+      {(className) => (
+        <Card className={cn("h-full rounded-xl [--card-spacing:--spacing(3.5)]", className)}>
+          <CardContent className="grid h-full content-start gap-2">
+            <div className="flex items-start justify-between gap-2">
+              <IconTile icon={icon} tint={calm ? "gray" : tint} />
+              <span
+                className={cn(
+                  "text-2xl leading-tight font-semibold tabular-nums",
+                  calm ? "text-muted-foreground" : "text-foreground",
+                )}
+              >
+                {value ?? <Skeleton className="h-7 w-12" />}
+              </span>
+            </div>
+            <div>
+              <CardTitle className="text-[13px] font-semibold">{label}</CardTitle>
+              <CardDescription className="text-xs">{hint}</CardDescription>
+            </div>
+            {to && action ? (
+              <span className="text-primary inline-flex items-center gap-1 text-[13px]">
+                {action}
+                <ArrowRight
+                  aria-hidden="true"
+                  className="size-3.5 transition-transform group-hover/link:translate-x-0.5"
+                />
+              </span>
+            ) : null}
+          </CardContent>
+        </Card>
+      )}
+    </CardLink>
+  )
+}
+
+function LoadRing({ share }: { share: number | undefined }) {
+  const length = 2 * Math.PI * 40
+  return (
+    <div className="relative size-28 shrink-0">
+      <svg viewBox="0 0 100 100" className="size-full -rotate-90" aria-hidden="true">
+        <circle cx="50" cy="50" r="40" fill="none" strokeWidth="10" className="stroke-state-wait" />
+        {share ? (
+          <circle
+            cx="50"
+            cy="50"
+            r="40"
+            fill="none"
+            strokeWidth="10"
+            strokeLinecap="round"
+            strokeDasharray={`${(share / 100) * length} ${length}`}
+            className="stroke-solid-blue transition-[stroke-dasharray] duration-700 motion-reduce:transition-none"
+          />
+        ) : null}
+      </svg>
+      <span className="absolute inset-0 flex items-center justify-center text-lg font-semibold tabular-nums">
+        {share == null ? "—" : formatChartPercent(share)}
+      </span>
+    </div>
+  )
+}
+
+function RingFact({ label, value, tint }: { label: string; value: string; tint: Tint }) {
+  return (
+    <div className="flex items-center gap-2">
+      <span aria-hidden="true" className={cn("size-2 rounded-full", solidClass[tint])} />
+      <dt className="text-muted-foreground">{label}</dt>
+      <dd className="ml-auto font-semibold tabular-nums">{value}</dd>
+    </div>
+  )
+}
+
+type LoadView = "all" | "over" | "free"
+
+const isOver = (row: LoadRow) => Number(row.open_minutes) > row.capacity_minutes
+const isFree = (row: LoadRow) => takesWork(row.absence) && Number(row.open_minutes) === 0
+
+function LoadList({ rows, capacity }: { rows: LoadRow[]; capacity: number }) {
+  const [view, setView] = useState<LoadView>("all")
+  const sets: Record<LoadView, LoadRow[]> = {
+    all: rows,
+    over: rows.filter(isOver),
+    free: rows.filter(isFree),
+  }
+  return (
+    <Panel
+      title="Завантаженість"
+      description={`Відкриті хвилини з ${capacity}`}
+      action={
+        <div className="flex flex-wrap justify-end gap-1.5" role="group" aria-label="Кого показати">
+          {(
+            [
+              ["all", "Усі"],
+              ["over", "Перевантажені"],
+              ["free", "Без роботи"],
+            ] as const
+          ).map(([id, label]) => (
+            <FilterChip
+              key={id}
+              pressed={view === id}
+              count={sets[id].length}
+              onClick={() => setView(id)}
+            >
+              {label}
+            </FilterChip>
+          ))}
+        </div>
+      }
+    >
+      {sets[view].length === 0 ? (
+        <p className="text-muted-foreground text-sm">
+          {view === "all" ? "Даних немає" : "Таких людей зараз немає."}
+        </p>
+      ) : (
+        <ul className="grid gap-1">
+          {sets[view].map((row) => {
+            const minutes = Number(row.open_minutes)
+            const over = isOver(row)
+            const share = row.capacity_minutes > 0 ? (minutes / row.capacity_minutes) * 100 : 0
+            const name = personName(row)
+            const hint = `${name}: ${formatMinutes(row.open_minutes)} хв, ${row.open_steps} ${stepsWord(row.open_steps)}, ${formatChartPercent(share)}`
+            return (
+              <Tooltip key={row.id}>
+                <TooltipTrigger asChild>
+                  <li
+                    tabIndex={0}
+                    className="hover:bg-chart-hover focus-visible:ring-ring grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 rounded-lg px-2 py-1.5 focus-visible:ring-2 focus-visible:outline-none sm:grid-cols-[13rem_minmax(0,1fr)_11rem]"
+                  >
+                    <span className="flex min-w-0 items-center gap-2">
+                      <PersonAvatar
+                        id={row.id}
+                        name={name}
+                        size="sm"
+                        muted={!takesWork(row.absence)}
+                      />
+                      <span className="truncate font-medium" title={name}>
+                        {name}
+                      </span>
+                    </span>
+                    <div className="order-last col-span-full sm:order-none sm:col-span-1">
+                      <Meter value={share} label={hint} tint={over ? "red" : "blue"} />
+                    </div>
+                    <span className="flex items-center justify-end gap-1.5 text-xs whitespace-nowrap tabular-nums">
+                      {row.absence !== "none" ? (
+                        <TintBadge tint="gray">{absenceLabel[row.absence]}</TintBadge>
+                      ) : null}
+                      {over ? (
+                        <TintBadge tint="red" icon={TriangleAlert}>
+                          Понад ліміт
+                        </TintBadge>
+                      ) : null}
+                      {isFree(row) ? (
+                        <TintBadge tint="green">Вільна людина</TintBadge>
+                      ) : (
+                        <span>{formatMinutes(row.open_minutes)} хв</span>
+                      )}
+                    </span>
+                  </li>
+                </TooltipTrigger>
+                <TooltipContent>{hint}</TooltipContent>
+              </Tooltip>
+            )
+          })}
+        </ul>
+      )}
+    </Panel>
   )
 }
 
 export function OverviewPage({ token, page, sessionPages }: PageProps) {
   // parts.list є і без сторінки «Деталі», тому дивимося на саму сторінку.
   const partsLink = (path: string) => (sessionPages.includes("parts") ? path : undefined)
-  const headers = { headers: authHeaders(token) }
   const withRouteQuery = useQuery({
+    ...live,
     queryKey: ["overview", "parts", "true"],
     queryFn: () => fetchTotal("/api/parts?active=true&has_route=true&limit=1", token),
   })
   const withoutRouteQuery = useQuery({
+    ...live,
     queryKey: ["overview", "parts", "false"],
     queryFn: () => fetchTotal("/api/parts?active=true&has_route=false&limit=1", token),
   })
   const partsTotalQuery = useQuery({
+    ...live,
     queryKey: ["overview", "parts", "all"],
     queryFn: () => fetchTotal("/api/parts?active=true&has_route=all&limit=1", token),
   })
   const inProgressQuery = useQuery({
+    ...live,
     queryKey: ["overview", "orders", "in_progress"],
     queryFn: () => fetchTotal("/api/orders?status=in_progress&limit=1", token),
   })
   const pausedQuery = useQuery({
+    ...live,
     queryKey: ["overview", "orders", "paused"],
     queryFn: () => fetchTotal("/api/orders?status=paused&limit=1", token),
   })
   const unassignedQuery = useQuery({
+    ...live,
     queryKey: ["overview", "orders", "unassigned"],
     queryFn: () => fetchTotal("/api/orders?unassigned=true&limit=1", token),
   })
   const loadQuery = useQuery({
+    ...live,
     queryKey: ["orders-load"],
-    queryFn: () => apiJson<LoadRow[]>("/api/orders/load", headers),
+    queryFn: () => apiJson<LoadRow[]>("/api/orders/load", { headers: authHeaders(token) }),
   })
 
-  const withRoute = withRouteQuery.data
-  const withoutRoute = withoutRouteQuery.data
-  const partsTotal = partsTotalQuery.data
+  const loaded = loadQuery.data !== undefined
   const loadRows = [...(loadQuery.data ?? [])].sort(
     (left, right) => Number(right.open_minutes) - Number(left.open_minutes),
   )
   const capacity = loadRows[0]?.capacity_minutes ?? 960
   const onDuty = loadRows.filter((row) => takesWork(row.absence))
-  const freePeople = onDuty.filter((row) => Number(row.open_minutes) === 0).length
-  const overPeople = loadRows.filter((row) => Number(row.open_minutes) > row.capacity_minutes).length
-  const busyPeople = onDuty.filter((row) => Number(row.open_minutes) > 0).length
+  const freePeople = loadRows.filter(isFree).length
+  const overPeople = loadRows.filter(isOver).length
   const avgMinutes =
     onDuty.length === 0
       ? 0
       : onDuty.reduce((sum, row) => sum + Number(row.open_minutes), 0) / onDuty.length
   const avgShare = capacity > 0 ? Math.min(100, (avgMinutes / capacity) * 100) : 0
-  const failed = [
+  const queries = [
     withRouteQuery,
     withoutRouteQuery,
     partsTotalQuery,
@@ -165,174 +350,147 @@ export function OverviewPage({ token, page, sessionPages }: PageProps) {
     pausedQuery,
     unassignedQuery,
     loadQuery,
-  ].some((query) => query.isLoadingError)
+  ]
+  const failed = queries.some((query) => query.isError)
+  // Чесний вік сторінки — вік найстарішої цифри на ній.
+  const updatedAt = Math.min(...queries.map((query) => query.dataUpdatedAt))
+  const people = (value: number) => countText(loadQuery, loaded ? value : undefined)
+
+  const withRoute = countText(withRouteQuery, withRouteQuery.data)
+  const partsTotal = countText(partsTotalQuery, partsTotalQuery.data)
+  const inProgress = countText(inProgressQuery, inProgressQuery.data)
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 py-4 sm:px-6">
-      <PageHeading title={page.title} />
-      {failed ? <p className="text-sm text-destructive">Не вдалося завантажити огляд.</p> : null}
+      <PageHeading title={page.title}>
+        <LiveMark updatedAt={updatedAt} failed={failed} />
+      </PageHeading>
+      {queries.some((query) => query.isLoadingError) ? (
+        <p className="text-destructive text-sm">Не вдалося завантажити огляд.</p>
+      ) : null}
 
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <KpiLink
-          to={partsLink("/parts?has_route=true")}
-          label="З маршрутом"
-          value={countText(withRoute)}
-          hint="Активні деталі з операціями"
-          failed={withRouteQuery.isLoadingError}
-        />
-        <KpiLink
-          to={partsLink("/parts?has_route=false")}
-          label="Без маршруту"
-          value={countText(withoutRoute)}
-          hint="Ще без техпроцесу"
-          tone="danger"
-          failed={withoutRouteQuery.isLoadingError}
-        />
-        <KpiLink
-          to={partsLink("/parts")}
-          label="Деталі"
-          value={countText(partsTotal)}
-          hint="Усі активні в довіднику"
-          failed={partsTotalQuery.isLoadingError}
-        />
-        <KpiLink
-          to="/orders?status=in_progress"
-          label="У роботі"
-          value={countText(inProgressQuery.data)}
-          hint="Запущені завдання"
-          failed={inProgressQuery.isLoadingError}
-        />
-        <KpiLink
-          to="/accounting?status=paused"
-          label="На паузі"
-          value={countText(pausedQuery.data)}
-          hint="Призупинені завдання"
-          failed={pausedQuery.isLoadingError}
-        />
-        <KpiLink
-          to="/orders?unassigned=true"
-          label="Без виконавця"
-          value={countText(unassignedQuery.data)}
-          hint="Чекають людину на операції"
-          tone="danger"
-          failed={unassignedQuery.isLoadingError}
-        />
-        <KpiStat
-          label="Вільні"
-          value={loadQuery.data ? String(freePeople) : "—"}
-          hint="На роботі й без відкритих хвилин"
-          failed={loadQuery.isLoadingError}
-        />
-        <KpiStat
-          label={`Понад ${capacity}`}
-          value={loadQuery.data ? String(overPeople) : "—"}
-          hint="Люди з перевищенням ліміту"
-          tone="danger"
-          failed={loadQuery.isLoadingError}
-        />
+      <div className="grid gap-3 lg:grid-cols-2">
+        <Panel title="Цех зараз" description="Середнє навантаження людей на роботі">
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+            <LoadRing share={loaded ? avgShare : undefined} />
+            <dl className="grid min-w-44 flex-1 gap-2">
+              <RingFact label="На роботі" tint="blue" value={people(onDuty.length) ?? "—"} />
+              <RingFact
+                label="Зайняті"
+                tint="violet"
+                value={people(onDuty.length - freePeople) ?? "—"}
+              />
+              <RingFact
+                label="Відсутні"
+                tint="gray"
+                value={people(loadRows.length - onDuty.length) ?? "—"}
+              />
+              <p className="text-muted-foreground text-xs">
+                {loaded
+                  ? `У середньому ${formatMinutes(avgMinutes.toFixed(1))} з ${capacity} хв`
+                  : "—"}
+              </p>
+            </dl>
+          </div>
+        </Panel>
+        <div className="grid grid-cols-2 gap-3">
+          <CardLink to="/orders?status=in_progress" label="У роботі" value={inProgress}>
+            {(className) => (
+              <StatCard
+                icon={CirclePlay}
+                tint="blue"
+                label="У роботі"
+                value={inProgress}
+                hint="Запущені завдання"
+                className={className}
+              />
+            )}
+          </CardLink>
+          <CardLink label="Вільні" value={people(freePeople)}>
+            {() => (
+              <StatCard
+                icon={UserCheck}
+                tint="green"
+                label="Вільні"
+                value={people(freePeople)}
+                hint="На роботі, без відкритих хвилин"
+              />
+            )}
+          </CardLink>
+          <CardLink to={partsLink("/parts")} label="Деталі" value={partsTotal}>
+            {(className) => (
+              <StatCard
+                icon={Box}
+                tint="violet"
+                label="Деталі"
+                value={partsTotal}
+                hint="Усі активні в довіднику"
+                className={className}
+              />
+            )}
+          </CardLink>
+          <CardLink to={partsLink("/parts?has_route=true")} label="З маршрутом" value={withRoute}>
+            {(className) => (
+              <StatCard
+                icon={Route}
+                tint="teal"
+                label="З маршрутом"
+                value={withRoute}
+                hint="Активні деталі з операціями"
+                className={className}
+              />
+            )}
+          </CardLink>
+        </div>
       </div>
 
-      <Card size="sm" className="chart-card">
-        <CardHeader>
-          <CardTitle>Цех зараз</CardTitle>
-          <CardDescription>Середнє навантаження людей на роботі</CardDescription>
-        </CardHeader>
-        <CardContent className="grid gap-4">
-          <div className="flex items-end justify-between gap-3">
-            <p className="text-2xl font-medium tracking-tight tabular-nums">
-              {loadQuery.data ? formatChartPercent(avgShare) : "—"}
-            </p>
-            <p className="text-sm text-muted-foreground">
-              {loadQuery.data ? `${formatMinutes(avgMinutes.toFixed(1))} з ${capacity} хв` : "—"}
-            </p>
-          </div>
-          <div className="h-2.5 overflow-hidden rounded-[5px] bg-chart-empty">
-            {loadQuery.data && avgShare > 0 ? (
-              <div className="h-full rounded-[5px] bg-chart-fill" style={{ width: `${avgShare}%`, minWidth: 3 }} />
-            ) : null}
-          </div>
-          <div className="grid grid-cols-3 gap-2 text-sm">
-            <div>
-              <p className="text-muted-foreground">На роботі</p>
-              <p className="font-medium">{loadQuery.data ? onDuty.length : "—"}</p>
-            </div>
-            <div>
-              <p className="text-muted-foreground">Зайняті</p>
-              <p className="font-medium">{loadQuery.data ? busyPeople : "—"}</p>
-            </div>
-            <div>
-              <p className="text-muted-foreground">Відсутні</p>
-              <p className="font-medium">
-                {loadQuery.data ? loadRows.length - onDuty.length : "—"}
-              </p>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
+      <section className="grid gap-2" aria-labelledby="overview-action">
+        <h2 id="overview-action" className="text-[14px] font-semibold">
+          Потребує дії
+        </h2>
+        <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+          <ActionCard
+            to="/orders?unassigned=true"
+            icon={UserX}
+            tint="red"
+            label="Без виконавця"
+            value={countText(unassignedQuery, unassignedQuery.data)}
+            hint="Чекають людину на операції"
+            action="До завдань"
+          />
+          <ActionCard
+            icon={Gauge}
+            tint="red"
+            label={`Понад ${capacity}`}
+            value={people(overPeople)}
+            hint="Люди з перевищенням ліміту хвилин"
+          />
+          <ActionCard
+            to="/accounting?status=paused"
+            icon={Pause}
+            tint="amber"
+            label="На паузі"
+            value={countText(pausedQuery, pausedQuery.data)}
+            hint="Призупинені завдання"
+            action="До обліку"
+          />
+          <ActionCard
+            to={partsLink("/parts?has_route=false")}
+            icon={Waypoints}
+            tint="violet"
+            label="Без маршруту"
+            value={countText(withoutRouteQuery, withoutRouteQuery.data)}
+            hint="Ще без техпроцесу"
+            action="До деталей"
+          />
+        </div>
+      </section>
 
-      <Card size="sm" className="chart-card">
-        <CardHeader>
-          <CardTitle>Завантаженість</CardTitle>
-          <CardDescription>Відкриті хвилини відносно {capacity}. Спочатку найбільше навантаження.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          {loadRows.length === 0 ? (
-            <p className="text-sm">{loadQuery.data ? "Даних немає" : "—"}</p>
-          ) : (
-            <ul className="grid gap-2">
-              {loadRows.map((row) => {
-                const minutes = Number(row.open_minutes)
-                const over = minutes > row.capacity_minutes
-                const width =
-                  row.capacity_minutes > 0 ? (minutes / row.capacity_minutes) * 100 : 0
-                const name = personName(row)
-                const hint = `${name}: ${formatMinutes(row.open_minutes)} хв, ${row.open_steps} ${stepsWord(row.open_steps)}, ${formatChartPercent(width)}`
-                return (
-                  <Tooltip key={row.id}>
-                    <TooltipTrigger asChild>
-                      <li
-                        tabIndex={0}
-                        className="grid min-w-0 grid-cols-1 items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-chart-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none min-[481px]:grid-cols-[minmax(6rem,8.5rem)_minmax(0,1fr)_auto]"
-                      >
-                        <span className="flex min-w-0 items-center gap-1">
-                          <span className="break-words font-medium min-[481px]:truncate" title={name}>
-                            {name}
-                          </span>
-                          {row.absence !== "none" ? (
-                            <Badge variant="outline">{absenceLabel[row.absence]}</Badge>
-                          ) : null}
-                        </span>
-                        <div
-                          className="h-2.5 overflow-hidden rounded-[5px] bg-chart-empty"
-                          role="img"
-                          aria-label={hint}
-                        >
-                          {minutes > 0 ? (
-                            <div
-                              className={cn("h-full rounded-[5px]", over ? "bg-destructive" : "bg-chart-fill")}
-                              style={{ width: `${Math.min(100, width)}%`, minWidth: 3 }}
-                            />
-                          ) : null}
-                        </div>
-                        <span
-                          className={cn(
-                            "flex items-center gap-1 whitespace-nowrap text-xs tabular-nums text-foreground",
-                            over ? "text-destructive" : "",
-                          )}
-                        >
-                          {formatMinutes(row.open_minutes)} / {row.capacity_minutes}
-                          {over ? <span>Понад ліміт</span> : null}
-                        </span>
-                      </li>
-                    </TooltipTrigger>
-                    <TooltipContent>{hint}</TooltipContent>
-                  </Tooltip>
-                )
-              })}
-            </ul>
-          )}
-        </CardContent>
-      </Card>
+      {loaded ? (
+        <LoadList rows={loadRows} capacity={capacity} />
+      ) : loadQuery.isError ? null : (
+        <Skeleton className="h-48 w-full rounded-xl" />
+      )}
     </div>
   )
 }
