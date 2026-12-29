@@ -108,6 +108,8 @@ export function AssignmentsPage({ token, page }: PageProps) {
 
   const dialogQuery = useQuery({
     queryKey: ["executor-operations", person?.id],
+    // Чужа зміна не має скинути ще не збережені галочки.
+    meta: { live: false },
     enabled: person !== null,
     queryFn: async () => {
       if (!person) throw new Error("Немає виконавця.")
@@ -283,7 +285,7 @@ export function AssignmentsPage({ token, page }: PageProps) {
             </SelectContent>
           </Select>
         </div>
-        {operationsCatalogQuery.isError ? (
+        {operationsCatalogQuery.isLoadingError ? (
           <p className="text-sm text-destructive">
             {operationsCatalogQuery.error.message || "Не вдалося завантажити операції."}
           </p>
@@ -325,7 +327,7 @@ export function AssignmentsPage({ token, page }: PageProps) {
               <Skeleton className="h-8 w-full" />
               <Skeleton className="h-8 w-full" />
             </div>
-          ) : executorsQuery.isError ? (
+          ) : executorsQuery.isLoadingError ? (
             <p className="p-4 text-sm text-destructive">
               {executorsQuery.error.message || "Не вдалося завантажити виконавців."}
             </p>
@@ -427,12 +429,12 @@ export function AssignmentsPage({ token, page }: PageProps) {
                   </div>
                 </SheetDescription>
               </SheetHeader>
-              {dialogQuery.isLoading || (!dialogQuery.data && !dialogQuery.isError) ? (
+              {dialogQuery.isLoading || (!dialogQuery.data && !dialogQuery.isLoadingError) ? (
                 <div className="grid gap-3 p-4">
                   <Skeleton className="h-6 w-48" />
                   <Skeleton className="h-40 w-full" />
                 </div>
-              ) : dialogQuery.isError ? (
+              ) : dialogQuery.isLoadingError ? (
                 <p className="p-4 text-sm text-destructive">
                   {dialogQuery.error.message || "Не вдалося завантажити операції."}
                 </p>

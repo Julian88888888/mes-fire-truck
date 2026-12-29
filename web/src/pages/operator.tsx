@@ -211,6 +211,8 @@ export function OperatorPage({ token, page }: PageProps) {
 
   async function saveOrder(stepIds: number[], moved: number, note: string) {
     if (selectedId == null) return
+    // Відповідь старого запиту не має повернути рядок на попереднє місце.
+    void queryClient.cancelQueries({ queryKey: ["operator-queue", selectedId] })
     queryClient.setQueryData<OperatorQueue>(["operator-queue", selectedId], (current) => {
       if (!current) return current
       const position = new Map(stepIds.map((id, index) => [id, index]))
@@ -332,9 +334,9 @@ export function OperatorPage({ token, page }: PageProps) {
           {message}
         </p>
       ) : null}
-      {executorsQuery.isError || queueQuery.isError ? (
+      {executorsQuery.isLoadingError || queueQuery.isLoadingError ? (
         <p>Не вдалося завантажити чергу.</p>
-      ) : executorsQuery.isSuccess && executors.length === 0 ? (
+      ) : executorsQuery.data && executors.length === 0 ? (
         <p className="operator-muted">Виконавців немає</p>
       ) : queueQuery.isPending ? (
         <p className="operator-muted">Завантаження черги…</p>

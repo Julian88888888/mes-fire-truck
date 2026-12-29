@@ -70,7 +70,7 @@ export function PersonHistory({
       }),
   })
   if (query.isLoading) return <p className="text-muted-foreground text-sm">Завантаження…</p>
-  if (query.isError) {
+  if (query.isLoadingError) {
     return (
       <p role="alert" className="text-destructive text-sm">
         {query.error.message}

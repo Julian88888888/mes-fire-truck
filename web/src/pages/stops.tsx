@@ -187,7 +187,7 @@ export function StopsPage({ token, page }: PageProps) {
             ))}
           </div>
         )
-      ) : query.isError ? (
+      ) : query.isLoadingError ? (
         <p className="text-destructive text-sm">
           {query.error.message || "Не вдалося завантажити зупинки."}
         </p>

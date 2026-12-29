@@ -132,7 +132,7 @@ async def performer_queue(
     if fresh:
         forecast = await build_forecast(session)
     else:
-        forecast = await shared("forecast", lambda: build_forecast(session))
+        forecast = await shared("forecast", session, build_forecast)
     now = clock.now()
     kind = forecast.calendar.kind_at(person.id, now)
     result = PerformerQueueOut(

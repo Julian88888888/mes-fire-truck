@@ -533,7 +533,7 @@ export function AccountingPage({ token, page }: PageProps) {
           <Skeleton className="h-8 w-full" />
           <Skeleton className="h-24 w-full" />
         </div>
-      ) : allOrdersQuery.isError ? (
+      ) : allOrdersQuery.isLoadingError ? (
         <p className="text-destructive text-sm">{allOrdersQuery.error.message || "Не вдалося завантажити облік."}</p>
       ) : null}
 
@@ -823,7 +823,7 @@ export function AccountingPage({ token, page }: PageProps) {
                   <Skeleton className="h-8 w-full" />
                   <Skeleton className="h-8 w-full" />
                 </div>
-              ) : ordersQuery.isError ? (
+              ) : ordersQuery.isLoadingError ? (
                 <p className="text-destructive p-4 text-sm">{ordersQuery.error.message || "Не вдалося завантажити облік."}</p>
               ) : (
                 <DataTable
@@ -965,10 +965,10 @@ export function AccountingPage({ token, page }: PageProps) {
             </CardHeader>
             <CardContent className="grid gap-2">
               {historyQuery.isLoading ? <Skeleton className="h-8 w-full" /> : null}
-              {historyQuery.isError ? (
+              {historyQuery.isLoadingError ? (
                 <p className="text-destructive text-sm">{historyQuery.error.message || "Не вдалося завантажити журнал."}</p>
               ) : null}
-              {(historyQuery.data ?? []).length === 0 && historyQuery.isSuccess ? (
+              {historyQuery.data?.length === 0 ? (
                 <p className="text-muted-foreground text-sm">За два дні змін немає.</p>
               ) : null}
               {(historyQuery.data ?? []).map((row) => (

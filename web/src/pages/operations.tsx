@@ -1,5 +1,7 @@
-import { FormEvent, useEffect, useState } from "react"
+import { keepPreviousData, useQuery } from "@tanstack/react-query"
+import { FormEvent, useState } from "react"
 
+import { apiJson, authHeaders as readHeaders } from "@/api/client"
 import { queryClient } from "@/api/query-client"
 import { RowAction } from "@/components/row-action"
 import { Badge } from "@/components/ui/badge"
@@ -48,7 +50,6 @@ async function readError(response: Response) {
 }
 
 export function OperationsPage({ token, page }: PageProps) {
-  const [rows, setRows] = useState<Operation[]>([])
   const [query, setQuery] = useState("")
   const [active, setActive] = useState("true")
   const [sort, setSort] = useState<SortKey>("code")
@@ -61,14 +62,16 @@ export function OperationsPage({ token, page }: PageProps) {
   const [isActive, setIsActive] = useState(true)
   const [error, setError] = useState("")
 
-  useEffect(() => {
-    const params = new URLSearchParams({ q: query, active, sort, order })
-    void fetch(`/api/operations?${params}`, {
-      headers: { Authorization: `Bearer ${token}` },
-    })
-      .then((response) => response.json())
-      .then((body: Operation[]) => setRows(Array.isArray(body) ? body : []))
-  }, [token, query, active, sort, order])
+  const listQuery = useQuery({
+    queryKey: ["operations", "list", query, active, sort, order],
+    staleTime: 0,
+    placeholderData: keepPreviousData,
+    queryFn: () => {
+      const params = new URLSearchParams({ q: query, active, sort, order })
+      return apiJson<Operation[]>(`/api/operations?${params}`, { headers: readHeaders(token) })
+    },
+  })
+  const rows = Array.isArray(listQuery.data) ? listQuery.data : []
 
   function toggleSort(next: SortKey) {
     if (sort === next) {
@@ -102,13 +105,7 @@ export function OperationsPage({ token, page }: PageProps) {
     setEditing(null)
   }
 
-  async function reload() {
-    const params = new URLSearchParams({ q: query, active, sort, order })
-    const response = await fetch(`/api/operations?${params}`, {
-      headers: { Authorization: `Bearer ${token}` },
-    })
-    setRows((await response.json()) as Operation[])
-  }
+  const reload = () => queryClient.invalidateQueries({ queryKey: ["operations"] })
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault()

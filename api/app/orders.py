@@ -2,7 +2,7 @@ from dataclasses import replace
 from datetime import UTC, date, datetime
 from decimal import Decimal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy import func, inspect, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -76,6 +76,7 @@ from app.schemas import (
     StepStopIn,
 )
 from app.scrap_log import add_scrap, correct_scrap, reasons_text, recorded, scrap_of
+from app.shared import shared
 from app.stepclock import (
     RELEASED,
     STOP_LABEL,
@@ -988,13 +989,37 @@ async def list_orders(
     offset: int = 0,
     session: AsyncSession = Depends(get_session),
     _: User = Depends(require_route("orders.list")),
-) -> OrderListOut:
+) -> Response:
     if status not in {"all", "draft", "in_progress", "paused", "done", "cancelled"}:
         raise HTTPException(status_code=422, detail="Оберіть фільтр стану.")
     if limit < 1 or limit > 200:
         raise HTTPException(status_code=422, detail="Ліміт має бути від 1 до 200.")
     if offset < 0:
         raise HTTPException(status_code=422, detail="Зсув не може бути від’ємним.")
+
+    async def build(own: AsyncSession) -> bytes:
+        rows = await _order_list(own, q, status, unassigned, assignee_id, drafts, limit, offset)
+        return rows.model_dump_json().encode()
+
+    if q.strip():
+        body = await build(session)
+    else:
+        # Список однаковий для всіх, а «Завдання» після кожної зміни беруть його цілим.
+        key = f"orders.list:{status}:{unassigned}:{assignee_id}:{drafts}:{limit}:{offset}"
+        body = await shared(key, session, build)
+    return Response(body, media_type="application/json")
+
+
+async def _order_list(
+    session: AsyncSession,
+    q: str,
+    status: str,
+    unassigned: bool,
+    assignee_id: int | None,
+    drafts: bool,
+    limit: int,
+    offset: int,
+) -> OrderListOut:
     statement = select(Order).options(
         selectinload(Order.part),
         selectinload(Order.steps).selectinload(OrderStep.assignee),

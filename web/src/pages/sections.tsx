@@ -256,7 +256,7 @@ export function SectionsPage({ token, page }: PageProps) {
               <Skeleton className="h-8 w-full" />
               <Skeleton className="h-8 w-full" />
             </div>
-          ) : sectionsQuery.isError ? (
+          ) : sectionsQuery.isLoadingError ? (
             <p className="text-destructive p-4 text-sm">{sectionsQuery.error.message}</p>
           ) : (
             <DataTable
