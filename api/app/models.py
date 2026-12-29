@@ -110,11 +110,19 @@ class User(Base):
 
 class Operation(Base):
     __tablename__ = "operations"
+    __table_args__ = (
+        CheckConstraint(
+            "group_code IN ('welding', 'turning', 'gears', 'milling', 'drilling', 'grinding',"
+            " 'cutting', 'heat', 'cleaning', 'control', 'assembly', 'other')",
+            name="ck_operations_group",
+        ),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     code: Mapped[str] = mapped_column(String(32), unique=True)
     name: Mapped[str] = mapped_column(String(200))
     description: Mapped[str] = mapped_column(String(2000), default="", server_default="")
+    group_code: Mapped[str] = mapped_column(String(16), default="other", server_default="other")
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()

@@ -421,4 +421,5 @@ def _operation_audit_text(event: AuditEvent, operation: Operation | None) -> tup
     label = operation.name if operation is not None else (event.new_value or event.old_value or "")
     if event.action == "created":
         return "Операцію додано", event.new_value or label, "operation_created"
-    return "Операцію змінено", f"{label} · {event.field}: {event.old_value or '—'} → {event.new_value or '—'}", "operation_updated"
+    field = "група" if event.field == "group" else event.field
+    return "Операцію змінено", f"{label} · {field}: {event.old_value or '—'} → {event.new_value or '—'}", "operation_updated"

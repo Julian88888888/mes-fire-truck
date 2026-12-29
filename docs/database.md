@@ -130,6 +130,7 @@ erDiagram
         varchar code UK
         varchar name
         boolean is_active
+        varchar group_code
     }
     roles ||--o{ users : "одна поточна роль"
     professions |o--o{ users : "одна професія"
@@ -596,6 +597,7 @@ PK — пара колонок. Що людина має роль майстра
 | `name` | varchar(200) | ні | | назва; унікальності в базі немає |
 | `description` | varchar(2000) | ні | `''` | опис |
 | `is_active` | boolean | ні | `true` | вимкнену операцію ховають зі списків призначення |
+| `group_code` | varchar(16) | ні | `'other'` | група: `turning`, `drilling`, `milling`, `gears`, `grinding`, `cutting`, `welding`, `heat`, `cleaning`, `assembly`, `control`, `other` |
 | `created_at` | timestamptz | ні | `now()` | створення |
 | `updated_at` | timestamptz | ні | `now()` | остання зміна |
 
@@ -603,6 +605,9 @@ PK — пара колонок. Що людина має роль майстра
 |---|---|
 | PK | `id` |
 | UNIQUE | `code` |
+| CHECK `ck_operations_group` | `group_code` лише з переліку вище |
+
+Назви груп і правила «група за назвою» — у `api/app/operation_groups.py`. Правила діють лише для нової операції (форма, імпорт); далі групу змінює людина, перейменування її не чіпає.
 
 Зв’язки: операцію призначають людям, ставлять у маршрут деталі й копіюють у крок наряду. Видалення блокують ці три посилання.
 
@@ -911,7 +916,7 @@ CHECK `ck_order_scraps_decision`: без рішення всі три кільк
 | людина | `surname`, `name`, `patronymic`, `phone`, `profession`, `section`, `led_sections`, `qualification_level`, `status`, `absence`, `schedule`, `extra_work`, `role_id`, `operations` |
 | професія, дільниця | `name`, `status` |
 | деталь | `code`, `name`, `description`, `status`, `route` |
-| операція | `name`, `description`, `status` |
+| операція | `name`, `description`, `group`, `status` |
 | наряд | `status`, `hot`, `assignee`, `started`, `step`, `quantities`, `broken`, `released` |
 
 Історію людини відкривають з картки, поки рядок існує. Після видалення подія в журналі лишається, картки вже немає.
@@ -945,7 +950,7 @@ CHECK `ck_order_scraps_decision`: без рішення всі три кільк
 
 ### `alembic_version` — службова
 
-Один рядок, колонка `version_num varchar(32)`, PK. Зараз: `0033_scrap_split`. Продукт цю таблицю не читає; її веде Alembic при старті контейнера API.
+Один рядок, колонка `version_num varchar(32)`, PK. Зараз: `0034_operation_groups`. Продукт цю таблицю не читає; її веде Alembic при старті контейнера API.
 
 ### `orders_number_seq` — послідовність номерів
 
@@ -987,5 +992,6 @@ CHECK `ck_order_scraps_decision`: без рішення всі три кільк
 | `0031` | `order_step_stops`: зупинки операцій із причинами |
 | `0032` | `order_step_stops`: зупинка без причини, `other`, пояснення, хто й коли записав причину |
 | `0033` | `order_scraps`; `orders.parent_id` і `orders.batch_kind` для партій після браку |
+| `0034` | `operations.group_code`: група операції, наявні рядки заповнено за назвою |
 
 Після нової міграції оновіть цей файл: таблиці, колонки, ключі й діаграми мають збігатися з `alembic upgrade head`.

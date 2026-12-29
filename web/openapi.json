@@ -6325,6 +6325,24 @@
           "is_active": {
             "type": "boolean",
             "title": "Is Active"
+          },
+          "group_code": {
+            "type": "string",
+            "enum": [
+              "turning",
+              "drilling",
+              "milling",
+              "gears",
+              "grinding",
+              "cutting",
+              "welding",
+              "heat",
+              "cleaning",
+              "assembly",
+              "control",
+              "other"
+            ],
+            "title": "Group Code"
           }
         },
         "type": "object",
@@ -6332,7 +6350,8 @@
           "operation_id",
           "code",
           "name",
-          "is_active"
+          "is_active",
+          "group_code"
         ],
         "title": "AssignmentOut"
       },
@@ -7352,6 +7371,31 @@
             "maxLength": 2000,
             "title": "Description",
             "default": ""
+          },
+          "group_code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "turning",
+                  "drilling",
+                  "milling",
+                  "gears",
+                  "grinding",
+                  "cutting",
+                  "welding",
+                  "heat",
+                  "cleaning",
+                  "assembly",
+                  "control",
+                  "other"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Code"
           }
         },
         "type": "object",
@@ -7382,6 +7426,24 @@
             "type": "boolean",
             "title": "Is Active"
           },
+          "group_code": {
+            "type": "string",
+            "enum": [
+              "turning",
+              "drilling",
+              "milling",
+              "gears",
+              "grinding",
+              "cutting",
+              "welding",
+              "heat",
+              "cleaning",
+              "assembly",
+              "control",
+              "other"
+            ],
+            "title": "Group Code"
+          },
           "routes_count": {
             "type": "integer",
             "title": "Routes Count"
@@ -7408,6 +7470,7 @@
           "name",
           "description",
           "is_active",
+          "group_code",
           "routes_count",
           "people_count",
           "created_at",
@@ -7432,6 +7495,31 @@
           "is_active": {
             "type": "boolean",
             "title": "Is Active"
+          },
+          "group_code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "turning",
+                  "drilling",
+                  "milling",
+                  "gears",
+                  "grinding",
+                  "cutting",
+                  "welding",
+                  "heat",
+                  "cleaning",
+                  "assembly",
+                  "control",
+                  "other"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Code"
           }
         },
         "type": "object",

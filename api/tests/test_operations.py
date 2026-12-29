@@ -234,6 +234,7 @@ async def test_assignments_belong_only_to_an_executor(client, admin) -> None:
             "code": "002",
             "name": "Балансування",
             "is_active": True,
+            "group_code": "control",
         }
     ]
 
@@ -313,6 +314,7 @@ async def test_assigned_disabled_operation_can_be_kept_or_removed(client, admin)
             "code": "002",
             "name": "Балансування",
             "is_active": False,
+            "group_code": "control",
         }
     ]
     executors = await client.get("/api/executors", headers=admin)
@@ -395,6 +397,7 @@ async def test_executors_list_includes_operations_and_pages(client, admin) -> No
             "code": balancing["code"],
             "name": balancing["name"],
             "is_active": True,
+            "group_code": "control",
         }
     ]
 

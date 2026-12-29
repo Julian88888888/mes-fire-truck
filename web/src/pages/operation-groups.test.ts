@@ -2,7 +2,8 @@ import { expect, test } from "vitest"
 
 import { groupByOperation, operationGroup, similarNames } from "./operation-groups"
 
-const rows = (...names: string[]) => names.map((name) => ({ name }))
+const rows = (...names: string[]) =>
+  names.map((name) => ({ name, group_code: operationGroup(name).id }))
 
 test.each([
   ["Токарна з ЧПК (П2)", "Токарні"],
@@ -15,16 +16,23 @@ test.each([
   ["Складальна", "Складання й слюсарні"],
   ["Випробування механічні", "Контроль і випробування"],
   ["Контролер", "Контроль і випробування"],
-  ["Знежирення", "Інші"],
+  ["Зварювальник", "Зварювання"],
+  ["Дуговая сварка в смеси газов", "Зварювання"],
+  ["Відпустка", "Термічні"],
+  ["Знежирення", "Очищення й миття"],
+  ["Маркування", "Інші"],
 ])("%s belongs to the group %s", (name, label) => {
   expect(operationGroup(name).label).toBe(label)
 })
 
 test("every row lands in exactly one group and empty groups stay", () => {
   const groups = groupByOperation(rows("Токарна", "Фрезерна", "Токарно-гвинторізна"))
-  expect(groups).toHaveLength(10)
+  expect(groups).toHaveLength(12)
   expect(groups[0].rows.map((row) => row.name)).toEqual(["Токарна", "Токарно-гвинторізна"])
   expect(groups.reduce((sum, item) => sum + item.rows.length, 0)).toBe(3)
+  // Групу вирішує база, а не назва.
+  const moved = groupByOperation([{ name: "Токарна", group_code: "control" as const }])
+  expect(moved.find((item) => item.rows.length > 0)?.group.label).toBe("Контроль і випробування")
 })
 
 test("similar names are found by case, punctuation and russian spelling", () => {
