@@ -5126,7 +5126,7 @@ const peopleWithProfessions = {
 
 test("professions are added, disabled and deleted only when unused", async () => {
   const user = userEvent.setup()
-  let rows = [{ id: 1, name: "Токар", is_active: true, people_count: 2 }]
+  let rows = [{ id: 1, name: "Токар", is_active: true, people_count: 2, people: [] }]
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const url = String(input)
     if (url.endsWith("/api/auth/login")) {
@@ -5137,7 +5137,7 @@ test("professions are added, disabled and deleted only when unused", async () =>
       if (body.name === "Токар") {
         return new Response(JSON.stringify({ detail: "Така професія вже є." }), { status: 409 })
       }
-      const created = { id: 2, name: body.name, is_active: true, people_count: 0 }
+      const created = { id: 2, name: body.name, is_active: true, people_count: 0, people: [] }
       rows = [...rows, created]
       return new Response(JSON.stringify(created), { status: 201 })
     }
@@ -5206,8 +5206,8 @@ test("profession is assigned only to selected people that the filter still shows
     if (url.endsWith("/api/professions")) {
       return new Response(
         JSON.stringify([
-          { id: 7, name: "Токар", is_active: true, people_count: 0 },
-          { id: 8, name: "Стара", is_active: false, people_count: 0 },
+          { id: 7, name: "Токар", is_active: true, people_count: 0, people: [] },
+          { id: 8, name: "Стара", is_active: false, people_count: 0, people: [] },
         ]),
       )
     }
@@ -5253,7 +5253,7 @@ test("person is saved with patronymic, profession and no phone", async () => {
     if (url.endsWith("/api/roles")) return new Response(JSON.stringify(roles))
     if (url.endsWith("/api/professions")) {
       return new Response(
-        JSON.stringify([{ id: 7, name: "Токар", is_active: true, people_count: 0 }]),
+        JSON.stringify([{ id: 7, name: "Токар", is_active: true, people_count: 0, people: [] }]),
       )
     }
     if (url.endsWith("/api/users") && init?.method === "POST") {
@@ -5306,8 +5306,8 @@ function mockPeople(people: unknown[], onWrite?: (url: string, body: unknown) =>
     if (url.endsWith("/api/professions")) {
       return new Response(
         JSON.stringify([
-          { id: 7, name: "Токар", is_active: true, people_count: 1 },
-          { id: 8, name: "Слюсар", is_active: true, people_count: 1 },
+          { id: 7, name: "Токар", is_active: true, people_count: 1, people: [] },
+          { id: 8, name: "Слюсар", is_active: true, people_count: 1, people: [] },
         ]),
       )
     }

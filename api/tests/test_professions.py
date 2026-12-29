@@ -30,7 +30,7 @@ async def login(client, code: str) -> dict[str, str]:
 @pytest.mark.asyncio
 async def test_profession_is_added_renamed_and_disabled(client, admin) -> None:
     turner = await create(client, admin, "  токар ")
-    assert turner == {"id": turner["id"], "name": "Токар", "is_active": True, "people_count": 0}
+    assert turner == {"id": turner["id"], "name": "Токар", "is_active": True, "people_count": 0, "people": []}
     await create(client, admin, "Оператор ЧПК")
     renamed = await client.put(
         f"/api/professions/{turner['id']}",
@@ -122,6 +122,7 @@ async def test_profession_is_assigned_to_several_people(client, admin) -> None:
     assert people[third["id"]]["profession_name"] is None
     listed = (await client.get("/api/professions", headers=admin)).json()
     assert listed[0]["people_count"] == 2
+    assert [row["id"] for row in listed[0]["people"]] == ids
     history = (await client.get(f"/api/users/{ids[0]}/history", headers=admin)).json()
     assert (history[0]["field"], history[0]["old_value"], history[0]["new_value"]) == (
         "profession",

@@ -1,7 +1,7 @@
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import delete, exists, func, or_, select
+from sqlalchemy import Select, delete, exists, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -30,13 +30,40 @@ def _like(value: str) -> str:
     return f"%{escaped}%"
 
 
-def to_operation(operation: Operation) -> OperationOut:
+def _with_counts() -> Select[tuple[Operation, int, int]]:
+    routes = (
+        select(func.count(PartRouteStep.part_id.distinct()))
+        .where(PartRouteStep.operation_id == Operation.id)
+        .scalar_subquery()
+    )
+    people = (
+        select(func.count(UserOperation.user_id))
+        .join(User, User.id == UserOperation.user_id)
+        .join(Role, Role.id == User.role_id)
+        .where(
+            UserOperation.operation_id == Operation.id,
+            Role.code == EXECUTOR_ROLE,
+            User.status == "active",
+        )
+        .scalar_subquery()
+    )
+    return select(Operation, routes, people)
+
+
+async def _saved(session: AsyncSession, operation_id: int) -> OperationOut:
+    row = (await session.execute(_with_counts().where(Operation.id == operation_id))).one()
+    return to_operation(*row)
+
+
+def to_operation(operation: Operation, routes_count: int, people_count: int) -> OperationOut:
     return OperationOut(
         id=operation.id,
         code=operation.code,
         name=operation.name,
         description=operation.description,
         is_active=operation.is_active,
+        routes_count=routes_count,
+        people_count=people_count,
         created_at=operation.created_at,
         updated_at=operation.updated_at,
     )
@@ -112,7 +139,7 @@ async def list_operations(
     column = columns.get(sort)
     if column is None or order not in {"asc", "desc"}:
         raise HTTPException(status_code=422, detail="Оберіть сортування.")
-    statement = select(Operation)
+    statement = _with_counts()
     if active == "true":
         statement = statement.where(Operation.is_active.is_(True))
     elif active == "false":
@@ -127,8 +154,8 @@ async def list_operations(
             )
         )
     ranked = column.desc() if order == "desc" else column.asc()
-    result = await session.scalars(statement.order_by(ranked, Operation.id))
-    return [to_operation(operation) for operation in result]
+    result = await session.execute(statement.order_by(ranked, Operation.id))
+    return [to_operation(*row) for row in result]
 
 
 @router.post("/api/operations", response_model=OperationOut, status_code=201)
@@ -159,8 +186,7 @@ async def create_operation(
     except IntegrityError:
         await session.rollback()
         raise HTTPException(status_code=409, detail="Такий код уже є.") from None
-    created = await session.get(Operation, operation.id)
-    return to_operation(created)
+    return await _saved(session, operation.id)
 
 
 @router.put("/api/operations/{operation_id}", response_model=OperationOut)
@@ -215,8 +241,7 @@ async def update_operation(
     except IntegrityError:
         await session.rollback()
         raise HTTPException(status_code=409, detail="Такий код уже є.") from None
-    updated = await session.get(Operation, operation.id)
-    return to_operation(updated)
+    return await _saved(session, operation.id)
 
 
 @router.delete("/api/operations/{operation_id}", status_code=204)

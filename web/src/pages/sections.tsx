@@ -49,6 +49,8 @@ import { CheckList } from "./check-list"
 import { PageHeading } from "./heading"
 import { operationGroup } from "./operation-groups"
 import { fullName, NO_PROFESSION, peopleWord, without } from "./people-list"
+import { useSectionLoad } from "./summary"
+import { SectionLoadMeter } from "./summary-panels"
 
 type Section = components["schemas"]["SectionOut"]
 
@@ -122,6 +124,8 @@ export function SectionsPage({ token, page, sessionPages }: PageProps) {
     queryFn: () => apiJson<Person[]>("/api/users", { headers: authHeaders(token) }),
   })
 
+  const loadQuery = useSectionLoad(token)
+
   const form = useForm<FormValues>({
     resolver: zodResolver(formSchema),
     defaultValues: { name: "", masterIds: [] },
@@ -131,7 +135,9 @@ export function SectionsPage({ token, page, sessionPages }: PageProps) {
 
   const refresh = () =>
     Promise.all(
-      ["sections", "people"].map((key) => queryClient.invalidateQueries({ queryKey: [key] })),
+      ["sections", "people", "summary"].map((key) =>
+        queryClient.invalidateQueries({ queryKey: [key] }),
+      ),
     )
 
   const saveMutation = useMutation({
@@ -287,6 +293,9 @@ export function SectionsPage({ token, page, sessionPages }: PageProps) {
         <p className="text-destructive text-sm">{sectionsQuery.error.message}</p>
       ) : (
         <>
+          {loadQuery.isError ? (
+            <p className="text-destructive text-sm">Не вдалося отримати завантаження дільниць.</p>
+          ) : null}
           {rows.length === 0 ? (
             <p className="text-muted-foreground text-sm">
               {needle ? "Нічого не знайдено." : "Дільниць ще немає."}
@@ -295,6 +304,7 @@ export function SectionsPage({ token, page, sessionPages }: PageProps) {
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {rows.map((section) => {
               const look = operationGroup(section.name)
+              const load = loadQuery.data?.find((row) => row.id === section.id)
               return (
                 <Card
                   key={section.id}
@@ -363,6 +373,12 @@ export function SectionsPage({ token, page, sessionPages }: PageProps) {
                         Без майстра
                       </TintBadge>
                     )}
+                    {load && section.is_active ? (
+                      <div className="grid gap-1.5">
+                        <p className="text-muted-foreground text-xs">Завантаження виконавців</p>
+                        <SectionLoadMeter load={load} />
+                      </div>
+                    ) : null}
                     <Composition
                       people={people.filter((person) => person.section_id === section.id)}
                     />

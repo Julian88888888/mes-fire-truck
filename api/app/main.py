@@ -57,6 +57,7 @@ from app.sections import (
 from app.sections import router as sections_router
 from app.settings import get_settings
 from app.stops import router as stops_router
+from app.summary import router as summary_router
 from app.timesheet import router as timesheet_router
 from app.timesheet import set_absence_now
 
@@ -106,6 +107,7 @@ app.include_router(accounting_router)
 app.include_router(performer_router)
 app.include_router(stops_router)
 app.include_router(scraps_router)
+app.include_router(summary_router)
 
 
 @app.exception_handler(RateLimitExceeded)

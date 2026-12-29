@@ -15,6 +15,7 @@ from app.schemas import (
     ProfessionAssignOut,
     ProfessionCreate,
     ProfessionOut,
+    ProfessionPersonOut,
     ProfessionUpdate,
 )
 
@@ -31,20 +32,35 @@ def _clean_name(value: str) -> str:
     return name[0].upper() + name[1:]
 
 
-def to_profession(profession: Profession, people_count: int) -> ProfessionOut:
+def to_profession(profession: Profession, people: list[User]) -> ProfessionOut:
     return ProfessionOut(
         id=profession.id,
         name=profession.name,
         is_active=profession.is_active,
-        people_count=people_count,
+        people_count=len(people),
+        people=[
+            ProfessionPersonOut(
+                id=user.id,
+                name=" ".join(filter(None, (user.surname, user.name))),
+                status=user.status,
+            )
+            for user in people
+        ],
     )
 
 
-async def _people_count(session: AsyncSession, profession_id: int) -> int:
-    count = await session.scalar(
-        select(func.count()).select_from(User).where(User.profession_id == profession_id)
+async def _people(session: AsyncSession, profession_id: int | None = None) -> dict[int, list[User]]:
+    query = (
+        select(User)
+        .where(User.profession_id.is_not(None))
+        .order_by(func.lower(User.surname), func.lower(User.name), User.id)
     )
-    return count or 0
+    if profession_id is not None:
+        query = query.where(User.profession_id == profession_id)
+    result: dict[int, list[User]] = {}
+    for user in await session.scalars(query):
+        result.setdefault(user.profession_id, []).append(user)
+    return result
 
 
 async def _profession_or_404(session: AsyncSession, profession_id: int) -> Profession:
@@ -103,13 +119,12 @@ async def list_professions(
     session: AsyncSession = Depends(get_session),
     _: User = Depends(require_route("professions.list")),
 ) -> list[ProfessionOut]:
-    rows = await session.execute(
-        select(Profession, func.count(User.id))
-        .outerjoin(User, User.profession_id == Profession.id)
-        .group_by(Profession.id)
-        .order_by(func.lower(Profession.name), Profession.id)
+    rows = await session.scalars(
+        select(Profession).order_by(func.lower(Profession.name), Profession.id)
     )
-    return [to_profession(profession, count) for profession, count in rows]
+    professions = list(rows)
+    people = await _people(session)
+    return [to_profession(row, people.get(row.id, [])) for row in professions]
 
 
 @router.post("/api/professions", response_model=ProfessionOut, status_code=201)
@@ -133,7 +148,7 @@ async def create_profession(
         action="created",
         new_value=profession.name,
     )
-    created = to_profession(profession, 0)
+    created = to_profession(profession, [])
     await session.commit()
     return created
 
@@ -180,7 +195,8 @@ async def update_profession(
     except IntegrityError:
         await session.rollback()
         raise HTTPException(status_code=409, detail=NAME_TAKEN) from None
-    updated = to_profession(profession, await _people_count(session, profession.id))
+    people = await _people(session, profession.id)
+    updated = to_profession(profession, people.get(profession.id, []))
     await session.commit()
     return updated
 
@@ -192,7 +208,7 @@ async def delete_profession(
     current: User = Depends(require_route("professions.delete")),
 ) -> None:
     profession = await _profession_or_404(session, profession_id)
-    if await _people_count(session, profession.id):
+    if await _people(session, profession.id):
         raise HTTPException(
             status_code=409,
             detail="Професію призначено людям. Її можна лише вимкнути.",

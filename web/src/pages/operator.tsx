@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react"
+import { useSearchParams } from "react-router-dom"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useForm, useWatch } from "react-hook-form"
@@ -91,7 +92,11 @@ function readSavedExecutor() {
 
 export function OperatorPage({ token, page }: PageProps) {
   const queryClient = useQueryClient()
-  const [executorId, setExecutorId] = useState<number | null>(() => readSavedExecutor())
+  const [searchParams] = useSearchParams()
+  // Посилання з «Огляду» відкриває чергу названої людини, інакше — останньої вибраної.
+  const [executorId, setExecutorId] = useState<number | null>(
+    () => Number(searchParams.get("executor")) || readSavedExecutor(),
+  )
   const [menuKey, setMenuKey] = useState<string | null>(null)
   const [message, setMessage] = useState("")
   const [dropHint, setDropHint] = useState<{ stepId: number; after: boolean } | null>(null)

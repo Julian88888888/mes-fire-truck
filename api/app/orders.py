@@ -430,7 +430,7 @@ async def _next_number(session: AsyncSession) -> str:
     return f"Н-{int(value):04d}"
 
 
-async def _open_minutes(session: AsyncSession) -> dict[int, tuple[Decimal, int]]:
+async def open_minutes_by_person(session: AsyncSession) -> dict[int, tuple[Decimal, int]]:
     rows = await session.execute(
         select(
             OrderStep.assignee_id,
@@ -501,7 +501,7 @@ async def pick_assignee(session: AsyncSession, operation_id: int) -> User | None
     people = [user for user in await _candidates(session, operation_id) if gets_work(user.absence)]
     if not people:
         return None
-    loads = await _open_minutes(session)
+    loads = await open_minutes_by_person(session)
     last = await _last_assigned(session)
     far_past = datetime.min.replace(tzinfo=UTC)
 
@@ -658,7 +658,7 @@ async def designate_order(
         # Термінова робота обганяє звичайну, тож звичайна черга їй не заважає.
         working = await _hot_minutes(session)
     else:
-        working = dict(loads) if loads is not None else _load_map(await _open_minutes(session))
+        working = dict(loads) if loads is not None else _load_map(await open_minutes_by_person(session))
     await load_root_steps(session, order)
     steps = _route_steps(order)
     assigned = {
@@ -897,7 +897,7 @@ async def redispatch(session: AsyncSession) -> None:
     await end_urgent(session)
     planner = await make_planner(session)
     people = await _shop_people(session)
-    loads = _load_map(await _open_minutes(session))
+    loads = _load_map(await open_minutes_by_person(session))
     shop = {person.id: person for person in people}
     for order in orders:
         blocked = []
@@ -924,7 +924,7 @@ async def redispatch(session: AsyncSession) -> None:
             if current is not None and current.status == "waiting":
                 await open_step(session, current, current.qty_in or _qty_current(order))
             await _auto_finish_cutting(session, order)
-        loads = _load_map(await _open_minutes(session))
+        loads = _load_map(await open_minutes_by_person(session))
     # Термінову могли щойно зняти з людини, яка заради неї перервала роботу.
     await end_urgent(session)
 
@@ -1060,7 +1060,7 @@ async def list_load(
             .order_by(User.surname, User.employee_code)
         )
     )
-    loads = await _open_minutes(session)
+    loads = await open_minutes_by_person(session)
     result = []
     for person in people:
         minutes, count = loads.get(person.id, (Decimal("0"), 0))
@@ -1477,7 +1477,7 @@ async def list_candidates(
     _: User = Depends(require_route("order_steps.assign")),
 ) -> list[StepCandidateOut]:
     step = await _step_or_404(session, step_id)
-    loads = await _open_minutes(session)
+    loads = await open_minutes_by_person(session)
     people = await _shop_people(session)
     result = []
     for person in people:
