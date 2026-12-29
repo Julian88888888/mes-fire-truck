@@ -165,7 +165,7 @@ export function OverviewPage({ token, page, sessionPages }: PageProps) {
     pausedQuery,
     unassignedQuery,
     loadQuery,
-  ].some((query) => query.isError)
+  ].some((query) => query.isLoadingError)
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 py-4 sm:px-6">
@@ -178,7 +178,7 @@ export function OverviewPage({ token, page, sessionPages }: PageProps) {
           label="З маршрутом"
           value={countText(withRoute)}
           hint="Активні деталі з операціями"
-          failed={withRouteQuery.isError}
+          failed={withRouteQuery.isLoadingError}
         />
         <KpiLink
           to={partsLink("/parts?has_route=false")}
@@ -186,28 +186,28 @@ export function OverviewPage({ token, page, sessionPages }: PageProps) {
           value={countText(withoutRoute)}
           hint="Ще без техпроцесу"
           tone="danger"
-          failed={withoutRouteQuery.isError}
+          failed={withoutRouteQuery.isLoadingError}
         />
         <KpiLink
           to={partsLink("/parts")}
           label="Деталі"
           value={countText(partsTotal)}
           hint="Усі активні в довіднику"
-          failed={partsTotalQuery.isError}
+          failed={partsTotalQuery.isLoadingError}
         />
         <KpiLink
           to="/orders?status=in_progress"
           label="У роботі"
           value={countText(inProgressQuery.data)}
           hint="Запущені завдання"
-          failed={inProgressQuery.isError}
+          failed={inProgressQuery.isLoadingError}
         />
         <KpiLink
           to="/accounting?status=paused"
           label="На паузі"
           value={countText(pausedQuery.data)}
           hint="Призупинені завдання"
-          failed={pausedQuery.isError}
+          failed={pausedQuery.isLoadingError}
         />
         <KpiLink
           to="/orders?unassigned=true"
@@ -215,20 +215,20 @@ export function OverviewPage({ token, page, sessionPages }: PageProps) {
           value={countText(unassignedQuery.data)}
           hint="Чекають людину на операції"
           tone="danger"
-          failed={unassignedQuery.isError}
+          failed={unassignedQuery.isLoadingError}
         />
         <KpiStat
           label="Вільні"
-          value={loadQuery.isSuccess ? String(freePeople) : "—"}
+          value={loadQuery.data ? String(freePeople) : "—"}
           hint="На роботі й без відкритих хвилин"
-          failed={loadQuery.isError}
+          failed={loadQuery.isLoadingError}
         />
         <KpiStat
           label={`Понад ${capacity}`}
-          value={loadQuery.isSuccess ? String(overPeople) : "—"}
+          value={loadQuery.data ? String(overPeople) : "—"}
           hint="Люди з перевищенням ліміту"
           tone="danger"
-          failed={loadQuery.isError}
+          failed={loadQuery.isLoadingError}
         />
       </div>
 
@@ -240,30 +240,30 @@ export function OverviewPage({ token, page, sessionPages }: PageProps) {
         <CardContent className="grid gap-4">
           <div className="flex items-end justify-between gap-3">
             <p className="text-2xl font-medium tracking-tight tabular-nums">
-              {loadQuery.isSuccess ? formatChartPercent(avgShare) : "—"}
+              {loadQuery.data ? formatChartPercent(avgShare) : "—"}
             </p>
             <p className="text-sm text-muted-foreground">
-              {loadQuery.isSuccess ? `${formatMinutes(avgMinutes.toFixed(1))} з ${capacity} хв` : "—"}
+              {loadQuery.data ? `${formatMinutes(avgMinutes.toFixed(1))} з ${capacity} хв` : "—"}
             </p>
           </div>
           <div className="h-2.5 overflow-hidden rounded-[5px] bg-chart-empty">
-            {loadQuery.isSuccess && avgShare > 0 ? (
+            {loadQuery.data && avgShare > 0 ? (
               <div className="h-full rounded-[5px] bg-chart-fill" style={{ width: `${avgShare}%`, minWidth: 3 }} />
             ) : null}
           </div>
           <div className="grid grid-cols-3 gap-2 text-sm">
             <div>
               <p className="text-muted-foreground">На роботі</p>
-              <p className="font-medium">{loadQuery.isSuccess ? onDuty.length : "—"}</p>
+              <p className="font-medium">{loadQuery.data ? onDuty.length : "—"}</p>
             </div>
             <div>
               <p className="text-muted-foreground">Зайняті</p>
-              <p className="font-medium">{loadQuery.isSuccess ? busyPeople : "—"}</p>
+              <p className="font-medium">{loadQuery.data ? busyPeople : "—"}</p>
             </div>
             <div>
               <p className="text-muted-foreground">Відсутні</p>
               <p className="font-medium">
-                {loadQuery.isSuccess ? loadRows.length - onDuty.length : "—"}
+                {loadQuery.data ? loadRows.length - onDuty.length : "—"}
               </p>
             </div>
           </div>
@@ -277,7 +277,7 @@ export function OverviewPage({ token, page, sessionPages }: PageProps) {
         </CardHeader>
         <CardContent>
           {loadRows.length === 0 ? (
-            <p className="text-sm">{loadQuery.isSuccess ? "Даних немає" : "—"}</p>
+            <p className="text-sm">{loadQuery.data ? "Даних немає" : "—"}</p>
           ) : (
             <ul className="grid gap-2">
               {loadRows.map((row) => {

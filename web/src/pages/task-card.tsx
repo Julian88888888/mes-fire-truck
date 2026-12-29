@@ -71,6 +71,8 @@ type TransferValues = z.infer<typeof transferSchema>
 
 type ScrapForm = {
   kind: "scrap"
+  /** Операція, для якої форму відкрили: поки її заповнюють, наряд може піти далі. */
+  stepId: number
   qtyScrap: number
   why: ScrapReason
 }
@@ -84,6 +86,7 @@ type CorrectForm = {
 
 type TransferForm = {
   kind: "transfer"
+  stepId: number
   from: string
   to: string
 }
@@ -680,7 +683,7 @@ export function TaskCard({
             className="mt-1 flex flex-wrap items-end gap-2"
             onSubmit={scrapForm.handleSubmit(onScrapSave)}
           >
-            <span className="pb-1">Брак від {step?.worker}</span>
+            <span className="pb-1">Брак від {part.steps.find((row) => row.id === form.stepId)?.worker}</span>
             <FormField
               control={scrapForm.control}
               name="qty_scrap"

@@ -40,7 +40,7 @@ export function OrderTimeStrip({ token, orderId }: { token: string; orderId: num
       apiJson<OrderTime>(`/api/orders/${orderId}/time`, { headers: authHeaders(token) }),
   })
   if (query.isPending) return <Skeleton className="mt-2 h-16 w-full" />
-  if (query.isError) {
+  if (query.isLoadingError) {
     return (
       <p role="alert" className="text-destructive mt-2 text-sm">
         {query.error.message}

@@ -1,7 +1,9 @@
 import { FormEvent, useEffect, useState } from "react"
 import { QueryClientProvider } from "@tanstack/react-query"
 import { BrowserRouter, useLocation } from "react-router-dom"
+import { toast } from "sonner"
 
+import { useLiveUpdates } from "@/api/live-updates"
 import { queryClient } from "@/api/query-client"
 import { AppShell } from "@/components/app-shell"
 import { Button } from "@/components/ui/button"
@@ -43,6 +45,10 @@ function Session() {
   const [ready, setReady] = useState(() => sessionStorage.getItem("mes-token") === null)
   const [me, setMe] = useState<Person | null>(null)
   const [pages, setPages] = useState<AppPage[]>([])
+  const offline = useLiveUpdates(me ? token : null, () => {
+    logout()
+    toast.error("Вхід закінчився. Увійдіть ще раз.")
+  })
 
   useEffect(() => {
     if (!token || me) return
@@ -92,6 +98,11 @@ function Session() {
   if (!page || !Page) return <MissingPage person={me} onLogout={logout} />
   return (
     <AppShell pages={pages} page={page} me={me} onLogout={logout}>
+      {offline ? (
+        <p role="status" className="bg-state-break text-state-break-fg px-4 py-2 text-sm">
+          Немає зв’язку із сервером. Дані можуть бути застарілі.
+        </p>
+      ) : null}
       <Page
         token={token}
         me={me}

@@ -16,6 +16,7 @@ alwaysApply: true
 ## Серверний стан
 
 - Списки й деталі з API — TanStack Query: `useQuery` / `useMutation`, інвалідація через `useQueryClient`.
+- Новий перший елемент `queryKey` додай у `TOPIC_KEYS` (`web/src/api/live-updates.ts`), інакше сторінка не оновиться сама. Форма, яку заповнюють прямо з даних запиту, не має скидатися від чужої зміни: `meta: { live: false }`.
 - Не тримай каталоги з API лише в `useEffect` + `useState`, якщо це той самий серверний стан.
 
 ## Таблиці, форми, зворотний зв’язок

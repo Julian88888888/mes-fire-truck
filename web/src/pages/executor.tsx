@@ -200,7 +200,7 @@ export function ExecutorPage({ token, page }: PageProps) {
             onStop={(task, reason) => stopMutation.mutate({ stepId: task.step_id, reason })}
             stopping={stopMutation.isPending}
           />
-        ) : tasksQuery.isError ? (
+        ) : tasksQuery.isLoadingError ? (
           <p className="text-destructive text-sm">
             {tasksQuery.error.message || "Не вдалося завантажити завдання."}
           </p>

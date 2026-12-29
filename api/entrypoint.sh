@@ -10,4 +10,5 @@ until alembic upgrade head; do
   sleep 2
 done
 
-exec uvicorn app.main:app --host 0.0.0.0 --port 8000
+# Сторінки тримають з'єднання /api/events відкритим, тож без межі зупинка чекала б на них.
+exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --timeout-graceful-shutdown 3

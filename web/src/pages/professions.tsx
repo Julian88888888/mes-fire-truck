@@ -174,7 +174,7 @@ export function ProfessionsPage({ token, page }: PageProps) {
               <Skeleton className="h-8 w-full" />
               <Skeleton className="h-8 w-full" />
             </div>
-          ) : professionsQuery.isError ? (
+          ) : professionsQuery.isLoadingError ? (
             <p className="p-4 text-sm text-destructive">{professionsQuery.error.message}</p>
           ) : (
             <DataTable
