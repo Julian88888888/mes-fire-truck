@@ -39,6 +39,7 @@ import {
   ExtraDialog,
   type PerformerQueue,
   type PerformerTask,
+  ScrapDialog,
   type StartInput,
   timeNote,
 } from "./executor-tasks"
@@ -49,9 +50,11 @@ const finishSchema = z
     qty_good: z.string().trim().refine((value) => /^\d+$/.test(value), "Вкажіть кількість."),
     qty_scrap: z.string().trim().refine((value) => /^\d+$/.test(value), "Вкажіть кількість."),
     scrap_note: z.string(),
+    // Уже записаний брак має свою причину.
+    known: z.number(),
   })
   .superRefine((values, ctx) => {
-    if (Number(values.qty_scrap) > 0 && !(SCRAP_REASONS as readonly string[]).includes(values.scrap_note)) {
+    if (Number(values.qty_scrap) > values.known && !(SCRAP_REASONS as readonly string[]).includes(values.scrap_note)) {
       ctx.addIssue({ code: "custom", path: ["scrap_note"], message: "Вкажіть причину браку." })
     }
   })
@@ -61,6 +64,7 @@ type FinishValues = z.infer<typeof finishSchema>
 export function ExecutorPage({ token, page }: PageProps) {
   const queryClient = useQueryClient()
   const [finishTask, setFinishTask] = useState<PerformerTask | null>(null)
+  const [scrapTask, setScrapTask] = useState<PerformerTask | null>(null)
   const [asking, setAsking] = useState(false)
   const tasksQuery = useQuery({
     queryKey: ["me-tasks"],
@@ -70,7 +74,7 @@ export function ExecutorPage({ token, page }: PageProps) {
   })
   const finishForm = useForm<FinishValues>({
     resolver: zodResolver(finishSchema),
-    defaultValues: { qty_good: "0", qty_scrap: "0", scrap_note: "" },
+    defaultValues: { qty_good: "0", qty_scrap: "0", scrap_note: "", known: 0 },
   })
 
   const refresh = () =>
@@ -134,6 +138,16 @@ export function ExecutorPage({ token, page }: PageProps) {
     },
     onError,
   })
+  const scrapMutation = useMutation({
+    mutationFn: ({ stepId, ...body }: { stepId: number; qty: number; reason: string }) =>
+      post(`/api/order-steps/${stepId}/scrap`, body),
+    onSuccess: async () => {
+      toast.success("Брак записано, майстер бачить")
+      setScrapTask(null)
+      await refresh()
+    },
+    onError,
+  })
   const finishMutation = useMutation({
     mutationFn: ({ stepId, values }: { stepId: number; values: FinishValues }) =>
       post(`/api/order-steps/${stepId}/finish`, {
@@ -175,12 +189,14 @@ export function ExecutorPage({ token, page }: PageProps) {
             resume={resumeMutation}
             onFinish={(task) => {
               finishForm.reset({
-                qty_good: String(task.qty_in ?? 0),
-                qty_scrap: "0",
+                qty_good: String(Math.max(0, (task.qty_in ?? 0) - (task.scrap_recorded ?? 0))),
+                qty_scrap: String(task.scrap_recorded ?? 0),
                 scrap_note: "",
+                known: task.scrap_recorded ?? 0,
               })
               setFinishTask(task)
             }}
+            onScrap={setScrapTask}
             onStop={(task, reason) => stopMutation.mutate({ stepId: task.step_id, reason })}
             stopping={stopMutation.isPending}
           />
@@ -193,6 +209,14 @@ export function ExecutorPage({ token, page }: PageProps) {
         )}
       </section>
 
+      {scrapTask ? (
+        <ScrapDialog
+          task={scrapTask}
+          busy={scrapMutation.isPending}
+          onSave={(input) => scrapMutation.mutate({ stepId: scrapTask.step_id, ...input })}
+          onClose={() => setScrapTask(null)}
+        />
+      ) : null}
       {asking ? (
         <ExtraDialog
           busy={extraMutation.isPending}
@@ -216,8 +240,8 @@ export function ExecutorPage({ token, page }: PageProps) {
                   toast.error("Придатні й брак разом мають дорівнювати кількості операції.")
                   return
                 }
-                if (scrap > 0 && !values.scrap_note) {
-                  toast.error("Вкажіть причину браку.")
+                if (scrap < values.known) {
+                  toast.error(`На операцію вже записано ${values.known} шт браку.`)
                   return
                 }
                 finishMutation.mutate({
@@ -226,7 +250,12 @@ export function ExecutorPage({ token, page }: PageProps) {
                 })
               })}
             >
-              <p className="text-sm text-muted-foreground">Кількість операції: {finishTask?.qty_in ?? "—"}</p>
+              <p className="text-sm text-muted-foreground">
+                Кількість операції: {finishTask?.qty_in ?? "—"}
+                {finishTask?.scrap_recorded
+                  ? `. Брак ${finishTask.scrap_recorded} шт уже записано`
+                  : ""}
+              </p>
               <FormField
                 control={finishForm.control}
                 name="qty_good"

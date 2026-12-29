@@ -837,10 +837,11 @@ export function OrdersPage({ token, page }: PageProps) {
                   }
                   if (step.apiStatus === "in_progress") {
                     const qtyIn = step.qtyIn ?? part.qtyCurrent
+                    const known = step.scrapRecorded ?? 0
                     void finishMutation.mutateAsync({
                       stepId: step.id,
-                      qty_good: qtyIn,
-                      qty_scrap: 0,
+                      qty_good: qtyIn - known,
+                      qty_scrap: known,
                       scrap_note: "",
                     })
                     return
@@ -904,9 +905,12 @@ export function OrdersPage({ token, page }: PageProps) {
               onScrapSave={(values) => {
                 const current = part.steps.find((step) => step.status < 2)
                 if (!current) return
-                const qtyScrap = Number(values.qty_scrap)
+                // Виконавець міг уже записати частину браку.
+                const known = current.scrapRecorded ?? 0
+                const added = Number(values.qty_scrap)
+                const qtyScrap = known + added
                 const qtyIn = current.qtyIn ?? part.qtyCurrent
-                if (qtyScrap < 1 || qtyScrap > qtyIn) {
+                if (added < 1 || qtyScrap > qtyIn) {
                   toast.error("Вкажіть кількість браку в межах кількості операції.")
                   return
                 }

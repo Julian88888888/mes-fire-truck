@@ -5094,6 +5094,223 @@
         }
       }
     },
+    "/api/order-steps/{step_id}/scrap": {
+      "post": {
+        "summary": "Report Scrap",
+        "description": "Виконавець записує брак, не закриваючи операцію.",
+        "operationId": "report_scrap_api_order_steps__step_id__scrap_post",
+        "parameters": [
+          {
+            "name": "step_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Step Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScrapIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/scraps": {
+      "get": {
+        "summary": "List Scraps",
+        "description": "Механік бачить брак для відома, майстер ще й недавні рішення, які можна скасувати.",
+        "operationId": "list_scraps_api_scraps_get",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ScrapOut"
+                  },
+                  "title": "Response List Scraps Api Scraps Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/scraps/{scrap_id}/decide": {
+      "post": {
+        "summary": "Decide Scrap",
+        "operationId": "decide_scrap_api_scraps__scrap_id__decide_post",
+        "parameters": [
+          {
+            "name": "scrap_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Scrap Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScrapDecisionIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/scraps/{scrap_id}/reopen": {
+      "post": {
+        "summary": "Reopen Scrap",
+        "description": "Скасовує рішення, доки жодну з нових партій не почали.",
+        "operationId": "reopen_scrap_api_scraps__scrap_id__reopen_post",
+        "parameters": [
+          {
+            "name": "scrap_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Scrap Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/health": {
       "get": {
         "summary": "Health",
@@ -7341,6 +7558,11 @@
             ],
             "title": "Qty In"
           },
+          "scrap_recorded": {
+            "type": "integer",
+            "title": "Scrap Recorded",
+            "default": 0
+          },
           "position": {
             "anyOf": [
               {
@@ -7439,6 +7661,53 @@
           "quantity"
         ],
         "title": "OrderCreateItem"
+      },
+      "OrderFamilyOut": {
+        "properties": {
+          "ordered": {
+            "type": "integer",
+            "title": "Ordered"
+          },
+          "ready": {
+            "type": "integer",
+            "title": "Ready"
+          },
+          "in_work": {
+            "type": "integer",
+            "title": "In Work"
+          },
+          "written_off": {
+            "type": "integer",
+            "title": "Written Off"
+          },
+          "waiting": {
+            "type": "integer",
+            "title": "Waiting"
+          },
+          "batches": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Batches"
+          },
+          "complete": {
+            "type": "boolean",
+            "title": "Complete"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ordered",
+          "ready",
+          "in_work",
+          "written_off",
+          "waiting",
+          "batches",
+          "complete"
+        ],
+        "title": "OrderFamilyOut",
+        "description": "Головний наряд разом із партіями після браку."
       },
       "OrderLaunchIn": {
         "properties": {
@@ -7715,6 +7984,42 @@
             "type": "string",
             "format": "date-time",
             "title": "Created At"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          },
+          "batch_kind": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "rework",
+                  "replace"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Batch Kind"
+          },
+          "family": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OrderFamilyOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "steps": {
             "items": {
@@ -8005,6 +8310,11 @@
               }
             ],
             "title": "Stop Reason"
+          },
+          "scrap_recorded": {
+            "type": "integer",
+            "title": "Scrap Recorded",
+            "default": 0
           }
         },
         "type": "object",
@@ -9170,6 +9480,11 @@
             "type": "boolean",
             "title": "Broken"
           },
+          "scrap_recorded": {
+            "type": "integer",
+            "title": "Scrap Recorded",
+            "default": 0
+          },
           "stop_reason": {
             "anyOf": [
               {
@@ -9557,6 +9872,212 @@
           "minutes"
         ],
         "title": "ScheduleVersionOut"
+      },
+      "ScrapDecisionIn": {
+        "properties": {
+          "rework": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Rework",
+            "default": 0
+          },
+          "replace": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Replace",
+            "default": 0
+          },
+          "writeoff": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Writeoff",
+            "default": 0
+          },
+          "rework_step_no": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rework Step No"
+          }
+        },
+        "type": "object",
+        "title": "ScrapDecisionIn"
+      },
+      "ScrapIn": {
+        "properties": {
+          "qty": {
+            "type": "integer",
+            "exclusiveMinimum": 0.0,
+            "title": "Qty"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "qty",
+          "reason"
+        ],
+        "title": "ScrapIn"
+      },
+      "ScrapOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "order_number": {
+            "type": "string",
+            "title": "Order Number"
+          },
+          "part_code": {
+            "type": "string",
+            "title": "Part Code"
+          },
+          "part_name": {
+            "type": "string",
+            "title": "Part Name"
+          },
+          "hot": {
+            "type": "boolean",
+            "title": "Hot"
+          },
+          "step_no": {
+            "type": "integer",
+            "title": "Step No"
+          },
+          "operation_name": {
+            "type": "string",
+            "title": "Operation Name"
+          },
+          "qty": {
+            "type": "integer",
+            "title": "Qty"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          },
+          "who": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Who"
+          },
+          "worker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Worker"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "rework": {
+            "type": "integer",
+            "title": "Rework"
+          },
+          "replace": {
+            "type": "integer",
+            "title": "Replace"
+          },
+          "writeoff": {
+            "type": "integer",
+            "title": "Writeoff"
+          },
+          "batches": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Batches"
+          },
+          "can_reopen": {
+            "type": "boolean",
+            "title": "Can Reopen"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/ScrapStepOut"
+            },
+            "type": "array",
+            "title": "Steps"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "order_number",
+          "part_code",
+          "part_name",
+          "hot",
+          "step_no",
+          "operation_name",
+          "qty",
+          "reason",
+          "who",
+          "worker",
+          "created_at",
+          "decided_at",
+          "rework",
+          "replace",
+          "writeoff",
+          "batches",
+          "can_reopen",
+          "steps"
+        ],
+        "title": "ScrapOut"
+      },
+      "ScrapStepOut": {
+        "properties": {
+          "step_no": {
+            "type": "integer",
+            "title": "Step No"
+          },
+          "operation_name": {
+            "type": "string",
+            "title": "Operation Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "step_no",
+          "operation_name"
+        ],
+        "title": "ScrapStepOut"
       },
       "SectionAssignIn": {
         "properties": {

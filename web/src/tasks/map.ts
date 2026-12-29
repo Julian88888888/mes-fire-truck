@@ -21,6 +21,7 @@ function stepNorm(step: OrderStep) {
 export function orderToPart(order: Order): TaskPart {
   const steps: TaskStep[] = order.steps.map((step) => ({
     id: step.id,
+    no: step.step_no,
     worker: step.assignee_name || step.operation_name,
     operation: `${step.operation_code} ${step.operation_name}`,
     operationId: step.operation_id,
@@ -41,13 +42,14 @@ export function orderToPart(order: Order): TaskPart {
     qtyGood: step.qty_good,
     qtyScrap: step.qty_scrap,
     scrapNote: step.scrap_note,
+    scrapRecorded: step.scrap_recorded ?? 0,
   }))
   const scrap: ScrapRecord[] = order.steps
-    .filter((step) => (step.qty_scrap ?? 0) > 0)
+    .filter((step) => (step.qty_scrap ?? step.scrap_recorded ?? 0) > 0)
     .map((step) => ({
       stepId: step.id,
       worker: step.assignee_name || step.operation_name,
-      qty: step.qty_scrap ?? 0,
+      qty: step.qty_scrap ?? step.scrap_recorded ?? 0,
       why: step.scrap_note || "Інше",
     }))
   const handoffs: Handoff[] =
@@ -76,5 +78,8 @@ export function orderToPart(order: Order): TaskPart {
     handoffs,
     dispatchNote: order.dispatch_note ?? "",
     peopleChain: order.people_chain ?? [],
+    number: order.number,
+    batchKind: order.batch_kind ?? null,
+    family: order.family ?? null,
   }
 }

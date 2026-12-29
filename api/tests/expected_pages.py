@@ -139,8 +139,8 @@ ADMIN_PAGES = [
     {
         "id": "stops",
         "path": "/stops",
-        "title": "Зупинки",
-        "routes": ["stops.fix", "stops.list"],
+        "title": "Брак і зупинки",
+        "routes": ["scraps.list", "stops.fix", "stops.list"],
     },
     {
         "id": "accounting",
@@ -210,7 +210,10 @@ _SHIFT_COMMON = [
 ]
 SHIFT_PAGES = [*_SHIFT_COMMON, {**TIMESHEET_PAGE, "routes": ["timesheet.read"]}]
 MASTER_PAGES = [
-    *_SHIFT_COMMON,
+    *(
+        {**page, "routes": ["scraps.decide", *page["routes"]]} if page["id"] == "stops" else page
+        for page in _SHIFT_COMMON
+    ),
     {**TIMESHEET_PAGE, "routes": ["timesheet.absences", "timesheet.extra", "timesheet.read"]},
 ]
 
@@ -230,6 +233,7 @@ EXECUTOR_PAGE = {
     "routes": [
         "order_steps.finish_own",
         "order_steps.mine",
+        "order_steps.scrap_own",
         "order_steps.start",
         "order_steps.stop_own",
         "timesheet.extra_own",

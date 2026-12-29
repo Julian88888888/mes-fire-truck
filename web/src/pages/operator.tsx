@@ -71,9 +71,11 @@ const finishSchema = z
     qty_good: z.string().trim().refine((value) => /^\d+$/.test(value), "Вкажіть кількість."),
     qty_scrap: z.string().trim().refine((value) => /^\d+$/.test(value), "Вкажіть кількість."),
     scrap_note: z.string(),
+    // Уже записаний брак має свою причину.
+    known: z.number(),
   })
   .superRefine((values, ctx) => {
-    if (Number(values.qty_scrap) > 0 && !(SCRAP_REASONS as readonly string[]).includes(values.scrap_note)) {
+    if (Number(values.qty_scrap) > values.known && !(SCRAP_REASONS as readonly string[]).includes(values.scrap_note)) {
       ctx.addIssue({ code: "custom", path: ["scrap_note"], message: "Вкажіть причину браку." })
     }
   })
@@ -106,7 +108,7 @@ export function OperatorPage({ token, page }: PageProps) {
   const focusGrip = useRef<number | null>(null)
   const finishForm = useForm<FinishValues>({
     resolver: zodResolver(finishSchema),
-    defaultValues: { qty_good: "0", qty_scrap: "0", scrap_note: "" },
+    defaultValues: { qty_good: "0", qty_scrap: "0", scrap_note: "", known: 0 },
   })
   const scrapQty = useWatch({ control: finishForm.control, name: "qty_scrap" })
 
@@ -436,9 +438,10 @@ export function OperatorPage({ token, page }: PageProps) {
                     }
                     onDone={() => {
                       finishForm.reset({
-                        qty_good: String(row.qty_in ?? row.quantity),
-                        qty_scrap: "0",
+                        qty_good: String((row.qty_in ?? row.quantity) - (row.scrap_recorded ?? 0)),
+                        qty_scrap: String(row.scrap_recorded ?? 0),
                         scrap_note: "",
+                        known: row.scrap_recorded ?? 0,
                       })
                       setMenuKey(null)
                       setFinishRow(row)

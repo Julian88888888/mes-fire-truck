@@ -36,6 +36,7 @@ from app.schemas import (
     OperatorQueueRowOut,
     StepAssigneeOut,
 )
+from app.scrap_log import recorded
 from app.stepclock import current_stop
 
 router = APIRouter()
@@ -111,6 +112,7 @@ def _row_from_step(
         current_step_no=None if current is None else current.step_no,
         current_who=current_who,
         qty_in=step.qty_in,
+        scrap_recorded=recorded(step),
         position=position,
     )
 

@@ -133,3 +133,14 @@ test("unassigned step keeps the operation name", () => {
   expect(part.steps[0]?.worker).toBe("Балансування")
   expect(part.dispatchNote).toBe("Немає виконавця на Токарна.")
 })
+
+test("a batch keeps its number, step numbers and scrap of the running step", () => {
+  const part = orderToPart({
+    ...order,
+    number: "Н-0004/П1",
+    batch_kind: "rework",
+    steps: [{ ...order.steps[0]!, step_no: 3, scrap_recorded: 2, scrap_note: "Розмір" }],
+  })
+  expect([part.number, part.batchKind, part.steps[0]?.no]).toEqual(["Н-0004/П1", "rework", 3])
+  expect(part.scrap).toMatchObject([{ qty: 2, why: "Розмір" }])
+})

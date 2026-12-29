@@ -44,6 +44,7 @@ from app.schemas import (
     UserOut,
     UserPatch,
 )
+from app.scraps import router as scraps_router
 from app.sections import (
     MASTER_LEADS,
     NOT_MASTER,
@@ -104,6 +105,7 @@ app.include_router(timesheet_router)
 app.include_router(accounting_router)
 app.include_router(performer_router)
 app.include_router(stops_router)
+app.include_router(scraps_router)
 
 
 @app.exception_handler(RateLimitExceeded)

@@ -4,6 +4,7 @@ import { useForm, useWatch } from "react-hook-form"
 import { ArrowLeftRight, CircleX, Clock, Flame, Pause, Play, Trash2, Undo2, Wrench, X, Zap } from "lucide-react"
 import { z } from "zod"
 
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
@@ -36,6 +37,7 @@ import {
   type TaskStep,
 } from "@/tasks/types"
 
+import { batchLabel, FamilyNote } from "./order-family"
 import { OrderTimeStrip } from "./order-time-strip"
 
 const scrapSchema = z
@@ -314,6 +316,11 @@ export function TaskCard({
         <b className="min-w-36 flex-1">
           {part.name} · {cardQtyLabel(part)}
         </b>
+        {part.batchKind ? (
+          <Badge variant="secondary">
+            {batchLabel[part.batchKind]} {part.number}
+          </Badge>
+        ) : null}
         <span className={cn("text-muted-foreground", finished && "text-state-done-fg")}>
           {part.project} · {part.material}
         </span>
@@ -547,10 +554,15 @@ export function TaskCard({
             Брак {item.qty} шт: {item.worker} ({item.why})
           </span>
         ))}
-        {finished ? <span className="text-state-done-fg">Готово</span> : null}
+        {finished ? (
+          <span className="text-state-done-fg">
+            {part.family && !part.family.complete ? "Основну партію закрито" : "Готово"}
+          </span>
+        ) : null}
+        {part.family ? <FamilyNote family={part.family} /> : null}
         {inspected && openStep != null ? (
           <span className="text-muted-foreground">
-            {openStep + 1}. {inspected.worker} · {inspected.operation} · норма {inspected.norm} хв ·{" "}
+            {inspected.no ?? openStep + 1}. {inspected.worker} · {inspected.operation} · норма {inspected.norm} хв ·{" "}
             {inspected.status === 2
               ? `${
                   stepOverNorm(inspected, now)
@@ -717,7 +729,7 @@ export function TaskCard({
             className="mt-1 flex flex-wrap items-end gap-2"
             onSubmit={correctForm.handleSubmit(onCorrectSave)}
           >
-            <span className="pb-1">Виправити брак операції {form.stepIndex + 1}</span>
+            <span className="pb-1">Виправити брак операції {part.steps[form.stepIndex]?.no ?? form.stepIndex + 1}</span>
             <FormField
               control={correctForm.control}
               name="qty_scrap"

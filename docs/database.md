@@ -1,6 +1,6 @@
 # База даних MES
 
-Схема PostgreSQL 18. Таблиці створює лише Alembic (`api/alembic/`), моделі — `api/app/models.py`. Цей документ описує **поточну** схему після ревізії `0032_stop_reasons`. Жива база `mes` і тестова `mes_test` мають ту саму структуру.
+Схема PostgreSQL 18. Таблиці створює лише Alembic (`api/alembic/`), моделі — `api/app/models.py`. Цей документ описує **поточну** схему після ревізії `0033_scrap_split`. Жива база `mes` і тестова `mes_test` мають ту саму структуру.
 
 Діаграми нижче — Mermaid ER. Їх малює GitHub і перегляд Markdown у редакторі. Повний розбір кожної таблиці йде після діаграм.
 
@@ -10,7 +10,7 @@
 
 | Об’єкт | Роль |
 |---|---|
-| 20 робочих таблиць | дані продукту |
+| 21 робоча таблиця | дані продукту |
 | `alembic_version` | один рядок з номером останньої міграції |
 | `orders_number_seq` | лічильник номерів нарядів (`Н-0001`, `Н-0002` …) |
 | identity-послідовності | `id` таблиць з автономером (`roles_id_seq`, `users_id_seq` …) |
@@ -21,7 +21,7 @@
 |---|---|
 | Люди і ролі | `roles`, `professions`, `sections`, `section_masters`, `users`, `user_operations` |
 | Довідник | `operations`, `parts`, `part_route_steps` |
-| Наряди | `orders`, `order_steps`, `order_step_assignees`, `order_step_exclusions`, `order_step_stops` |
+| Наряди | `orders`, `order_steps`, `order_step_assignees`, `order_step_exclusions`, `order_step_stops`, `order_scraps` |
 | Черга і скасування | `executor_queue_items`, `operator_undo` |
 | Табель | `work_schedules`, `work_schedule_versions`, `work_schedule_breaks`, `user_schedules`, `absences`, `extra_work` |
 | Журнали | `audit_events`, `parts_import_runs` |
@@ -46,6 +46,10 @@ erDiagram
     parts ||--o{ orders : "part_id"
     users |o--o{ orders : "created_by SET NULL"
     orders ||--o{ order_steps : "order_id CASCADE"
+    orders |o--o{ orders : "parent_id"
+    order_steps ||--o{ order_scraps : "step_id CASCADE"
+    users |o--o{ order_scraps : "created_by, decided_by SET NULL"
+    orders |o--o{ order_scraps : "rework_order_id, replace_order_id SET NULL"
     operations ||--o{ order_steps : "operation_id"
     users |o--o{ order_steps : "assignee_id SET NULL"
     users |o--o{ order_steps : "finished_by SET NULL"
@@ -200,6 +204,8 @@ erDiagram
         varchar last_handoff_to
         varchar dispatch_note
         int created_by FK
+        int parent_id FK
+        varchar batch_kind
     }
     order_steps {
         int id PK
@@ -245,6 +251,7 @@ erDiagram
 4. Передача всередині сім’ї робіт знімає людину в `order_step_exclusions`, щоб її знову не поставили на цей крок.
 5. Порядок робіт виконавця — `executor_queue_items.position`.
 6. Закриття пише `qty_good`, `qty_scrap`, `scrap_note`, `finished_by`, `finished_at` і накопичений час `spent_minutes` + `spent_seconds`.
+7. Кожен запис браку — рядок `order_scraps`. Рішення майстра створює партії: `orders` із `parent_id` головного наряду.
 
 Наступна операція відкривається після закриття попередньої. Це правило застосунку; у схемі кроки лише впорядковані `step_no`.
 
@@ -307,6 +314,7 @@ erDiagram
 | `part_route_steps` | `operation_id` | `operations.id` | NO ACTION | так |
 | `orders` | `part_id` | `parts.id` | NO ACTION | так |
 | `orders` | `created_by` | `users.id` | SET NULL | ні |
+| `orders` | `parent_id` | `orders.id` | NO ACTION | ні |
 | `order_steps` | `order_id` | `orders.id` | CASCADE | так |
 | `order_steps` | `operation_id` | `operations.id` | NO ACTION | так |
 | `order_steps` | `assignee_id` | `users.id` | SET NULL | ні |
@@ -318,6 +326,9 @@ erDiagram
 | `order_step_stops` | `step_id` | `order_steps.id` | CASCADE | так |
 | `order_step_stops` | `stopped_by` | `users.id` | SET NULL | ні |
 | `order_step_stops` | `reason_by` | `users.id` | SET NULL | ні |
+| `order_scraps` | `step_id` | `order_steps.id` | CASCADE | так |
+| `order_scraps` | `created_by`, `decided_by` | `users.id` | SET NULL | ні |
+| `order_scraps` | `rework_order_id`, `replace_order_id` | `orders.id` | SET NULL | ні |
 | `executor_queue_items` | `user_id` | `users.id` | CASCADE | так |
 | `executor_queue_items` | `step_id` | `order_steps.id` | CASCADE | так |
 | `operator_undo` | `actor_id` | `users.id` | CASCADE | так |
@@ -653,7 +664,9 @@ PK — пара колонок. Що людина має роль майстра
 
 ### `orders` — наряди (завдання)
 
-Номер береться з `orders_number_seq`: `Н-` і щонайменше 4 цифри.
+Номер береться з `orders_number_seq`: `Н-` і щонайменше 4 цифри. Партія після браку має номер
+головного наряду з додатком: `Н-0042/П1` — переробка, `Н-0042/З1` — заміна. Номери кроків у партії
+ті самі, що в головному наряді, тому маршрут `/П` може починатися не з першого.
 
 | Колонка | Тип | Null | Типово | Зміст |
 |---|---|---|---|---|
@@ -671,6 +684,8 @@ PK — пара колонок. Що людина має роль майстра
 | `last_handoff_to` | varchar(200) | так | | прізвище, кому передали |
 | `dispatch_note` | varchar(500) | ні | `''` | чому чернетку не запустили; порожньо, якщо причини немає |
 | `created_by` | integer | так | | FK → `users.id`, SET NULL |
+| `parent_id` | integer | так | | FK → `orders.id`, головний наряд партії |
+| `batch_kind` | varchar(16) | так | | `rework` — переробка, `replace` — заміна |
 | `created_at` | timestamptz | ні | `now()` | створення |
 
 | Обмеження | Правило |
@@ -679,7 +694,8 @@ PK — пара колонок. Що людина має роль майстра
 | UNIQUE | `number` |
 | CHECK | `quantity > 0` |
 | CHECK `ck_orders_status` | `draft`, `in_progress`, `paused`, `done`, `cancelled` |
-| INDEX | `ix_orders_part_id`, `ix_orders_status` |
+| CHECK `ck_orders_batch` | `parent_id` і `batch_kind` або обидва порожні, або обидва заповнені |
+| INDEX | `ix_orders_part_id`, `ix_orders_status`, `ix_orders_parent_id` |
 
 Стани наряду:
 
@@ -797,6 +813,24 @@ PK — пара колонок. Що людина має роль майстра
 | `reason_by` | `integer` FK, null | хто записав причину на сторінці зупинок |
 | `reason_at` | `timestamptz`, null | коли записав |
 
+### `order_scraps` — брак і рішення майстра
+
+Один рядок на кожен запис браку. Поки `decided_at` порожній, брак чекає на рішення. Брак, записаний
+до ревізії `0033`, рядків тут не має й на рішення не йде: він лишився в `order_steps.qty_scrap`.
+
+| Колонка | Тип | Зміст |
+|---|---|---|
+| `id` | `integer` PK | |
+| `step_id` | `integer` FK | операція, на якій виник брак |
+| `qty` | `integer` | скільки, `> 0` |
+| `reason` | `varchar(500)` | причина |
+| `created_by`, `created_at` | FK, `timestamptz` | хто й коли записав |
+| `rework_qty`, `replace_qty`, `writeoff_qty` | `integer`, типово `0` | переробити, замінити, списати |
+| `rework_order_id`, `replace_order_id` | FK → `orders.id`, null | створені партії |
+| `decided_by`, `decided_at` | FK, `timestamptz`, null | хто й коли вирішив |
+
+CHECK `ck_order_scraps_decision`: без рішення всі три кількості нульові, з рішенням їхня сума дорівнює `qty`.
+
 ### `executor_queue_items` — порядок черги виконавця
 
 | Колонка | Тип | Null | Зміст |
@@ -911,7 +945,7 @@ PK — пара колонок. Що людина має роль майстра
 
 ### `alembic_version` — службова
 
-Один рядок, колонка `version_num varchar(32)`, PK. Зараз: `0032_stop_reasons`. Продукт цю таблицю не читає; її веде Alembic при старті контейнера API.
+Один рядок, колонка `version_num varchar(32)`, PK. Зараз: `0033_scrap_split`. Продукт цю таблицю не читає; її веде Alembic при старті контейнера API.
 
 ### `orders_number_seq` — послідовність номерів
 
@@ -952,5 +986,6 @@ PK — пара колонок. Що людина має роль майстра
 | `0030` | табель: графіки, відсутності, додатковий час |
 | `0031` | `order_step_stops`: зупинки операцій із причинами |
 | `0032` | `order_step_stops`: зупинка без причини, `other`, пояснення, хто й коли записав причину |
+| `0033` | `order_scraps`; `orders.parent_id` і `orders.batch_kind` для партій після браку |
 
 Після нової міграції оновіть цей файл: таблиці, колонки, ключі й діаграми мають збігатися з `alembic upgrade head`.
