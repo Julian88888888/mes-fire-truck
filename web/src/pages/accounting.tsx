@@ -35,6 +35,8 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
+import { useLiveOrders } from "@/tasks/live"
+import { idleLabel } from "@/tasks/stops"
 import type { PageProps } from "@/types"
 
 import {
@@ -57,15 +59,17 @@ import {
   type ProjectAgg,
   type ReadinessBucket,
 } from "./accounting-stats"
+import { TimeReport } from "./accounting-time"
 import { chartBarHeight, dominantCount, formatChartPercent } from "./chart-format"
 import { PageHeading } from "./heading"
 import { ChainLegend, OrderChain } from "./order-chain"
+import { OrderTimeStrip } from "./order-time-strip"
 import { formatOrderSpan, formatWhen, minutesBetween, stepWorkMinutes, stepWorkPace } from "./order-time"
 
 type OrderList = components["schemas"]["OrderListOut"]
 type LoadRow = components["schemas"]["ExecutorLoadOut"]
 type HistoryRow = components["schemas"]["AccountingHistoryOut"]
-type TabId = "sum" | "orders" | "parts" | "people" | "projects" | "history"
+type TabId = "sum" | "time" | "orders" | "parts" | "people" | "projects" | "history"
 type Panel =
   | { kind: "order"; number: string }
   | { kind: "part"; code: string; name: string }
@@ -174,7 +178,7 @@ function Meta({ label, value }: { label: string; value: string }) {
   )
 }
 
-function OrderDetail({ order, now }: { order: Order; now: number }) {
+function OrderDetail({ token, order, now }: { token: string; order: Order; now: number }) {
   const current = currentStep(order)
   const ahead = order.steps.filter(
     (step) => step.status !== "done" && step.status !== "skipped" && step.step_no !== current?.step_no,
@@ -209,6 +213,7 @@ function OrderDetail({ order, now }: { order: Order; now: number }) {
             }
           />
         </div>
+        <OrderTimeStrip token={token} orderId={order.id} />
         <ChainLegend />
         <OrderChain steps={order.steps} now={now} />
         <div className="grid gap-2">
@@ -225,7 +230,7 @@ function OrderDetail({ order, now }: { order: Order; now: number }) {
               <div key={step.id} className="grid gap-2">
                 {prev?.status === "done" ? (
                   <p className="text-muted-foreground text-sm">
-                    Між операціями {wait == null ? "—" : `${wait} хв`} · {prev.assignee_name ?? "—"} передав →{" "}
+                    Між операціями {wait == null ? "—" : `${wait} хв за календарем`} · {prev.assignee_name ?? "—"} передав →{" "}
                     {step.assignee_name ?? "ще без виконавця"}
                     {step.started_at ? " взяв" : " ще не взяв"}
                   </p>
@@ -237,7 +242,7 @@ function OrderDetail({ order, now }: { order: Order; now: number }) {
                   <p className="text-muted-foreground">
                     План {step.planned_minutes ?? "—"} хв · факт {stepWorkMinutes(step, now)} хв
                     {(step.qty_scrap ?? 0) > 0 ? ` · брак ${step.qty_scrap}` : ""}
-                    {step.broken ? " · поломка" : ""}
+                    {step.broken ? ` · ${idleLabel(step.stop_reason).toLocaleLowerCase("uk-UA")}` : ""}
                     {step.status === "assigned" ? " · призначено, ще не взято" : ""}
                     {pace === "on_time" ? " · у нормі" : ""}
                     {pace === "late" ? " · довше норми" : ""}
@@ -287,6 +292,9 @@ export function AccountingPage({ token, page }: PageProps) {
 
   const allOrdersQuery = useQuery({
     queryKey: ["accounting-all"],
+    // На сервері лічильник стає на перерву, тож відкрита сторінка має про це дізнатися.
+    refetchInterval: 60_000,
+    refetchOnWindowFocus: true,
     queryFn: () => fetchAllOrders(token),
   })
   const ordersQuery = useQuery({
@@ -330,7 +338,8 @@ export function AccountingPage({ token, page }: PageProps) {
   const people = useMemo(() => aggregatePeople(allOrders, now), [allOrders, now])
   const projects = useMemo(() => aggregateProjects(allOrders), [allOrders])
   const openOrders = allOrders.filter(isOpen).sort((left, right) => orderPercent(right) - orderPercent(left))
-  const attention = attentionItems(allOrders, now)
+  const live = useLiveOrders(token).data
+  const attention = attentionItems(allOrders, now, live)
   const selectedOrderRow =
     allOrders.find((order) => order.number === selectedOrder) ??
     rows.find((order) => order.number === selectedOrder) ??
@@ -511,6 +520,7 @@ export function AccountingPage({ token, page }: PageProps) {
           <TabsTrigger value="parts">Деталі</TabsTrigger>
           <TabsTrigger value="people">Виконавці</TabsTrigger>
           <TabsTrigger value="projects">Проєкти</TabsTrigger>
+          <TabsTrigger value="time">Час</TabsTrigger>
           <TabsTrigger value="history">Історія</TabsTrigger>
         </TabsList>
       </Tabs>
@@ -523,6 +533,8 @@ export function AccountingPage({ token, page }: PageProps) {
       ) : allOrdersQuery.isError ? (
         <p className="text-destructive text-sm">{allOrdersQuery.error.message || "Не вдалося завантажити облік."}</p>
       ) : null}
+
+      {tab === "time" ? <TimeReport token={token} /> : null}
 
       {tab === "sum" ? (
         <div className="grid gap-2 min-[481px]:grid-cols-[repeat(auto-fit,minmax(300px,1fr))]">
@@ -1023,7 +1035,7 @@ export function AccountingPage({ token, page }: PageProps) {
             {panel?.kind === "none" ? (
               <p className="text-muted-foreground text-sm">Для цього рядка картки немає.</p>
             ) : null}
-            {panel?.kind === "order" && selectedOrderRow ? <OrderDetail order={selectedOrderRow} now={now} /> : null}
+            {panel?.kind === "order" && selectedOrderRow ? <OrderDetail token={token} order={selectedOrderRow} now={now} /> : null}
             {panel?.kind === "order" && !selectedOrderRow ? (
               <p className="text-muted-foreground text-sm">Наряд не знайдено.</p>
             ) : null}

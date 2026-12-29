@@ -7,7 +7,6 @@ import { z } from "zod"
 
 import { apiJson, authHeaders } from "@/api/client"
 import type { components } from "@/api/schema"
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import {
@@ -42,15 +41,23 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
+import type { StopReason } from "@/tasks/stops"
 import { SCRAP_REASONS } from "@/tasks/types"
 import type { PageProps } from "@/types"
 
+import {
+  ExecutorTasks,
+  ExtraDialog,
+  type PerformerQueue,
+  type PerformerTask,
+  type StartInput,
+  taskTitle,
+  timeNote,
+} from "./executor-tasks"
 import { PageHeading } from "./heading"
-import { formatStepWork } from "./order-time"
+import { StopDialog } from "./stop-dialog"
 
 type Assignment = components["schemas"]["AssignmentOut"]
-type Task = components["schemas"]["OrderStepOut"]
-type Order = components["schemas"]["OrderOut"]
 
 const finishSchema = z
   .object({
@@ -66,101 +73,150 @@ const finishSchema = z
 
 type FinishValues = z.infer<typeof finishSchema>
 
-const taskStatusLabel = {
-  assigned: "Призначено",
-  in_progress: "У роботі",
-  done: "Зроблено",
-} as const
-
-function formatMinutes(value: string | number | null | undefined) {
-  if (value == null || value === "") return "—"
-  const text = String(value)
-  if (!text.includes(".")) return text
-  return text.replace(/\.?0+$/, "") || "0"
-}
-
 export function ExecutorPage({ token, me, page }: PageProps) {
   const queryClient = useQueryClient()
-  const [finishTask, setFinishTask] = useState<Task | null>(null)
+  const [finishTask, setFinishTask] = useState<PerformerTask | null>(null)
+  const [stopTask, setStopTask] = useState<PerformerTask | null>(null)
+  const [asking, setAsking] = useState(false)
   const operationsQuery = useQuery({
     queryKey: ["me-operations"],
     queryFn: () => apiJson<Assignment[]>("/api/me/operations", { headers: authHeaders(token) }),
   })
   const tasksQuery = useQuery({
     queryKey: ["me-tasks"],
-    queryFn: () => apiJson<Task[]>("/api/me/tasks", { headers: authHeaders(token) }),
+    // Попередню операцію закривають інші люди, тож «можна взяти» з'являється саме.
+    refetchInterval: 30_000,
+    queryFn: () => apiJson<PerformerQueue>("/api/me/queue", { headers: authHeaders(token) }),
   })
   const finishForm = useForm<FinishValues>({
     resolver: zodResolver(finishSchema),
     defaultValues: { qty_good: "0", qty_scrap: "0", scrap_note: "" },
   })
 
+  const refresh = () =>
+    Promise.all(
+      [
+        "me-tasks",
+        "overview",
+        "orders",
+        "orders-load",
+        "accounting-all",
+        "accounting",
+        "accounting-history",
+        "operator-queue",
+        "operator-executors",
+      ].map((key) => queryClient.invalidateQueries({ queryKey: [key] })),
+    )
+  const onError = (error: Error) => {
+    toast.error(error.message)
+    void refresh()
+  }
+  const post = (path: string, body?: unknown) =>
+    apiJson<unknown>(path, {
+      method: "POST",
+      headers: authHeaders(token, body !== undefined),
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    })
+
   const startMutation = useMutation({
-    mutationFn: (stepId: number) =>
-      apiJson<Task>(`/api/order-steps/${stepId}/start`, {
-        method: "POST",
-        headers: authHeaders(token),
-      }),
+    mutationFn: ({ stepId, note }: StartInput) =>
+      post(`/api/order-steps/${stepId}/start`, note ? { note } : undefined),
     onSuccess: async () => {
       toast.success("Операцію взято в роботу")
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["me-tasks"] }),
-        queryClient.invalidateQueries({ queryKey: ["overview"] }),
-        queryClient.invalidateQueries({ queryKey: ["orders"] }),
-        queryClient.invalidateQueries({ queryKey: ["orders-load"] }),
-        queryClient.invalidateQueries({ queryKey: ["accounting-all"] }),
-        queryClient.invalidateQueries({ queryKey: ["accounting"] }),
-        queryClient.invalidateQueries({ queryKey: ["accounting-history"] }),
-        queryClient.invalidateQueries({ queryKey: ["operator-queue"] }),
-        queryClient.invalidateQueries({ queryKey: ["operator-executors"] }),
-      ])
+      await refresh()
     },
-    onError: (error: Error) => toast.error(error.message),
+    onError,
   })
-
+  const stopMutation = useMutation({
+    mutationFn: ({ stepId, reason }: { stepId: number; reason: StopReason }) =>
+      post(`/api/order-steps/${stepId}/stop`, { reason }),
+    onSuccess: async () => {
+      toast.success("Операцію зупинено. Можна взяти іншу.")
+      setStopTask(null)
+      await refresh()
+    },
+    onError,
+  })
+  const resumeMutation = useMutation({
+    mutationFn: (stepId: number) => post(`/api/order-steps/${stepId}/resume`),
+    onSuccess: refresh,
+    onError,
+  })
+  const extraMutation = useMutation({
+    mutationFn: (until: string) => post("/api/me/extra", { until }),
+    onSuccess: async () => {
+      toast.success("Записано. Час чекає погодження.")
+      setAsking(false)
+      await refresh()
+    },
+    onError,
+  })
   const finishMutation = useMutation({
     mutationFn: ({ stepId, values }: { stepId: number; values: FinishValues }) =>
-      apiJson<Order>(`/api/order-steps/${stepId}/finish`, {
-        method: "POST",
-        headers: authHeaders(token, true),
-        body: JSON.stringify({
-          qty_good: Number(values.qty_good),
-          qty_scrap: Number(values.qty_scrap),
-          scrap_note: values.scrap_note,
-        }),
+      post(`/api/order-steps/${stepId}/finish`, {
+        qty_good: Number(values.qty_good),
+        qty_scrap: Number(values.qty_scrap),
+        scrap_note: values.scrap_note,
       }),
     onSuccess: async () => {
       toast.success("Операцію закрито")
       setFinishTask(null)
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["me-tasks"] }),
-        queryClient.invalidateQueries({ queryKey: ["overview"] }),
-        queryClient.invalidateQueries({ queryKey: ["orders"] }),
-        queryClient.invalidateQueries({ queryKey: ["orders-load"] }),
-        queryClient.invalidateQueries({ queryKey: ["accounting-all"] }),
-        queryClient.invalidateQueries({ queryKey: ["accounting"] }),
-        queryClient.invalidateQueries({ queryKey: ["accounting-history"] }),
-        queryClient.invalidateQueries({ queryKey: ["operator-queue"] }),
-        queryClient.invalidateQueries({ queryKey: ["operator-executors"] }),
-      ])
+      await refresh()
     },
-    onError: (error: Error) => toast.error(error.message),
+    onError,
   })
 
   const operations = operationsQuery.data ?? []
-  const tasks = tasksQuery.data ?? []
-  const busy = tasks.some((task) => task.status === "in_progress")
+  const queue = tasksQuery.data
+  const routes = page.routes ?? []
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 py-4 max-[481px]:max-w-[480px] max-[481px]:text-base sm:px-6">
       <PageHeading title={page.title} />
+      <section className="grid gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-heading text-lg font-medium">Мої завдання</h2>
+          {routes.includes("timesheet.extra_own") ? (
+            <Button type="button" variant="outline" size="sm" onClick={() => setAsking(true)}>
+              Працюю додатково
+            </Button>
+          ) : null}
+        </div>
+        {queue && timeNote(queue) ? (
+          <p className="bg-muted rounded-lg p-3 text-sm">{timeNote(queue)}</p>
+        ) : null}
+        {queue ? (
+          <ExecutorTasks
+            queue={queue}
+            routes={routes}
+            start={startMutation}
+            resume={resumeMutation}
+            onFinish={(task) => {
+              finishForm.reset({
+                qty_good: String(task.qty_in ?? 0),
+                qty_scrap: "0",
+                scrap_note: "",
+              })
+              setFinishTask(task)
+            }}
+            onStop={setStopTask}
+          />
+        ) : tasksQuery.isError ? (
+          <p className="text-destructive text-sm">
+            {tasksQuery.error.message || "Не вдалося завантажити завдання."}
+          </p>
+        ) : (
+          <Skeleton className="h-24 w-full" />
+        )}
+      </section>
+
       <section className="grid gap-3">
         <p className="text-sm">
           {me.qualification_level
             ? `Рівень кваліфікації: ${me.qualification_level}`
             : "Рівень кваліфікації не задано."}
         </p>
-        <h2 className="font-heading text-lg font-medium">Поточні операції</h2>
+        <h2 className="font-heading text-lg font-medium">Мої операції</h2>
         {operationsQuery.isLoading ? (
           <Skeleton className="h-24 w-full" />
         ) : operationsQuery.isError ? (
@@ -196,87 +252,6 @@ export function ExecutorPage({ token, me, page }: PageProps) {
         )}
       </section>
 
-      <section className="grid gap-3">
-        <h2 className="font-heading text-lg font-medium">Мої завдання</h2>
-        {tasksQuery.isLoading ? (
-          <Skeleton className="h-24 w-full" />
-        ) : tasksQuery.isError ? (
-          <p className="text-sm text-destructive">
-            {tasksQuery.error.message || "Не вдалося завантажити завдання."}
-          </p>
-        ) : tasks.length === 0 ? (
-          <p className="text-sm text-muted-foreground">Завдань немає.</p>
-        ) : (
-          <div className="grid gap-3">
-            {tasks.map((task) => (
-              <Card key={task.id} className="max-[481px]:rounded-[14px] max-[481px]:py-3.5">
-                <CardHeader>
-                  <CardTitle className="text-base">
-                    {task.order_number} · {task.part_code} {task.part_name}
-                  </CardTitle>
-                </CardHeader>
-                <CardContent className="grid gap-3 text-sm max-[481px]:px-3.5 max-[481px]:text-base">
-                  <p>
-                    Операція {task.step_no} · {task.operation_code} {task.operation_name}
-                  </p>
-                  {task.assignee_name ? (
-                    <p className="text-muted-foreground">{task.assignee_name}</p>
-                  ) : null}
-                  {task.status === "in_progress" ? (
-                    <p className="text-[40px] leading-none font-bold">{formatStepWork(task)}</p>
-                  ) : null}
-                  <div className="flex flex-wrap gap-2">
-                    <Badge variant="secondary">
-                      {task.status === "in_progress" ||
-                      task.status === "assigned" ||
-                      task.status === "done"
-                        ? taskStatusLabel[task.status]
-                        : task.status}
-                    </Badge>
-                    {task.broken ? <Badge variant="destructive">Поломка</Badge> : null}
-                    <Badge variant="outline">{task.qty_in ?? "—"} шт</Badge>
-                    <Badge variant="outline">{formatMinutes(task.planned_minutes)} хв</Badge>
-                  </div>
-                  {task.broken ? (
-                    <p className="text-muted-foreground">
-                      Операція на поломці. Закрити її можна після ремонту на «Завданнях».
-                    </p>
-                  ) : null}
-                  <div className="flex flex-wrap gap-2">
-                    {task.status === "assigned" && !busy ? (
-                      <Button
-                        type="button"
-                        className="min-h-12 max-[481px]:h-[76px] max-[481px]:text-2xl"
-                        onClick={() => startMutation.mutate(task.id)}
-                        disabled={startMutation.isPending}
-                      >
-                        Взяв у роботу
-                      </Button>
-                    ) : null}
-                    {task.status === "in_progress" && !task.broken ? (
-                      <Button
-                        type="button"
-                        className="min-h-12 max-[481px]:h-[76px] max-[481px]:text-2xl"
-                        onClick={() => {
-                          finishForm.reset({
-                            qty_good: String(task.qty_in ?? 0),
-                            qty_scrap: "0",
-                            scrap_note: "",
-                          })
-                          setFinishTask(task)
-                        }}
-                      >
-                        Зробив
-                      </Button>
-                    ) : null}
-                  </div>
-                </CardContent>
-              </Card>
-            ))}
-          </div>
-        )}
-      </section>
-
       <Card>
         <CardHeader>
           <CardTitle>Сканування</CardTitle>
@@ -286,6 +261,21 @@ export function ExecutorPage({ token, me, page }: PageProps) {
         </CardContent>
       </Card>
 
+      {stopTask ? (
+        <StopDialog
+          target={taskTitle(stopTask)}
+          busy={stopMutation.isPending}
+          onStop={(reason) => stopMutation.mutate({ stepId: stopTask.step_id, reason })}
+          onClose={() => setStopTask(null)}
+        />
+      ) : null}
+      {asking ? (
+        <ExtraDialog
+          busy={extraMutation.isPending}
+          onAsk={(until) => extraMutation.mutate(until)}
+          onClose={() => setAsking(false)}
+        />
+      ) : null}
       <Dialog open={finishTask !== null} onOpenChange={(open) => !open && setFinishTask(null)}>
         <DialogContent>
           <DialogHeader>
@@ -307,7 +297,7 @@ export function ExecutorPage({ token, me, page }: PageProps) {
                   return
                 }
                 finishMutation.mutate({
-                  stepId: finishTask.id,
+                  stepId: finishTask.step_id,
                   values: { ...values, scrap_note: scrap > 0 ? values.scrap_note : "" },
                 })
               })}

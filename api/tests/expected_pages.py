@@ -14,6 +14,19 @@ PARTS_PAGE = {
     ],
 }
 
+TIMESHEET_PAGE = {
+    "id": "timesheet",
+    "path": "/timesheet",
+    "title": "Табель",
+    "routes": [
+        "timesheet.absences",
+        "timesheet.approve",
+        "timesheet.extra",
+        "timesheet.read",
+        "timesheet.schedules",
+    ],
+}
+
 PROFESSIONS_PAGE = {
     "id": "professions",
     "path": "/professions",
@@ -129,6 +142,7 @@ ADMIN_PAGES = [
         "title": "Облік",
         "routes": [
             "accounting.history",
+            "accounting.time",
             "orders.list",
             "orders.load",
             "orders.read",
@@ -144,6 +158,7 @@ ADMIN_PAGES = [
             "parts.list",
         ],
     },
+    TIMESHEET_PAGE,
     {
         "id": "parts-import",
         "path": "/parts-import",
@@ -182,10 +197,15 @@ DEPUTY_PAGES = [
     *MANAGER_PAGES[1:],
 ]
 
-SHIFT_PAGES = [
+_SHIFT_COMMON = [
     page
     for page in ADMIN_PAGES
     if page["id"] in {"orders", "operator", "accounting", "overview"}
+]
+SHIFT_PAGES = [*_SHIFT_COMMON, {**TIMESHEET_PAGE, "routes": ["timesheet.read"]}]
+MASTER_PAGES = [
+    *_SHIFT_COMMON,
+    {**TIMESHEET_PAGE, "routes": ["timesheet.absences", "timesheet.extra", "timesheet.read"]},
 ]
 
 TECHNOLOGIST_PAGE = {
@@ -205,6 +225,8 @@ EXECUTOR_PAGE = {
         "order_steps.finish_own",
         "order_steps.mine",
         "order_steps.start",
+        "order_steps.stop_own",
+        "timesheet.extra_own",
         "user_operations.mine",
     ],
 }

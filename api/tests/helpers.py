@@ -48,3 +48,12 @@ def insert_user(
             """,
             (surname, name, phone, role_id, status, employee_code, absence, qualification_level),
         )
+        if absence != "none":
+            connection.execute(
+                """
+                INSERT INTO absences (user_id, kind, date_from)
+                SELECT id, absence, (now() AT TIME ZONE 'Europe/Kyiv')::date
+                FROM users WHERE employee_code = %s
+                """,
+                (employee_code,),
+            )

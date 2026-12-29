@@ -15,6 +15,7 @@ import { PartsPage } from "./parts"
 import { PeoplePage } from "./people"
 import { ProfessionsPage } from "./professions"
 import { SectionsPage } from "./sections"
+import { TimesheetPage } from "./timesheet"
 
 export const pageComponents: Record<string, ComponentType<PageProps>> = {
   admin: HomePage,
@@ -34,4 +35,5 @@ export const pageComponents: Record<string, ComponentType<PageProps>> = {
   operator: OperatorPage,
   accounting: AccountingPage,
   overview: OverviewPage,
+  timesheet: TimesheetPage,
 }

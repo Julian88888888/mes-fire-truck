@@ -1,11 +1,12 @@
 import json
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app import clock
 from app.models import (
     ExecutorQueueItem,
     OperatorUndo,
@@ -13,8 +14,10 @@ from app.models import (
     OrderStep,
     OrderStepAssignee,
     OrderStepExclusion,
+    OrderStepStop,
     User,
 )
+from app.stepclock import drop_work
 
 
 def _dump_dt(value: datetime | None) -> str | None:
@@ -31,6 +34,48 @@ def _dump_date(value: date) -> str:
 
 def _load_date(value: str) -> date:
     return date.fromisoformat(value)
+
+
+def _dump_stops(step: OrderStep) -> list[dict[str, object]]:
+    rows = [
+        {
+            "reason": row.reason,
+            "started_at": _dump_dt(row.started_at.astimezone(UTC)),
+            "ended_at": _dump_dt(None if row.ended_at is None else row.ended_at.astimezone(UTC)),
+            "stopped_by": row.stopped_by,
+        }
+        for row in step.stops
+    ]
+    return sorted(rows, key=lambda row: (str(row["started_at"]), str(row["ended_at"] or "~")))
+
+
+def _load_stops(item: dict[str, object]) -> list[OrderStepStop]:
+    return [
+        OrderStepStop(
+            reason=str(row["reason"]),
+            started_at=_load_dt(row["started_at"]),
+            ended_at=_load_dt(row["ended_at"]),
+            stopped_by=row["stopped_by"],
+        )
+        for row in item.get("stops", [])  # type: ignore[union-attr]
+    ]
+
+
+def _same(left: dict[str, object], right: dict[str, object]) -> bool:
+    """Лічильник сам змінюється на обіді й уночі, тож скасуванню це не заважає."""
+
+    def without_clock(payload: dict[str, object]) -> dict[str, object]:
+        steps = [
+            {
+                name: value
+                for name, value in step.items()
+                if name not in {"clock_started_at", "spent_minutes", "spent_seconds"}
+            }
+            for step in payload.get("steps", [])  # type: ignore[union-attr]
+        ]
+        return {**payload, "steps": steps}
+
+    return without_clock(left) == without_clock(right)
 
 
 def snapshot_order(order: Order) -> dict[str, object]:
@@ -64,6 +109,7 @@ def snapshot_order(order: Order) -> dict[str, object]:
                 else str(step.planned_minutes),
                 "team": sorted(row.user_id for row in step.team),
                 "excluded": sorted(row.user_id for row in step.exclusions),
+                "stops": _dump_stops(step),
             }
             for step in sorted(order.steps, key=lambda item: item.id)
         ],
@@ -262,7 +308,7 @@ async def _undo_matches(session: AsyncSession, row: OperatorUndo) -> bool:
         return False
     if after is None:
         return True
-    return snapshot_order(order) == after
+    return _same(snapshot_order(order), after)
 
 
 async def discard_stale_undo(session: AsyncSession, actor_id: int) -> None:
@@ -275,7 +321,7 @@ async def discard_stale_undo(session: AsyncSession, actor_id: int) -> None:
 
 
 async def _drop_unfit_members(session: AsyncSession, order: Order) -> None:
-    from app.orders import _person_fits_step, _shop_people, fill_step_team, freeze_clock
+    from app.orders import _person_fits_step, _shop_people, fill_step_team
 
     shop = {person.id: person for person in await _shop_people(session)}
     for step in sorted(order.steps, key=lambda row: row.step_no):
@@ -284,12 +330,9 @@ async def _drop_unfit_members(session: AsyncSession, order: Order) -> None:
         current = shop.get(step.assignee_id) if step.assignee_id is not None else None
         fits = current is not None and _person_fits_step(current, order, step)
         if step.status == "in_progress" and not fits:
-            freeze_clock(step)
-            step.status = "assigned"
+            await drop_work(session, step, clock.now())
             step.assignee_id = None
             step.assignee = None
-            step.started_at = None
-            step.broken = False
             step.team.clear()
         elif step.status != "in_progress" and not fits:
             step.assignee_id = None
@@ -352,6 +395,11 @@ async def _restore_order(session: AsyncSession, before: dict[str, object]) -> No
         if step is None:
             continue
         _apply_step_snapshot(step, item)
+        if _dump_stops(step) != item.get("stops", []):
+            step.stops.clear()
+            # Спершу прибрати відкриту зупинку: у базі вона може бути лише одна.
+            await session.flush()
+            step.stops.extend(_load_stops(item))
     await session.flush()
     loaded = await _order_for_undo(session, order.id)
     if loaded is not None:
@@ -414,6 +462,9 @@ async def _recreate_order(session: AsyncSession, before: dict[str, object]) -> N
             session.add(OrderStepAssignee(step_id=step.id, user_id=int(user_id)))
         for user_id in item.get("excluded", []):  # type: ignore[union-attr]
             session.add(OrderStepExclusion(step_id=step.id, user_id=int(user_id)))
+        for row in _load_stops(item):
+            row.step_id = step.id
+            session.add(row)
     await session.flush()
     for row in before.get("queue") or []:  # type: ignore[union-attr]
         session.add(

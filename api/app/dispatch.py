@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from decimal import Decimal
 
@@ -103,6 +104,21 @@ def same_transfer_family(step_name: str, skill_name: str) -> bool:
     return names_match(step_name, skill_name)
 
 
+PRESENT = "none"
+COMING = "coming"
+LEFT = "left"
+
+
+def gets_work(absence: str) -> bool:
+    """Хто прийде пізніше, той сьогодні ще працюватиме, тож роботу отримує."""
+    return absence in {PRESENT, COMING}
+
+
+def keeps_work(absence: str) -> bool:
+    """Хто пішов раніше, той завтра продовжить, тож розпочате лишається за ним."""
+    return absence in {PRESENT, COMING, LEFT}
+
+
 @dataclass
 class Person:
     id: int
@@ -164,7 +180,7 @@ def can_take(
     index: int,
     assigned: dict[int, int],
 ) -> bool:
-    if person.status != "active" or person.absence != "none":
+    if person.status != "active" or not gets_work(person.absence):
         return False
     step = steps[index]
     if person.id in step.excluded:
@@ -216,7 +232,10 @@ def pick_person(
     assigned: dict[int, int],
     loads: dict[int, Decimal],
     history: list[tuple[int, str]],
+    effort: Callable[[int, Decimal], tuple] | None = None,
+    urgent: bool = False,
 ) -> Person | None:
+    """`effort` каже, коли людина закінчить із такою чергою; без нього порівнюємо хвилини."""
     candidates = [person for person in people if can_take(person, steps, index, assigned)]
     if not candidates:
         return None
@@ -224,20 +243,37 @@ def pick_person(
     previous_id = assigned.get(steps[index - 1].step_no) if index else None
     next_name = steps[index + 1].operation_name if index + 1 < len(steps) else None
 
+    def cost(person: Person):
+        load = loads.get(person.id, Decimal("0"))
+        return load if effort is None else effort(person.id, load)
+
     def key(person: Person) -> tuple:
+        load = cost(person)
         same = 0 if _did_same_operation(person.id, step.operation_name, history) else 1
         marking = 0
-        marking_load = Decimal("0")
+        marking_load = None
         if is_marking(step.operation_name) and next_name and person.has_skill(next_name):
             marking = 0
-            marking_load = loads.get(person.id, Decimal("0"))
+            marking_load = load
         elif is_marking(step.operation_name):
             marking = 1
-            marking_load = loads.get(person.id, Decimal("0"))
+            marking_load = load
         previous = 0 if previous_id == person.id and person.has_skill(step.operation_name) else 1
         run = -_run_length(person, steps, index, assigned)
-        load = loads.get(person.id, Decimal("0"))
-        return (same, marking, marking_load, previous, run, load, person.surname, person.employee_code, person.id)
+        # Для термінової роботи головне, хто почне раніше.
+        first = load if urgent else None
+        return (
+            first,
+            same,
+            marking,
+            marking_load,
+            previous,
+            run,
+            load,
+            person.surname,
+            person.employee_code,
+            person.id,
+        )
 
     return min(candidates, key=key)
 

@@ -12,6 +12,8 @@ class Settings(BaseSettings):
     jwt_secret: str = Field(min_length=1)
     jwt_ttl_minutes: int = Field(default=720, gt=0)
     login_rate_limit: str = "20/minute"
+    # Типове «Кому» в службовій записці, рядки через «|».
+    memo_addressee: str = ""
 
 
 @lru_cache

@@ -1,7 +1,7 @@
-import { useEffect } from "react"
+import { useEffect, useState } from "react"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { useForm, useWatch } from "react-hook-form"
-import { ArrowLeftRight, CircleX, Flame, Pause, Play, Trash2, Undo2, Wrench, X } from "lucide-react"
+import { ArrowLeftRight, CircleX, Clock, Flame, Pause, Play, Trash2, Undo2, Wrench, X, Zap } from "lucide-react"
 import { z } from "zod"
 
 import { Button } from "@/components/ui/button"
@@ -26,6 +26,8 @@ import {
   stepOverNorm,
 } from "@/tasks/time"
 import { groupConsecutiveAssignees } from "@/tasks/chain"
+import { liveNow, type OrderLive, readyText } from "@/tasks/live"
+import { idleLabel } from "@/tasks/stops"
 import {
   SCRAP_REASONS,
   VISIBLE_STEPS,
@@ -33,6 +35,8 @@ import {
   type TaskPart,
   type TaskStep,
 } from "@/tasks/types"
+
+import { OrderTimeStrip } from "./order-time-strip"
 
 const scrapSchema = z
   .object({
@@ -91,7 +95,7 @@ export type TransferCandidate = {
 function stepLines(step: TaskStep, current: boolean, now: number) {
   const minutes = stepMinutes(step, now)
   if (step.broken && current) {
-    return { top: step.worker, sub: "полагоджено?", mark: "break" as const }
+    return { top: step.worker, sub: "продовжити?", mark: "break" as const }
   }
   if (current) {
     return {
@@ -142,6 +146,28 @@ function groupLines(steps: TaskStep[], currentIndex: number, indexes: number[], 
   return { top: steps[0]!.worker, sub: `${norm} хв`, mark: null }
 }
 
+const liveTone = {
+  plain: "text-muted-foreground",
+  wait: "text-state-break-fg",
+  stop: "text-state-bad-fg",
+} as const
+
+/** Що з нарядом зараз, коли буде готово і чому дата змінилася. */
+function LiveNote({ live }: { live: OrderLive }) {
+  const now = liveNow(live)
+  return (
+    <>
+      {now ? <span className={cn("font-medium", liveTone[now.tone])}>{now.text}</span> : null}
+      <span>{readyText(live)}</span>
+      {live.shift ? (
+        <span className="text-muted-foreground">
+          Було {live.shift.before}, стало {live.shift.after}: {live.shift.reason}
+        </span>
+      ) : null}
+    </>
+  )
+}
+
 export function TaskCard({
   part,
   now,
@@ -156,7 +182,11 @@ export function TaskCard({
   onToggleHot,
   onLaunch,
   onScrap,
-  onBreak,
+  live,
+  token,
+  canInterrupt,
+  onStop,
+  onInterrupt,
   onRelease,
   onTransfer,
   onPause,
@@ -184,7 +214,12 @@ export function TaskCard({
   onToggleHot: () => void
   onLaunch: () => void
   onScrap: () => void
-  onBreak: () => void
+  live?: OrderLive
+  token: string
+  /** Виконавець зайнятий звичайною роботою, яку можна перервати. */
+  canInterrupt: boolean
+  onStop: () => void
+  onInterrupt: () => void
   onRelease: () => void
   onTransfer: () => void
   onPause: () => void
@@ -199,6 +234,7 @@ export function TaskCard({
   onTransferSave: (from: string, to: string) => void
   onCloseForm: () => void
 }) {
+  const [showTime, setShowTime] = useState(false)
   const current = partCurrent(part)
   const step = current >= 0 ? part.steps[current] : undefined
   const taken = Boolean(part.status === "in_progress" && step && step.apiStatus === "in_progress")
@@ -292,6 +328,12 @@ export function TaskCard({
           <Flame aria-hidden="true" />
           Терміново
         </Button>
+        {canInterrupt ? (
+          <Button type="button" size="sm" variant="outline" onClick={onInterrupt}>
+            <Zap aria-hidden="true" />
+            Перервати зараз
+          </Button>
+        ) : null}
         {part.launched ? null : (
           <Button
             type="button"
@@ -309,9 +351,9 @@ export function TaskCard({
               <X aria-hidden="true" />
               Брак
             </Button>
-            <Button type="button" size="sm" variant="outline" onClick={onBreak}>
+            <Button type="button" size="sm" variant="outline" onClick={onStop}>
               <Wrench aria-hidden="true" />
-              Поломка
+              Зупинити
             </Button>
           </>
         ) : null}
@@ -458,7 +500,20 @@ export function TaskCard({
         </Button>
       ) : null}
 
-      <div className="mt-1 flex flex-wrap gap-2 text-sm">
+      <div className="mt-1 flex flex-wrap items-center gap-2 text-sm">
+        {live ? <LiveNote live={live} /> : null}
+        {part.launched && part.status !== "cancelled" ? (
+          <Button
+            type="button"
+            variant="link"
+            className="text-muted-foreground h-auto px-0"
+            aria-expanded={showTime}
+            onClick={() => setShowTime((value) => !value)}
+          >
+            <Clock aria-hidden="true" />
+            {showTime ? "Сховати час" : "На що пішов час"}
+          </Button>
+        ) : null}
         {!part.launched ? (
           <span
             className={cn(
@@ -482,8 +537,10 @@ export function TaskCard({
         {part.status === "paused" ? (
           <span className="text-muted-foreground">Призупинено</span>
         ) : null}
-        {step?.broken ? (
-          <span className="text-state-break-fg">Поломка: {step.worker}</span>
+        {step?.broken && !live?.now ? (
+          <span className="text-state-break-fg">
+            {idleLabel(step.stopReason)}: {step.worker}
+          </span>
         ) : null}
         {part.scrap.map((item, index) => (
           <span key={`${item.worker}-${index}`} className="text-state-bad-fg">
@@ -514,6 +571,8 @@ export function TaskCard({
           </span>
         ) : null}
       </div>
+
+      {showTime ? <OrderTimeStrip token={token} orderId={part.orderId} /> : null}
 
       {form?.kind === "transfer" && step ? (
         <Form {...transferForm}>

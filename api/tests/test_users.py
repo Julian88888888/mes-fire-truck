@@ -3,6 +3,7 @@ from tests.expected_pages import (
     DEPUTY_PAGES,
     EXECUTOR_PAGE,
     MANAGER_PAGES,
+    MASTER_PAGES,
     SHIFT_PAGES,
     TECHNOLOGIST_PAGES,
 )
@@ -215,9 +216,9 @@ async def test_manager_edits_people_but_cannot_add_or_remove(client, admin) -> N
     [
         ("technologist", "+380502220002", "TECH01", TECHNOLOGIST_PAGES),
         ("executor", "+380502220003", "EXEC01", [EXECUTOR_PAGE]),
-        ("master_1", "", "MASTR1", SHIFT_PAGES),
-        ("master_2", "", "MASTR2", SHIFT_PAGES),
-        ("master_3", "", "MASTR3", SHIFT_PAGES),
+        ("master_1", "", "MASTR1", MASTER_PAGES),
+        ("master_2", "", "MASTR2", MASTER_PAGES),
+        ("master_3", "", "MASTR3", MASTER_PAGES),
         ("work_distributor", "", "DISTR1", SHIFT_PAGES),
         ("dispatcher", "", "DISPT1", SHIFT_PAGES),
         ("mechanic", "", "MECHN1", [home_page("mechanic", "Механік")]),

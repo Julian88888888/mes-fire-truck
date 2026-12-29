@@ -4,6 +4,7 @@ import { useSearchParams } from "react-router-dom"
 import { Download, Play, Plus, Printer, Trash2 } from "lucide-react"
 import { toast } from "sonner"
 
+import { takesWork } from "@/absence"
 import { apiJson, authHeaders } from "@/api/client"
 import type { components } from "@/api/schema"
 import { Button } from "@/components/ui/button"
@@ -15,7 +16,9 @@ import { Textarea } from "@/components/ui/textarea"
 import { cn } from "@/lib/utils"
 import { matchCatalogPart } from "@/tasks/catalog"
 import { downloadCsv } from "@/tasks/csv"
+import { hotShifts, useLiveOrders } from "@/tasks/live"
 import { orderToPart } from "@/tasks/map"
+import type { StopReason } from "@/tasks/stops"
 import { draftFilled, draftsFromPaste, emptyDraft, type DraftRow } from "@/tasks/parse"
 import { printRouteSheets } from "@/tasks/print"
 import {
@@ -31,7 +34,10 @@ import type { PageProps } from "@/types"
 
 import { PageHeading } from "./heading"
 import { OrderDraftTable } from "./order-draft-table"
+import type { Shift } from "./shift-list"
+import { StopDialog } from "./stop-dialog"
 import { TaskCard, type CardForm, type TransferCandidate } from "./task-card"
+import { UrgentDialog } from "./urgent-dialog"
 
 type Order = components["schemas"]["OrderOut"]
 type OrderList = components["schemas"]["OrderListOut"]
@@ -46,7 +52,7 @@ const FILTERS = [
   { label: "У роботі", match: (part: TaskPart) => partInWork(part) },
   { label: "Понад норму", match: (part: TaskPart, now: number) => partOverNorm(part, now) },
   { label: "Брак", match: (part: TaskPart) => part.scrap.length > 0 },
-  { label: "Поломка", match: (part: TaskPart) => partBroken(part) },
+  { label: "Зупинені", match: (part: TaskPart) => partBroken(part) },
   { label: "Готові", match: (part: TaskPart) => part.status === "done" || partDone(part.steps) },
 ] as const
 
@@ -169,10 +175,17 @@ export function OrdersPage({ token, page }: PageProps) {
   const [arming, setArming] = useState<string | null>(null)
   const [open, setOpen] = useState<{ id: string; step: number } | null>(null)
   const [forms, setForms] = useState<Record<string, CardForm>>({})
+  const [stopping, setStopping] = useState<TaskPart | null>(null)
+  const [interrupting, setInterrupting] = useState<TaskPart | null>(null)
+  const [hotPreview, setHotPreview] = useState<{ part: TaskPart; shifts: Shift[] } | null>(null)
+  const live = useLiveOrders(token).data
   const [candidates, setCandidates] = useState<Record<string, TransferCandidate[]>>({})
 
   const ordersQuery = useQuery({
     queryKey: ["orders", "cards"],
+    // На сервері лічильник стає на перерву, тож відкрита сторінка має про це дізнатися.
+    refetchInterval: 60_000,
+    refetchOnWindowFocus: true,
     queryFn: () => fetchAllOrders(token),
   })
   const partsQuery = useQuery({
@@ -310,15 +323,32 @@ export function OrdersPage({ token, page }: PageProps) {
     onSuccess: refresh,
     onError: (error: Error) => toast.error(error.message),
   })
-  const breakMutation = useMutation({
+  const stopMutation = useMutation({
+    mutationFn: ({ stepId, reason }: { stepId: number; reason: StopReason }) =>
+      apiJson<Order>(`/api/order-steps/${stepId}/stop`, {
+        method: "POST",
+        headers: jsonHeaders,
+        body: JSON.stringify({ reason }),
+      }),
+    onSuccess: async () => {
+      setStopping(null)
+      await refresh()
+    },
+    onError: (error: Error) => toast.error(error.message),
+  })
+  const interruptMutation = useMutation({
     mutationFn: (stepId: number) =>
-      apiJson<Order>(`/api/order-steps/${stepId}/break`, { method: "POST", headers }),
-    onSuccess: refresh,
+      apiJson<Order>(`/api/order-steps/${stepId}/start-now`, { method: "POST", headers }),
+    onSuccess: async () => {
+      setInterrupting(null)
+      toast.success("Термінову роботу почато, попередня чекає на людину.")
+      await refresh()
+    },
     onError: (error: Error) => toast.error(error.message),
   })
   const repairMutation = useMutation({
     mutationFn: (stepId: number) =>
-      apiJson<Order>(`/api/order-steps/${stepId}/repair`, { method: "POST", headers }),
+      apiJson<Order>(`/api/order-steps/${stepId}/resume`, { method: "POST", headers }),
     onSuccess: refresh,
     onError: (error: Error) => toast.error(error.message),
   })
@@ -406,6 +436,37 @@ export function OrdersPage({ token, page }: PageProps) {
     toast.success("Видалено.")
   }
 
+  // Хто зараз робить звичайну роботу: лише її можна перервати заради термінової.
+  const interruptible = new Set(
+    parts
+      .filter((part) => part.status === "in_progress" && !part.hot)
+      .flatMap((part) => part.steps)
+      .filter((step) => step.apiStatus === "in_progress" && !step.broken)
+      .map((step) => step.assigneeId),
+  )
+
+  function canInterrupt(part: TaskPart) {
+    const step = part.steps.find((item) => item.status < 2)
+    return (
+      part.hot &&
+      part.status === "in_progress" &&
+      step?.apiStatus === "assigned" &&
+      step.assigneeId != null &&
+      interruptible.has(step.assigneeId)
+    )
+  }
+
+  async function toggleHot(part: TaskPart) {
+    if (!part.hot && part.status === "in_progress") {
+      const shifts = await hotShifts(token, part.orderId)
+      if (shifts.length > 0) {
+        setHotPreview({ part, shifts })
+        return
+      }
+    }
+    hotMutation.mutate({ id: part.orderId, hot: !part.hot })
+  }
+
   async function openTransfer(part: TaskPart) {
     const current = part.steps.find((step) => step.status < 2)
     if (!current) return
@@ -422,7 +483,7 @@ export function OrdersPage({ token, page }: PageProps) {
       setCandidates((state) => ({
         ...state,
         [part.id]: people
-          .filter((row) => row.absence === "none")
+          .filter((row) => takesWork(row.absence))
           .map((row) => ({
             id: row.id,
             name: personName(row),
@@ -692,7 +753,11 @@ export function OrdersPage({ token, page }: PageProps) {
                   return next
                 })
               }}
-              onToggleHot={() => hotMutation.mutate({ id: part.orderId, hot: !part.hot })}
+              live={live?.get(part.orderId)}
+              token={token}
+              canInterrupt={canInterrupt(part)}
+              onInterrupt={() => setInterrupting(part)}
+              onToggleHot={() => void toggleHot(part)}
               onLaunch={() =>
                 void launchMutation
                   .mutateAsync([part.orderId])
@@ -704,10 +769,7 @@ export function OrdersPage({ token, page }: PageProps) {
                   [part.id]: { kind: "scrap", qtyScrap: 1, why: "Розмір" },
                 }))
               }}
-              onBreak={() => {
-                const current = part.steps.find((step) => step.status === 1)
-                if (current) breakMutation.mutate(current.id)
-              }}
+              onStop={() => setStopping(part)}
               onRelease={() => {
                 const current = part.steps.find((step) => step.apiStatus === "in_progress")
                 if (current) {
@@ -880,6 +942,44 @@ export function OrdersPage({ token, page }: PageProps) {
           </p>
         )}
       </div>
+      {stopping ? (
+        <StopDialog
+          target={stopping.name}
+          busy={stopMutation.isPending}
+          onStop={(reason) => {
+            const step = stopping.steps.find((item) => item.status === 1)
+            if (step) stopMutation.mutate({ stepId: step.id, reason })
+          }}
+          onClose={() => setStopping(null)}
+        />
+      ) : null}
+      {hotPreview ? (
+        <UrgentDialog
+          title="Зробити терміново?"
+          text={`${hotPreview.part.name} піде першою в черзі. Розпочату роботу це не перериває.`}
+          confirm="Терміново"
+          shifts={hotPreview.shifts}
+          busy={hotMutation.isPending}
+          onConfirm={() => {
+            hotMutation.mutate({ id: hotPreview.part.orderId, hot: true })
+            setHotPreview(null)
+          }}
+          onClose={() => setHotPreview(null)}
+        />
+      ) : null}
+      {interrupting ? (
+        <UrgentDialog
+          title="Перервати поточну роботу?"
+          text={`${interrupting.name} почнеться зараз. Поточна робота цієї людини зупиниться, її час збережеться, і вона повернеться до неї після термінової.`}
+          confirm="Перервати зараз"
+          busy={interruptMutation.isPending}
+          onConfirm={() => {
+            const step = interrupting.steps.find((item) => item.status < 2)
+            if (step) interruptMutation.mutate(step.id)
+          }}
+          onClose={() => setInterrupting(null)}
+        />
+      ) : null}
     </div>
   )
 }

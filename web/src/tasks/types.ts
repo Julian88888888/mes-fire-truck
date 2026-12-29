@@ -14,6 +14,7 @@ export type TaskStep = {
   accrued: number
   startedAt: number
   broken: boolean
+  stopReason?: string | null
   apiStatus: "waiting" | "queued" | "assigned" | "in_progress" | "done" | "skipped"
   assigneeId: number | null
   team: { id: number; name: string }[]

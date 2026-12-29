@@ -1,3 +1,5 @@
+import type { AbsenceState } from "@/absence"
+
 export type Role = { id: number; code: string; name: string }
 
 export type Person = {
@@ -11,7 +13,10 @@ export type Person = {
   role_id: number
   role_name: string
   status: "active" | "disabled"
-  absence: "none" | "vacation" | "sick"
+  /** Стан зараз; ставить сервер за записами табеля. */
+  absence: AbsenceState
+  absence_until?: string | null
+  absence_time?: string | null
   qualification_level: number | null
   profession_id: number | null
   profession_name: string | null

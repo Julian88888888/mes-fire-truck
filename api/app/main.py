@@ -1,4 +1,7 @@
+import asyncio
+import logging
 from contextlib import asynccontextmanager
+from datetime import date, time
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from slowapi import Limiter
@@ -18,12 +21,15 @@ from app.db import Session
 from app.models import AuditEvent, Role, User
 from app.operations import router as operations_router
 from app.operator import router as operator_router
+from app.order_time import router as order_time_router
 from app.orders import lock_dispatch, redispatch
 from app.orders import router as orders_router
 from app.pages import ADMIN_ROLE, MASTER_ROLES, pages_for
 from app.parts import router as parts_router
 from app.parts_import import router as parts_import_router
+from app.performer import router as performer_router
 from app.phones import normalize_phone
+from app.presence import absence_details, sync_presence
 from app.professions import ADMINS_ONLY, profession_for_person, set_profession
 from app.professions import router as professions_router
 from app.schemas import (
@@ -49,6 +55,23 @@ from app.sections import (
 )
 from app.sections import router as sections_router
 from app.settings import get_settings
+from app.timesheet import router as timesheet_router
+from app.timesheet import set_absence_now
+
+logger = logging.getLogger("uvicorn.error")
+PRESENCE_EVERY_SECONDS = 60
+
+
+async def _watch_presence() -> None:
+    """Відпустка закінчується, а людина приходить без жодного запиту до сервера."""
+    while True:
+        await asyncio.sleep(PRESENCE_EVERY_SECONDS)
+        try:
+            async with Session() as session:
+                await sync_presence(session)
+                await session.commit()
+        except Exception:
+            logger.exception("Не вдалося оновити присутність людей")
 
 
 @asynccontextmanager
@@ -56,9 +79,12 @@ async def lifespan(_app: FastAPI):
     get_settings()
     async with Session() as session:
         await lock_dispatch(session)
-        await redispatch(session)
+        if not await sync_presence(session):
+            await redispatch(session)
         await session.commit()
+    watcher = asyncio.create_task(_watch_presence())
     yield
+    watcher.cancel()
 
 
 limiter = Limiter(key_func=get_remote_address)
@@ -69,10 +95,13 @@ app.include_router(professions_router)
 app.include_router(sections_router)
 app.include_router(parts_import_router)
 app.include_router(parts_router)
+# Перед orders_router: інакше «live» сприймається як номер наряду.
+app.include_router(order_time_router)
 app.include_router(orders_router)
 app.include_router(operator_router)
-
+app.include_router(timesheet_router)
 app.include_router(accounting_router)
+app.include_router(performer_router)
 
 
 @app.exception_handler(RateLimitExceeded)
@@ -99,9 +128,15 @@ def capital_first(value: str) -> str:
     return text[0].upper() + text[1:]
 
 
-def to_user(user: User, *, show_admin_code: bool) -> UserOut:
+def to_user(
+    user: User,
+    *,
+    show_admin_code: bool,
+    details: dict[int, tuple[date | None, time | None]] | None = None,
+) -> UserOut:
     """Код — це вхід у систему, тому код адміна бачить лише той, хто керує адмінами."""
     hidden = user.role.code == ADMIN_ROLE and not show_admin_code
+    until, clock = (details or {}).get(user.id, (None, None))
     return UserOut(
         id=user.id,
         surname=user.surname,
@@ -113,6 +148,8 @@ def to_user(user: User, *, show_admin_code: bool) -> UserOut:
         role_name=user.role.name,
         status=user.status,
         absence=user.absence,
+        absence_until=until,
+        absence_time=clock,
         qualification_level=user.qualification_level,
         profession_id=user.profession_id,
         profession_name=user.profession.name if user.profession is not None else None,
@@ -216,11 +253,12 @@ async def list_users(
     session: AsyncSession = Depends(get_session),
     current: User = Depends(require_route("users.list")),
 ) -> list[UserOut]:
-    result = await session.scalars(
-        select(User).options(*PERSON_CARD).order_by(User.id.desc())
+    users = list(
+        await session.scalars(select(User).options(*PERSON_CARD).order_by(User.id.desc()))
     )
     show_admin_code = manages_admins(current)
-    return [to_user(user, show_admin_code=show_admin_code) for user in result]
+    details = await absence_details(session, users)
+    return [to_user(user, show_admin_code=show_admin_code, details=details) for user in users]
 
 
 @app.post("/api/users", response_model=UserOut, status_code=201)
@@ -334,6 +372,8 @@ async def update_user(
 ) -> UserOut:
     fields = payload.model_fields_set
     can_manage_admins = manages_admins(current)
+    # Замок розподілу завжди перший: фонове оновлення бере його, а вже потім рядки людей.
+    await lock_dispatch(session)
     # Блокуємо рядок, щоб людину не зробили адміном між перевіркою і збереженням.
     # populate_existing: власну картку вже прочитано під час входу, до блокування.
     user = await session.get(
@@ -481,38 +521,13 @@ async def update_user(
             new_value=payload.status,
         )
         user.status = payload.status
-        if payload.status == "disabled" and user.absence != "none":
-            record_audit(
-                session,
-                actor_id=current.id,
-                entity_type="user",
-                entity_id=user.id,
-                action="updated",
-                field="absence",
-                old_value=user.absence,
-                new_value="none",
-            )
-            user.absence = "none"
-        elif payload.status == "disabled":
-            user.absence = "none"
     elif fields == {"absence"}:
         if user.status != "active":
             raise HTTPException(status_code=422, detail="Вимкненій людині відсутність не змінюють.")
         if payload.absence is None:
             raise HTTPException(status_code=422, detail="Змініть одне поле.")
-        if payload.absence != user.absence:
-            record_audit(
-                session,
-                actor_id=current.id,
-                entity_type="user",
-                entity_id=user.id,
-                action="updated",
-                field="absence",
-                old_value=user.absence,
-                new_value=payload.absence,
-            )
-        user.absence = payload.absence
-        await session.flush()
+        await set_absence_now(session, user, payload.absence, current)
+        await sync_presence(session)
         await redispatch(session)
     else:
         if user_id == current.id:
@@ -543,13 +558,14 @@ async def update_user(
         await session.flush()
         await redispatch(session)
     if fields == {"status"}:
-        await session.flush()
+        await sync_presence(session)
         await redispatch(session)
     await session.commit()
     updated = await session.scalar(
         select(User).options(*PERSON_CARD).where(User.id == user.id)
     )
-    return to_user(updated, show_admin_code=can_manage_admins)
+    details = await absence_details(session, [updated])
+    return to_user(updated, show_admin_code=can_manage_admins, details=details)
 
 
 @app.delete("/api/users/{user_id}", status_code=204)

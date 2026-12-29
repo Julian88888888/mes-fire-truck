@@ -5,6 +5,7 @@ import { useForm, useWatch } from "react-hook-form"
 import { toast } from "sonner"
 import { z } from "zod"
 
+import { shortTime } from "@/absence"
 import { apiJson, authHeaders } from "@/api/client"
 import type { components } from "@/api/schema"
 import { Button } from "@/components/ui/button"
@@ -43,20 +44,23 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { canonicalPhone, formatPhone, nationalDigits } from "@/phone"
 import type { Assignment, Operation, Person, Role } from "@/types"
 
+import { AbsenceDialog } from "./absence-dialog"
 import { CheckList } from "./check-list"
 import { assignmentPayload, OperationChoices, withAssignedOperations } from "./operation-choices"
 import {
-  absenceLabel,
   codeLabel,
   fullName,
   isMasterRole,
   NO_PROFESSION,
   NO_SECTION,
   statusLabel,
+  todayLabel,
   without,
 } from "./people-list"
 import { PersonHistory } from "./person-history"
 import { SearchCombobox } from "./search-combobox"
+import { useAbsences } from "./timesheet-api"
+import { shopClock, shopToday } from "./timesheet-dates"
 
 type Profession = components["schemas"]["ProfessionOut"]
 type Section = components["schemas"]["SectionOut"]
@@ -84,7 +88,6 @@ function formSchema(roles: Role[]) {
       roleId: z.string().min(1, "Оберіть роль зі списку."),
       level: z.string(),
       status: z.enum(["active", "disabled"]),
-      absence: z.enum(["none", "vacation", "sick"]),
     })
     .superRefine((values, context) => {
       const role = roles.find((item) => String(item.id) === values.roleId)
@@ -114,7 +117,6 @@ function personValues(person: Person): FormValues {
     roleId: String(person.role_id),
     level: person.qualification_level ? String(person.qualification_level) : "",
     status: person.status,
-    absence: person.absence,
   }
 }
 
@@ -171,6 +173,7 @@ export function PersonPanel({
   canManageAdmins,
   canAssign,
   canHistory,
+  canMark = false,
   hasNext = false,
   onChanged,
   onCreated,
@@ -192,6 +195,8 @@ export function PersonPanel({
   canManageAdmins: boolean
   canAssign: boolean
   canHistory: boolean
+  /** Право записувати відсутності в табель. */
+  canMark?: boolean
   hasNext?: boolean
   onChanged: (person: Person) => void
   onCreated: (person: Person, options: { openCard: boolean; keepOpen: boolean }) => void
@@ -206,6 +211,7 @@ export function PersonPanel({
   const [operationIds, setOperationIds] = useState<number[] | null>(null)
   const [formRound, setFormRound] = useState(0)
   const [confirmClose, setConfirmClose] = useState(false)
+  const [marking, setMarking] = useState(false)
 
   const form = useForm<FormValues>({
     resolver: zodResolver(formSchema(roles)),
@@ -222,7 +228,6 @@ export function PersonPanel({
           roleId: String(roles.find((role) => role.code === EXECUTOR)?.id ?? ""),
           level: "",
           status: "active",
-          absence: "none",
         },
   })
   const [roleId, status, surname] = useWatch({
@@ -238,6 +243,16 @@ export function PersonPanel({
   const savedExecutor = saved !== undefined && roleCode(saved.role_id) === EXECUTOR
   const showOperations = canAssign && executor && (saved === undefined || savedExecutor)
   const personId = person?.id
+  const away = (person ?? saved)?.absence !== "none"
+  const today = shopToday()
+  const clock = shopClock()
+  // На день може бути два записи: прийшов пізніше й піде раніше. Беремо той, що діє зараз.
+  const todayAbsence = useAbsences(token, today, today, canMark && away && !!person).data?.find(
+    (row) =>
+      row.person.id === personId &&
+      (!row.time_to || clock < shortTime(row.time_to)) &&
+      (!row.time_from || row.time_to !== null || clock >= shortTime(row.time_from)),
+  )
 
   const operationsQuery = useQuery({
     queryKey: ["person-operations", personId ?? "new"],
@@ -364,7 +379,7 @@ export function PersonPanel({
       setBaseline(before)
     }
     try {
-      // API змінює стан, роль і відсутність окремо, і лише в активної людини.
+      // API змінює стан і роль окремо, і лише в активної людини.
       if (before.status === "disabled" && values.status === "active") {
         await patch({ status: "active" })
         accept({ status: "active" })
@@ -387,14 +402,9 @@ export function PersonPanel({
           sectionId: master ? before.sectionId : values.sectionId,
           ledIds: master ? values.ledIds : before.ledIds,
           status: before.status,
-          absence: before.absence,
         })
       }
       if (operationsChanged && showOperations) await saveOperations(target.id, selectedIds)
-      if (values.status === "active" && values.absence !== before.absence) {
-        await patch({ absence: values.absence })
-        accept({ absence: values.absence })
-      }
       if (before.status === "active" && values.status === "disabled") {
         await patch({ status: "disabled" })
       }
@@ -557,13 +567,26 @@ export function PersonPanel({
               options={labelOptions(statusLabel)}
             />
             {saved ? (
-              <ChoiceInput
-                form={form}
-                name="absence"
-                label="Сьогодні"
-                disabled={!canEdit || status === "disabled"}
-                options={labelOptions(absenceLabel)}
-              />
+              <div className="grid content-start gap-2">
+                <p className="text-sm leading-none font-medium">Сьогодні</p>
+                <p className="text-sm">{todayLabel(person ?? saved)}</p>
+                {canMark && person && saved.status === "active" ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="justify-self-start"
+                    disabled={away && !todayAbsence}
+                    onClick={() => setMarking(true)}
+                  >
+                    {!away
+                      ? "Записати відсутність"
+                      : todayAbsence?.time_from
+                        ? "Змінити запис"
+                        : "Вийшов на роботу"}
+                  </Button>
+                ) : null}
+              </div>
             ) : null}
           </div>
           {canAssign && executor && saved && !savedExecutor ? (
@@ -654,6 +677,15 @@ export function PersonPanel({
           )}
         </SheetContent>
       </Sheet>
+      {marking && person ? (
+        <AbsenceDialog
+          token={token}
+          people={people}
+          personId={person.id}
+          absence={away ? todayAbsence : undefined}
+          onClose={() => setMarking(false)}
+        />
+      ) : null}
       <Dialog open={confirmClose} onOpenChange={setConfirmClose}>
         <DialogContent>
           <DialogHeader>
@@ -729,7 +761,7 @@ function ChoiceInput({
   disabled,
 }: {
   form: PersonForm
-  name: "roleId" | "level" | "status" | "absence"
+  name: "roleId" | "level" | "status"
   label: string
   options: Option[]
   disabled?: boolean

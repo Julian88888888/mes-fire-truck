@@ -1,7 +1,7 @@
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -24,7 +24,9 @@ from app.orders import (
     _route_steps,
     _shop_people,
     _team_users,
+    end_urgent,
     lock_dispatch,
+    settle_clocks,
 )
 from app.pages import allows
 from app.schemas import (
@@ -34,6 +36,7 @@ from app.schemas import (
     OperatorQueueRowOut,
     StepAssigneeOut,
 )
+from app.stepclock import current_stop
 
 router = APIRouter()
 
@@ -75,6 +78,7 @@ def _row_from_step(
     current: OrderStep | None,
     position: int | None,
 ) -> OperatorQueueRowOut:
+    stop = current_stop(step)
     current_who = None
     if current is not None:
         current_who = _person_name(current.assignee)
@@ -92,6 +96,7 @@ def _row_from_step(
         order_status=order.status,  # type: ignore[arg-type]
         step_status=step.status,  # type: ignore[arg-type]
         broken=bool(step.broken),
+        stop_reason=stop.reason if step.broken and stop is not None else None,
         taken_by_id=step.assignee_id if step.status == "in_progress" else None,
         taken_by_name=_person_name(step.assignee) if step.status == "in_progress" else None,
         team=[
@@ -276,14 +281,41 @@ async def save_operator_queue_order(
     return visible
 
 
+async def _doubly_busy(session: AsyncSession) -> set[int]:
+    """Хто виконує більше однієї операції одразу."""
+    return set(
+        await session.scalars(
+            select(OrderStep.assignee_id)
+            .join(Order, Order.id == OrderStep.order_id)
+            .where(
+                Order.status == "in_progress",
+                OrderStep.status == "in_progress",
+                OrderStep.broken.is_(False),
+                OrderStep.assignee_id.is_not(None),
+            )
+            .group_by(OrderStep.assignee_id)
+            .having(func.count() > 1)
+        )
+    )
+
+
 @router.post("/api/operator/undo")
 async def undo_operator_action(
     session: AsyncSession = Depends(get_session),
     current: User = Depends(require_route("operator.undo")),
 ) -> dict[str, bool]:
     await lock_dispatch(session)
+    before = await _doubly_busy(session)
     restored = await pop_undo(session, current)
     if not restored:
         raise HTTPException(status_code=422, detail="Немає дії для скасування.")
+    await session.flush()
+    if await _doubly_busy(session) - before:
+        raise HTTPException(
+            status_code=422,
+            detail="Людина вже взяла іншу роботу. Спершу зупиніть її, тоді скасуйте дію.",
+        )
+    await end_urgent(session)
+    await settle_clocks(session)
     await session.commit()
     return {"ok": True}
