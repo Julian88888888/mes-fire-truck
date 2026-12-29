@@ -1555,6 +1555,11 @@ export interface components {
             name: string;
             /** Is Active */
             is_active: boolean;
+            /**
+             * Group Code
+             * @enum {string}
+             */
+            group_code: "turning" | "drilling" | "milling" | "gears" | "grinding" | "cutting" | "welding" | "heat" | "cleaning" | "assembly" | "control" | "other";
         };
         /** AuditEventOut */
         AuditEventOut: {
@@ -1960,6 +1965,8 @@ export interface components {
              * @default
              */
             description: string;
+            /** Group Code */
+            group_code?: ("turning" | "drilling" | "milling" | "gears" | "grinding" | "cutting" | "welding" | "heat" | "cleaning" | "assembly" | "control" | "other") | null;
         };
         /** OperationOut */
         OperationOut: {
@@ -1973,6 +1980,11 @@ export interface components {
             description: string;
             /** Is Active */
             is_active: boolean;
+            /**
+             * Group Code
+             * @enum {string}
+             */
+            group_code: "turning" | "drilling" | "milling" | "gears" | "grinding" | "cutting" | "welding" | "heat" | "cleaning" | "assembly" | "control" | "other";
             /** Routes Count */
             routes_count: number;
             /** People Count */
@@ -1999,6 +2011,8 @@ export interface components {
             description: string;
             /** Is Active */
             is_active: boolean;
+            /** Group Code */
+            group_code?: ("turning" | "drilling" | "milling" | "gears" | "grinding" | "cutting" | "welding" | "heat" | "cleaning" | "assembly" | "control" | "other") | null;
         };
         /** OperatorExecutorOut */
         OperatorExecutorOut: {

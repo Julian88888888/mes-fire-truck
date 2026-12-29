@@ -201,6 +201,22 @@ def _clip_audit_value(value: str | None) -> str | None:
     raise SystemExit("Не знайдено api/app/audit_limits.py для обрізання журналу.")
 
 
+def _group_for(name: str) -> str:
+    candidates = [
+        Path(__file__).resolve().parents[1] / "api" / "app" / "operation_groups.py",
+        Path("/app/app/operation_groups.py"),
+    ]
+    for path in candidates:
+        if path.is_file():
+            spec = importlib.util.spec_from_file_location("operation_groups", path)
+            if spec is None or spec.loader is None:
+                continue
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            return module.group_for(name)
+    raise SystemExit("Не знайдено api/app/operation_groups.py для груп операцій.")
+
+
 def _audit(
     cur: object,
     *,
@@ -393,11 +409,11 @@ def apply_payload(
                 code = f"{highest:03d}" if highest < 1000 else str(highest)
                 cur.execute(
                     """
-                    INSERT INTO operations (code, name, description, is_active)
-                    VALUES (%s, %s, '', true)
+                    INSERT INTO operations (code, name, description, is_active, group_code)
+                    VALUES (%s, %s, '', true, %s)
                     RETURNING id
                     """,
-                    (code, name),
+                    (code, name, _group_for(name)),
                 )
                 op_id = cur.fetchone()[0]
                 op_ids[name] = op_id

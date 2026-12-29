@@ -1,10 +1,12 @@
-import { render, screen, within } from "@testing-library/react"
+import { render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, expect, test, vi } from "vitest"
 
 import { queryClient } from "@/api/query-client"
 import App from "@/App"
 import type { AppPage } from "@/types"
+
+import { operationGroup } from "./operation-groups"
 
 const me = {
   id: 1,
@@ -63,6 +65,7 @@ const operation = (id: number, name: string, is_active = true, counts = {}) => (
   name,
   description: "",
   is_active,
+  group_code: operationGroup(name).id,
   routes_count: 0,
   people_count: 0,
   ...counts,
@@ -124,8 +127,42 @@ test("similar operation names are shown together and warned about in the form", 
 
   await user.click(screen.getByRole("button", { name: "Додати" }))
   await user.type(await screen.findByLabelText("Назва"), "фрезерна")
-  expect(screen.getByText("Група: Фрезерні")).toBeInTheDocument()
+  const group = screen.getByRole("combobox", { name: "Група" })
+  expect(group).toHaveTextContent("Фрезерні")
   expect(screen.getByText(/Уже є схожа: «Фрезерна»/)).toBeInTheDocument()
+
+  // Вибрана вручну група вже не йде за назвою.
+  await user.click(group)
+  await user.click(await screen.findByRole("option", { name: "Контроль і випробування" }))
+  await user.type(screen.getByLabelText("Назва"), " токарна")
+  expect(group).toHaveTextContent("Контроль і випробування")
+  await user.click(screen.getByRole("button", { name: "Зберегти" }))
+  await waitFor(() =>
+    expect(globalThis.fetch).toHaveBeenCalledWith(
+      "/api/operations",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({
+          name: "фрезерна токарна",
+          description: "",
+          group_code: "control",
+        }),
+      }),
+    ),
+  )
+})
+
+test("the group comes from the server, not from the name", async () => {
+  const user = userEvent.setup()
+  open(
+    { id: "operations", path: "/operations", title: "Операції" },
+    { "/api/operations": [operation(1, "Токарна", true, { group_code: "cleaning" })] },
+  )
+  expect(await screen.findByRole("button", { name: "Очищення й миття 1" })).toBeInTheDocument()
+  await user.click(screen.getByRole("button", { name: "Редагувати Токарна" }))
+  expect(await screen.findByRole("combobox", { name: "Група" })).toHaveTextContent(
+    "Очищення й миття",
+  )
 })
 
 test("sections show their composition and people left without a section", async () => {
@@ -269,6 +306,7 @@ test("skill matrix counts operations by group and warns about a single person", 
     operation_id,
     code: String(operation_id).padStart(3, "0"),
     name,
+    group_code: operationGroup(name).id,
     is_active,
   })
   const person = (id: number, surname: string, operations: unknown[]) => ({
@@ -317,6 +355,7 @@ test("several operations of one group are counted, other ones keep their names",
     operation_id,
     code: String(operation_id).padStart(3, "0"),
     name,
+    group_code: operationGroup(name).id,
     is_active: true,
   })
   open(
@@ -335,7 +374,7 @@ test("several operations of one group are counted, other ones keep their names",
               chip(1, "Токарна"),
               chip(2, "Токарна з ЧПК"),
               chip(3, "Фрезерна"),
-              chip(4, "Промивання"),
+              chip(4, "Разметка"),
               chip(5, "Маркування"),
             ],
           },
@@ -347,7 +386,7 @@ test("several operations of one group are counted, other ones keep their names",
     },
   )
   expect(await screen.findByText("Токарні")).toHaveTextContent("Токарні2")
-  for (const name of ["003 Фрезерна", "004 Промивання", "005 Маркування"]) {
+  for (const name of ["003 Фрезерна", "004 Разметка", "005 Маркування"]) {
     expect(screen.getByText(name)).toBeInTheDocument()
   }
   expect(screen.queryByText("001 Токарна")).not.toBeInTheDocument()

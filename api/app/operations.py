@@ -9,6 +9,7 @@ from sqlalchemy.orm import selectinload
 from app.audit import audit_json, record_audit
 from app.auth import get_session, require_route
 from app.models import Operation, PartRouteStep, Role, User, UserOperation
+from app.operation_groups import OPERATION_GROUPS, group_for
 from app.orders import redispatch
 from app.schemas import (
     AssignmentIn,
@@ -62,6 +63,7 @@ def to_operation(operation: Operation, routes_count: int, people_count: int) -> 
         name=operation.name,
         description=operation.description,
         is_active=operation.is_active,
+        group_code=operation.group_code,  # type: ignore[arg-type]
         routes_count=routes_count,
         people_count=people_count,
         created_at=operation.created_at,
@@ -75,6 +77,7 @@ def to_assignment(row: UserOperation) -> AssignmentOut:
         code=row.operation.code,
         name=row.operation.name,
         is_active=row.operation.is_active,
+        group_code=row.operation.group_code,  # type: ignore[arg-type]
     )
 
 
@@ -170,6 +173,7 @@ async def create_operation(
         name=name,
         description=payload.description.strip(),
         is_active=True,
+        group_code=payload.group_code or group_for(name),
     )
     session.add(operation)
     try:
@@ -223,6 +227,18 @@ async def update_operation(
             new_value=next_description,
         )
         operation.description = next_description
+    if payload.group_code is not None and operation.group_code != payload.group_code:
+        record_audit(
+            session,
+            actor_id=current.id,
+            entity_type="operation",
+            entity_id=operation.id,
+            action="updated",
+            field="group",
+            old_value=OPERATION_GROUPS[operation.group_code],
+            new_value=OPERATION_GROUPS[payload.group_code],
+        )
+        operation.group_code = payload.group_code
     if operation.is_active != payload.is_active:
         record_audit(
             session,

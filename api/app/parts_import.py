@@ -18,6 +18,7 @@ from app.audit import audit_json, record_audit
 from app.auth import get_session, require_route
 from app.dispatch import is_cnc
 from app.models import Operation, Part, PartRouteStep, PartsImportRun, User, UserOperation
+from app.operation_groups import group_for
 from app.parts_route_diff import diff_routes
 from app.parts_xlsx import (
     CODE_LIMIT,
@@ -983,7 +984,9 @@ async def _write_catalog(
             continue
         highest += 1
         code = f"{highest:03d}" if highest < 1000 else str(highest)
-        created = Operation(code=code, name=name, description="", is_active=True)
+        created = Operation(
+            code=code, name=name, description="", is_active=True, group_code=group_for(name)
+        )
         session.add(created)
         await session.flush()
         record_audit(

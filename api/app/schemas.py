@@ -169,15 +169,35 @@ class PageOut(BaseModel):
     routes: list[str]
 
 
+OperationGroupCode = Literal[
+    "turning",
+    "drilling",
+    "milling",
+    "gears",
+    "grinding",
+    "cutting",
+    "welding",
+    "heat",
+    "cleaning",
+    "assembly",
+    "control",
+    "other",
+]
+
+
 class OperationCreate(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     description: str = Field(default="", max_length=2000)
+    # Без групи її визначить назва.
+    group_code: OperationGroupCode | None = None
 
 
 class OperationUpdate(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     description: str = Field(default="", max_length=2000)
     is_active: bool
+    # Без групи лишається та, що є.
+    group_code: OperationGroupCode | None = None
 
 
 class OperationOut(BaseModel):
@@ -186,6 +206,7 @@ class OperationOut(BaseModel):
     name: str
     description: str
     is_active: bool
+    group_code: OperationGroupCode
     # У скількох маршрутах деталей є операція і скільки активних виконавців її вміють.
     routes_count: int
     people_count: int
@@ -198,6 +219,7 @@ class AssignmentOut(BaseModel):
     code: str
     name: str
     is_active: bool
+    group_code: OperationGroupCode
 
 
 class ExecutorOut(BaseModel):

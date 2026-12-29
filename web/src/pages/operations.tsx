@@ -55,7 +55,9 @@ import type { PageProps } from "@/types"
 import { PageHeading } from "./heading"
 import {
   groupByOperation,
+  groupById,
   operationGroup,
+  operationGroups,
   similarKey,
   similarNames,
   type OperationGroupId,
@@ -69,6 +71,8 @@ type StateFilter = "true" | "false" | "all"
 const formSchema = z.object({
   name: z.string().trim().min(1, "Вкажіть назву."),
   description: z.string(),
+  // Порожньо — групу підказує назва.
+  group: z.custom<OperationGroupId>().nullable(),
   isActive: z.boolean(),
 })
 
@@ -101,7 +105,7 @@ export function OperationsPage({ token, page }: PageProps) {
 
   const form = useForm<FormValues>({
     resolver: zodResolver(formSchema),
-    defaultValues: { name: "", description: "", isActive: true },
+    defaultValues: { name: "", description: "", group: null, isActive: true },
   })
   const typedName = useWatch({ control: form.control, name: "name" })
 
@@ -115,11 +119,14 @@ export function OperationsPage({ token, page }: PageProps) {
   const saveMutation = useMutation({
     mutationFn: ({ target, values }: { target: Operation | null; values: FormValues }) => {
       const { name, description, isActive } = values
+      const group_code = values.group ?? operationGroup(name).id
       return apiJson<Operation>(target ? `/api/operations/${target.id}` : "/api/operations", {
         method: target ? "PUT" : "POST",
         headers: authHeaders(token, true),
         body: JSON.stringify(
-          target ? { name, description, is_active: isActive } : { name, description },
+          target
+            ? { name, description, group_code, is_active: isActive }
+            : { name, description, group_code },
         ),
       })
     },
@@ -148,6 +155,7 @@ export function OperationsPage({ token, page }: PageProps) {
     form.reset({
       name: operation?.name ?? "",
       description: operation?.description ?? "",
+      group: operation?.group_code ?? null,
       isActive: operation?.is_active ?? true,
     })
     setEditing(operation)
@@ -167,7 +175,7 @@ export function OperationsPage({ token, page }: PageProps) {
 
   const needle = query.trim().toLocaleLowerCase("uk-UA")
   const rows = (showSimilar ? active.filter((row) => similarIds.has(row.id)) : inState)
-    .filter((row) => showSimilar || !group || operationGroup(row.name).id === group)
+    .filter((row) => showSimilar || !group || groupById(row.group_code).id === group)
     .filter((row) => `${row.code} ${row.name}`.toLocaleLowerCase("uk-UA").includes(needle))
     .sort((left, right) => {
       const order = collator.compare(left[sort.key], right[sort.key])
@@ -179,7 +187,6 @@ export function OperationsPage({ token, page }: PageProps) {
   }
 
   const typed = typedName.trim()
-  const typedGroup = operationGroup(typed)
   const typedSimilar = typed
     ? active.filter((row) => row.id !== editing?.id && similarKey(row.name) === similarKey(typed))
     : []
@@ -205,19 +212,24 @@ export function OperationsPage({ token, page }: PageProps) {
   const columns: ColumnDef<Operation>[] = [
     {
       accessorKey: "code",
-      header: () => sortHeader("code", "Код"),
+      // На телефоні код поступається місцем кнопкам дій.
+      header: () => <div className="max-sm:hidden">{sortHeader("code", "Код")}</div>,
       cell: ({ row }) => (
-        <span className="text-muted-foreground tabular-nums">{row.original.code}</span>
+        <span className="text-muted-foreground tabular-nums max-sm:hidden">
+          {row.original.code}
+        </span>
       ),
     },
     {
       accessorKey: "name",
       header: () => sortHeader("name", "Назва"),
       cell: ({ row }) => {
-        const look = operationGroup(row.original.name)
+        const look = groupById(row.original.group_code)
         return (
-          <div className="flex min-w-40 items-center gap-3 whitespace-normal">
-            <IconTile icon={look.icon} tint={look.tint} size="sm" />
+          <div className="flex min-w-32 items-center gap-3 whitespace-normal sm:min-w-40">
+            <span className="contents max-sm:hidden">
+              <IconTile icon={look.icon} tint={look.tint} size="sm" />
+            </span>
             <span className="font-medium">{row.original.name}</span>
           </div>
         )
@@ -229,7 +241,7 @@ export function OperationsPage({ token, page }: PageProps) {
       header: () => <span className="hidden md:inline">Група</span>,
       cell: ({ row }) => (
         <span className="text-muted-foreground hidden md:inline">
-          {operationGroup(row.original.name).label}
+          {groupById(row.original.group_code).label}
         </span>
       ),
     },
@@ -251,7 +263,7 @@ export function OperationsPage({ token, page }: PageProps) {
         // Тривожно лише тоді, коли операція потрібна в маршруті, а виконати її нікому.
         return is_active && routes_count > 0 ? (
           <TintBadge tint="amber" icon={TriangleAlert}>
-            Нікого
+            <span className="max-sm:sr-only">Нікого</span>
           </TintBadge>
         ) : (
           <span className="text-muted-foreground">Нікого</span>
@@ -260,10 +272,10 @@ export function OperationsPage({ token, page }: PageProps) {
     },
     {
       accessorKey: "is_active",
-      header: "Стан",
+      header: () => <span className="max-sm:sr-only">Стан</span>,
       cell: ({ row }) =>
         row.original.is_active ? (
-          <TintBadge tint="green" icon={CircleCheck}>
+          <TintBadge tint="green" icon={CircleCheck} className="max-sm:hidden">
             <span className="max-md:sr-only">Активна</span>
           </TintBadge>
         ) : (
@@ -332,7 +344,7 @@ export function OperationsPage({ token, page }: PageProps) {
 
       {operationsQuery.data && !showSimilar ? (
         <div
-          className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5"
+          className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4"
           role="group"
           aria-label="Групи операцій"
         >
@@ -429,19 +441,46 @@ export function OperationsPage({ token, page }: PageProps) {
                   </FormItem>
                 )}
               />
-              {typed ? (
-                <div className="grid gap-2 text-sm" aria-live="polite">
-                  <p className="text-muted-foreground flex items-center gap-2">
-                    <IconTile icon={typedGroup.icon} tint={typedGroup.tint} size="sm" />
-                    Група: {typedGroup.label}
+              <div aria-live="polite" className="text-sm empty:hidden">
+                {typedSimilar.length > 0 ? (
+                  <p className={cn("rounded-lg px-3 py-2", tintClass.amber)}>
+                    Уже є схожа: {quoted(typedSimilar)}. Перевірте, чи це не та сама операція.
                   </p>
-                  {typedSimilar.length > 0 ? (
-                    <p className={cn("rounded-lg px-3 py-2", tintClass.amber)}>
-                      Уже є схожа: {quoted(typedSimilar)}. Перевірте, чи це не та сама операція.
-                    </p>
-                  ) : null}
-                </div>
-              ) : null}
+                ) : null}
+              </div>
+              <FormField
+                control={form.control}
+                name="group"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Група</FormLabel>
+                    <Select
+                      value={field.value ?? operationGroup(typed).id}
+                      onValueChange={field.onChange}
+                    >
+                      <FormControl>
+                        <SelectTrigger className="w-full">
+                          <SelectValue />
+                        </SelectTrigger>
+                      </FormControl>
+                      <SelectContent>
+                        {operationGroups.map(({ id, label, icon: Icon }) => (
+                          <SelectItem key={id} value={id}>
+                            <Icon aria-hidden="true" />
+                            {label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    {field.value === null ? (
+                      <p className="text-muted-foreground text-xs">
+                        Підібрано за назвою, можна змінити.
+                      </p>
+                    ) : null}
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
               <FormField
                 control={form.control}
                 name="description"
