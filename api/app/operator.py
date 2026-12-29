@@ -25,6 +25,7 @@ from app.orders import (
     _shop_people,
     _team_users,
     end_urgent,
+    load_root_steps,
     lock_dispatch,
     settle_clocks,
 )
@@ -36,6 +37,7 @@ from app.schemas import (
     OperatorQueueRowOut,
     StepAssigneeOut,
 )
+from app.scrap_log import recorded
 from app.stepclock import current_stop
 
 router = APIRouter()
@@ -111,6 +113,7 @@ def _row_from_step(
         current_step_no=None if current is None else current.step_no,
         current_who=current_who,
         qty_in=step.qty_in,
+        scrap_recorded=recorded(step),
         position=position,
     )
 
@@ -166,14 +169,17 @@ async def _operator_queue(
     for order in orders:
         current_step = _current_step(order)
         if order.status == "draft":
+            await load_root_steps(session, order)
             steps = _route_steps(order)
+            own = {step.step_no for step in order.steps}
             capable_index = None
             if shop_person is not None:
                 capable_index = next(
                     (
                         index
                         for index in range(len(steps))
-                        if can_take(shop_person, steps, index, {})
+                        if steps[index].step_no in own
+                        and can_take(shop_person, steps, index, {})
                     ),
                     None,
                 )

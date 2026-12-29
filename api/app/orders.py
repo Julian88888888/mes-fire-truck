@@ -3,7 +3,7 @@ from datetime import UTC, date, datetime
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import func, or_, select, text
+from sqlalchemy import func, inspect, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -38,6 +38,7 @@ from app.models import (
     ExecutorQueueItem,
     Operation,
     Order,
+    OrderScrap,
     OrderStep,
     OrderStepAssignee,
     OrderStepExclusion,
@@ -49,6 +50,7 @@ from app.models import (
     UserOperation,
 )
 from app.operator_undo import (
+    forget_undo,
     push_created_undo,
     push_deleted_undo,
     push_undo,
@@ -59,6 +61,7 @@ from app.pages import allows
 from app.schemas import (
     ExecutorLoadOut,
     OrderCreate,
+    OrderFamilyOut,
     OrderLaunchIn,
     OrderListOut,
     OrderOut,
@@ -72,6 +75,7 @@ from app.schemas import (
     StepStartIn,
     StepStopIn,
 )
+from app.scrap_log import add_scrap, correct_scrap, reasons_text, recorded, scrap_of
 from app.stepclock import (
     RELEASED,
     STOP_LABEL,
@@ -223,7 +227,21 @@ def _qty_current(order: Order) -> int:
 
 
 def _qty_scrap(order: Order) -> int:
-    return sum(step.qty_scrap or 0 for step in order.steps)
+    return sum(scrap_of(step) for step in order.steps)
+
+
+def _in_work(order: Order) -> int:
+    """Деталі, які ще йдуть маршрутом. Записаний брак уже не з ними, хоч би де була операція."""
+    if order.status == "done":
+        return 0
+    return _qty_current(order) - sum(
+        recorded(step) for step in order.steps if step.status not in {"done", "skipped"}
+    )
+
+
+def scrap_waits(order_status: str, root_status: str) -> bool:
+    """Брак скасованої партії теж чекає на рішення, доки живий головний наряд."""
+    return order_status != "cancelled" or root_status != "cancelled"
 
 
 def _qty_finished(order: Order) -> int | None:
@@ -265,7 +283,7 @@ def to_step(step: OrderStep) -> OrderStepOut:
         qty_in=step.qty_in,
         qty_good=step.qty_good,
         qty_scrap=step.qty_scrap,
-        scrap_note=step.scrap_note,
+        scrap_note=step.scrap_note or reasons_text(step),
         planned_minutes=step.planned_minutes,
         assignee_id=step.assignee_id,
         assignee_name=_team_label(step),
@@ -281,6 +299,7 @@ def to_step(step: OrderStep) -> OrderStepOut:
         broken=bool(step.broken),
         spent_minutes=int(step.spent_minutes or 0),
         stop_reason=stop.reason if step.broken and stop is not None else None,
+        scrap_recorded=recorded(step),
     )
 
 
@@ -319,10 +338,52 @@ def to_order(order: Order, *, with_steps: bool = False) -> OrderOut:
             ]
         ),
         created_at=order.created_at,
+        parent_id=order.parent_id,
+        batch_kind=order.batch_kind,  # type: ignore[arg-type]
         steps=[to_step(step) for step in sorted(order.steps, key=lambda row: row.step_no)]
         if with_steps
         else [],
     )
+
+
+async def _families(session: AsyncSession, orders: list[Order]) -> dict[int, OrderFamilyOut]:
+    """Підсумок головних нарядів, у яких був брак: де зараз кожна замовлена деталь."""
+    roots = {order.id for order in orders if order.parent_id is None and order.status != "draft"}
+    if not roots:
+        return {}
+    groups: dict[int, list[Order]] = {}
+    for member in await session.scalars(
+        select(Order)
+        .options(selectinload(Order.steps))
+        .where(or_(Order.id.in_(roots), Order.parent_id.in_(roots)))
+        .order_by(Order.id)
+    ):
+        groups.setdefault(member.parent_id or member.id, []).append(member)
+    result = {}
+    for root_id, members in groups.items():
+        root = next(row for row in members if row.id == root_id)
+        live = [row for row in members if row.status != "cancelled"]
+        scraps = [(row, scrap) for row in members for step in row.steps for scrap in step.scraps]
+        if not scraps:
+            continue
+        undecided = [(row, scrap) for row, scrap in scraps if scrap.decided_at is None]
+        waiting = sum(
+            scrap.qty for row, scrap in undecided if scrap_waits(row.status, root.status)
+        )
+        cancelled = sum(scrap.qty for _row, scrap in undecided) - waiting
+        if root.status == "cancelled":
+            cancelled += _in_work(root)
+        result[root_id] = OrderFamilyOut(
+            ordered=root.quantity,
+            ready=sum(_qty_finished(row) or 0 for row in live),
+            in_work=sum(_in_work(row) for row in live),
+            written_off=sum(scrap.writeoff_qty for _row, scrap in scraps),
+            waiting=waiting,
+            cancelled=cancelled,
+            batches=[row.number for row in live if row.parent_id is not None],
+            complete=bool(live) and not waiting and all(row.status == "done" for row in live),
+        )
+    return result
 
 
 async def _order_or_404(session: AsyncSession, order_id: int) -> Order:
@@ -503,8 +564,30 @@ async def _shop_people(session: AsyncSession) -> list[Person]:
     ]
 
 
+async def load_root_steps(session: AsyncSession, order: Order) -> None:
+    """Перед `_route_steps`: партії потрібні й операції головного наряду."""
+    if order.parent_id is not None and "root_steps" in inspect(order).unloaded:
+        await session.refresh(order, ["root_steps"])
+
+
+def _steps_before(order: Order) -> list[OrderStep]:
+    """Операції головного наряду перед першою операцією партії: їх партія вже пройшла."""
+    if order.parent_id is None:
+        return []
+    first = min((step.step_no for step in order.steps), default=0)
+    return [step for step in order.root_steps if step.step_no < first]
+
+
 def _route_steps(order: Order) -> list[RouteStep]:
+    """Повний маршрут: хто підходить на операцію, залежить і від попередніх робіт."""
     return [
+        RouteStep(
+            step_no=step.step_no,
+            operation_id=step.operation_id,
+            operation_name=step.operation_name,
+        )
+        for step in _steps_before(order)
+    ] + [
         RouteStep(
             step_no=step.step_no,
             operation_id=step.operation_id,
@@ -576,15 +659,22 @@ async def designate_order(
         working = await _hot_minutes(session)
     else:
         working = dict(loads) if loads is not None else _load_map(await _open_minutes(session))
+    await load_root_steps(session, order)
     steps = _route_steps(order)
-    assigned: dict[int, int] = {}
+    assigned = {
+        step.step_no: step.assignee_id
+        for step in _steps_before(order)
+        if step.assignee_id is not None
+    }
     by_step = {step.step_no: step for step in order.steps}
     users = {
         user.id: user
         for user in await session.scalars(select(User).options(selectinload(User.role)))
     }
     for index, route_step in enumerate(steps):
-        step = by_step[route_step.step_no]
+        step = by_step.get(route_step.step_no)
+        if step is None:
+            continue
         if step.status in {"done", "skipped", "in_progress"}:
             if step.assignee_id is not None:
                 assigned[step.step_no] = step.assignee_id
@@ -676,7 +766,7 @@ def _person_fits_step(current: Person | None, order: Order, step: OrderStep) -> 
         return False
     assigned = {
         row.step_no: row.assignee_id
-        for row in order.steps
+        for row in [*_steps_before(order), *order.steps]
         if row.assignee_id is not None and row.step_no < step.step_no
     }
     if can_take(replace(current, absence=PRESENT), steps, index, assigned):
@@ -699,6 +789,7 @@ async def _assignee_fits(session: AsyncSession, step: OrderStep) -> bool:
         return False
     shop = await _shop_people(session)
     current = next((person for person in shop if person.id == assignee.id), None)
+    await load_root_steps(session, step.order)
     return _person_fits_step(current, step.order, step)
 
 
@@ -736,6 +827,9 @@ async def open_step(session: AsyncSession, step: OrderStep, qty_in: int) -> None
 
 
 async def _auto_finish_cutting(session: AsyncSession, order: Order) -> None:
+    if order.batch_kind is not None:
+        # Для партії після браку заготовку треба відрізати насправді.
+        return
     while order.status == "in_progress":
         current = _current_step(order)
         if current is None or current.status not in {"assigned", "queued"}:
@@ -811,6 +905,7 @@ async def redispatch(session: AsyncSession) -> None:
             if step.status == "in_progress":
                 assignee = step.assignee
                 current = shop.get(step.assignee_id) if step.assignee_id is not None else None
+                await load_root_steps(session, order)
                 unfit = assignee is None or not _person_fits_step(current, order, step)
                 if unfit:
                     if await drop_work(session, step, _now(), new_person=True):
@@ -940,8 +1035,12 @@ async def list_orders(
     rows = list(
         await session.scalars(statement.order_by(Order.id.desc()).limit(limit).offset(offset))
     )
+    families = await _families(session, rows)
+    items = [to_order(row, with_steps=True) for row in rows]
+    for item in items:
+        item.family = families.get(item.id)
     return OrderListOut(
-        items=[to_order(row, with_steps=True) for row in rows],
+        items=items,
         total=int(total or 0),
         limit=limit,
         offset=offset,
@@ -1002,7 +1101,8 @@ async def _launch_order(session: AsyncSession, order: Order) -> bool:
     part = order.part if order.part is not None else await session.get(Part, order.part_id)
     if part is None:
         raise HTTPException(status_code=404, detail="Такої деталі немає.")
-    await _route_for_launch(session, part)
+    if order.parent_id is None:
+        await _route_for_launch(session, part)
     steps = sorted(order.steps, key=lambda row: row.step_no)
     if not steps:
         raise HTTPException(status_code=422, detail="У деталі немає маршруту.")
@@ -1133,7 +1233,9 @@ async def read_order(
     _: User = Depends(require_route("orders.read")),
 ) -> OrderOut:
     order = await _order_or_404(session, order_id)
-    return to_order(order, with_steps=True)
+    result = to_order(order, with_steps=True)
+    result.family = (await _families(session, [order])).get(order.id)
+    return result
 
 
 async def _speed_up(session: AsyncSession, order: Order) -> None:
@@ -1171,6 +1273,54 @@ async def preview_hot(
     return result
 
 
+async def _return_parts(session: AsyncSession, batch: Order, actor: User) -> None:
+    """Партію скасовують: її незакінчені деталі знову чекають рішення майстра."""
+    qty = _in_work(batch)
+    scrap = await session.scalar(
+        select(OrderScrap).where(
+            or_(OrderScrap.rework_order_id == batch.id, OrderScrap.replace_order_id == batch.id)
+        )
+    )
+    if scrap is None or qty <= 0:
+        return
+    if scrap.qty == qty:
+        scrap.rework_qty = scrap.replace_qty = scrap.writeoff_qty = 0
+        scrap.rework_order_id = scrap.replace_order_id = None
+        scrap.decided_by = scrap.decided_at = None
+    else:
+        # Решта рішення лишається чинною, тож ці деталі стають окремим записом.
+        scrap.qty -= qty
+        if scrap.rework_order_id == batch.id:
+            scrap.rework_qty -= qty
+            scrap.rework_order_id = batch.id if scrap.rework_qty else None
+        else:
+            scrap.replace_qty -= qty
+            scrap.replace_order_id = batch.id if scrap.replace_qty else None
+        scrap = OrderScrap(
+            step_id=scrap.step_id,
+            qty=qty,
+            reason=scrap.reason,
+            created_by=scrap.created_by,
+            created_at=_now(),
+        )
+        session.add(scrap)
+        await session.flush()
+    source_id = await session.scalar(
+        select(OrderStep.order_id).where(OrderStep.id == scrap.step_id)
+    )
+    record_audit(
+        session,
+        actor_id=actor.id,
+        entity_type="order",
+        entity_id=source_id,
+        action="updated",
+        field="scrap_returned",
+        # За цим номером майстер бачить, звідки деталі повернулися.
+        old_value=str(scrap.id),
+        new_value=f"{batch.number} · {qty} шт",
+    )
+
+
 @router.patch("/api/orders/{order_id}", response_model=OrderOut)
 async def patch_order(
     order_id: int,
@@ -1180,7 +1330,10 @@ async def patch_order(
 ) -> OrderOut:
     await lock_dispatch(session)
     order = await _order_or_404(session, order_id)
-    await _maybe_undo(session, current, "order", order.id)
+    # Скасування партії змінює ще й брак головного наряду, тож кнопкою «Скасувати дію» його не вернути.
+    drops_batch = order.parent_id is not None and payload.status == "cancelled"
+    if not drops_batch:
+        await _maybe_undo(session, current, "order", order.id)
     if payload.status is None and payload.hot is None:
         raise HTTPException(status_code=422, detail="Немає що змінити.")
     if payload.hot is not None and payload.hot != order.hot:
@@ -1206,7 +1359,7 @@ async def patch_order(
         await _seal_undo(session, current, order.id)
         await session.commit()
         return to_order(await _order_or_404(session, order_id), with_steps=True)
-    if order.status == "draft":
+    if order.status == "draft" and not drops_batch:
         raise HTTPException(status_code=422, detail="Спочатку запустіть завдання.")
     if order.status in {"done", "cancelled"}:
         raise HTTPException(status_code=422, detail="Це завдання уже закрито.")
@@ -1251,6 +1404,10 @@ async def patch_order(
             if step.status == "in_progress" and not step.broken:
                 start_clock(step, now)
     if payload.status == "cancelled":
+        if drops_batch:
+            order.dispatch_note = ""
+            await forget_undo(session, current)
+            await _return_parts(session, order, current)
         for step in order.steps:
             if step.status in {"waiting", "queued", "assigned", "in_progress"}:
                 waiting = step.status == "waiting"
@@ -1272,7 +1429,8 @@ async def patch_order(
         await session.flush()
         await end_urgent(session)
     await settle_clocks(session)
-    await _seal_undo(session, current, order.id)
+    if not drops_batch:
+        await _seal_undo(session, current, order.id)
     await session.commit()
     return to_order(await _order_or_404(session, order_id), with_steps=True)
 
@@ -1285,6 +1443,16 @@ async def delete_order(
 ) -> None:
     await lock_dispatch(session)
     order = await _order_or_404(session, order_id)
+    if order.parent_id is not None:
+        raise HTTPException(
+            status_code=422,
+            detail="Партію не видаляють. Скасуйте її, і деталі повернуться майстру на рішення.",
+        )
+    if await session.scalar(select(Order.id).where(Order.parent_id == order.id).limit(1)):
+        raise HTTPException(
+            status_code=422,
+            detail="Наряд поділено через брак, тому його не видаляють, а скасовують.",
+        )
     await _maybe_deleted_undo(session, current, order)
     record_audit(
         session,
@@ -1397,7 +1565,8 @@ async def assign_manually(
     return to_order(await _order_or_404(session, step.order_id), with_steps=True)
 
 
-def _require_finish_quantities(step: OrderStep, payload: StepFinishIn) -> None:
+def _require_finish_quantities(step: OrderStep, payload: StepFinishIn, known: int = 0) -> None:
+    """`known` — брак, який уже записали з причиною, поки операція була в роботі."""
     if step.qty_in is None:
         raise HTTPException(status_code=422, detail="Операцію ще не відкрито.")
     if payload.qty_good + payload.qty_scrap != step.qty_in:
@@ -1405,7 +1574,9 @@ def _require_finish_quantities(step: OrderStep, payload: StepFinishIn) -> None:
             status_code=422,
             detail="Придатні й брак разом мають дорівнювати кількості операції.",
         )
-    if payload.qty_scrap > 0 and not payload.scrap_note.strip():
+    if payload.qty_scrap < known:
+        raise HTTPException(status_code=422, detail=f"На операцію вже записано {known} шт браку.")
+    if payload.qty_scrap > known and not payload.scrap_note.strip():
         raise HTTPException(status_code=422, detail="Вкажіть причину браку.")
 
 
@@ -1415,12 +1586,15 @@ async def _apply_finish(
     payload: StepFinishIn,
     actor: User,
 ) -> None:
-    _require_finish_quantities(step, payload)
+    known = recorded(step)
+    _require_finish_quantities(step, payload, known)
     now = _now()
     freeze_clock(step, now)
+    if payload.qty_scrap > known:
+        add_scrap(step, payload.qty_scrap - known, payload.scrap_note.strip(), actor.id, now)
     step.qty_good = payload.qty_good
     step.qty_scrap = payload.qty_scrap
-    step.scrap_note = payload.scrap_note.strip()
+    step.scrap_note = reasons_text(step)
     step.status = "done"
     step.broken = False
     close_stop(step, now)
@@ -1646,7 +1820,7 @@ async def finish_step(
         action="updated",
         field="step",
         old_value=_assignee_audit_value(step),
-        new_value=_step_audit_value(step.step_no, payload.qty_good, payload.qty_scrap, payload.scrap_note),
+        new_value=_step_audit_value(step.step_no, payload.qty_good, payload.qty_scrap, step.scrap_note),
     )
     await redispatch(session)
     await _seal_undo(session, current, step.order_id)
@@ -1671,6 +1845,9 @@ async def correct_quantities(
         )
     if step.status != "done":
         raise HTTPException(status_code=422, detail="Виправити можна лише закриту операцію.")
+    if payload.qty_scrap <= (step.qty_scrap or 0) and not payload.scrap_note.strip():
+        # Браку не більшає, тож досить уже записаних причин.
+        payload = payload.model_copy(update={"scrap_note": step.scrap_note})
     _require_finish_quantities(step, payload)
     later = sorted(
         [row for row in step.order.steps if row.step_no > step.step_no],
@@ -1682,9 +1859,16 @@ async def correct_quantities(
             status_code=422,
             detail="Наступну операцію уже взяли в роботу.",
         )
+    if next_step is not None and next_step.scraps:
+        raise HTTPException(status_code=422, detail="На наступній операції вже записано брак.")
+    correct_scrap(step, payload.qty_scrap, payload.scrap_note.strip(), current.id, _now())
     step.qty_good = payload.qty_good
     step.qty_scrap = payload.qty_scrap
-    step.scrap_note = payload.scrap_note.strip()
+    # Записи браку мають свої причини; старий брак до появи записів — лише цю.
+    known = recorded(step)
+    step.scrap_note = (
+        reasons_text(step) if known and known == payload.qty_scrap else payload.scrap_note.strip()
+    )
     order = step.order
     if payload.qty_good == 0:
         for row in later:
@@ -1716,7 +1900,7 @@ async def correct_quantities(
         entity_id=step.order_id,
         action="updated",
         field="quantities",
-        new_value=_step_audit_value(step.step_no, payload.qty_good, payload.qty_scrap, payload.scrap_note),
+        new_value=_step_audit_value(step.step_no, payload.qty_good, payload.qty_scrap, step.scrap_note),
     )
     await redispatch(session)
     await _seal_undo(session, current, step.order_id)

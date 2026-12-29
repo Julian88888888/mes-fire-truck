@@ -2,6 +2,7 @@ import { type ReactNode, useEffect, useState } from "react"
 import type { UseMutationResult } from "@tanstack/react-query"
 
 import type { components } from "@/api/schema"
+import { QuantityStepper } from "@/components/quantity-stepper"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -18,6 +19,7 @@ import { Label } from "@/components/ui/label"
 import { cn } from "@/lib/utils"
 import { momentText } from "@/tasks/live"
 import { idleLabel } from "@/tasks/stops"
+import { SCRAP_REASONS } from "@/tasks/types"
 
 import { formatStepWork } from "./order-time"
 
@@ -102,6 +104,11 @@ function TaskCard({
           <Badge variant="outline" className="text-inherit">
             норма {formatMinutes(task.planned_minutes)} хв
           </Badge>
+          {task.scrap_recorded ? (
+            <Badge variant="outline" className="text-inherit">
+              брак {task.scrap_recorded} шт
+            </Badge>
+          ) : null}
           {!running && task.started && task.spent_minutes > 0 ? (
             <Badge variant="outline" className="text-inherit">
               уже {task.spent_minutes} хв
@@ -165,6 +172,7 @@ export function ExecutorTasks({
   start,
   resume,
   onFinish,
+  onScrap,
   onStop,
   stopping,
 }: {
@@ -173,6 +181,7 @@ export function ExecutorTasks({
   start: UseMutationResult<unknown, Error, StartInput>
   resume: UseMutationResult<unknown, Error, number>
   onFinish: (task: PerformerTask) => void
+  onScrap: (task: PerformerTask) => void
   onStop: (task: PerformerTask, reason: "breakdown" | "unknown") => void
   stopping: boolean
 }) {
@@ -192,6 +201,16 @@ export function ExecutorTasks({
             <Button type="button" className={MAIN} onClick={() => onFinish(now)}>
               Зробив
             </Button>
+            {routes.includes("order_steps.scrap_own") ? (
+              <Button
+                type="button"
+                variant="outline"
+                className={MAIN}
+                onClick={() => onScrap(now)}
+              >
+                Брак
+              </Button>
+            ) : null}
             {canStop ? (
               <>
                 <Button
@@ -372,6 +391,76 @@ function OtherTaskDialog({
             </Button>
             <Button type="submit" disabled={!note.trim() || start.isPending}>
               Взяти в роботу
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+/** Брак під час роботи: скільки й чому. Решта деталей лишається в роботі. */
+export function ScrapDialog({
+  task,
+  busy,
+  onSave,
+  onClose,
+}: {
+  task: PerformerTask
+  busy: boolean
+  onSave: (input: { qty: number; reason: string }) => void
+  onClose: () => void
+}) {
+  const left = Math.max(1, (task.qty_in ?? 1) - (task.scrap_recorded ?? 0))
+  const [qty, setQty] = useState(1)
+  const [reason, setReason] = useState("")
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Брак</DialogTitle>
+          <DialogDescription>
+            {qty < left
+              ? `${taskTitle(task)}. Решта ${left - qty} шт лишається в роботі.`
+              : `${taskTitle(task)}. Придатних не лишиться, операцію буде закрито.`}
+          </DialogDescription>
+        </DialogHeader>
+        <form
+          className="grid gap-4"
+          onSubmit={(event) => {
+            event.preventDefault()
+            onSave({ qty, reason })
+          }}
+        >
+          <div className="flex justify-center">
+            <QuantityStepper
+              label="Кількість браку"
+              value={qty}
+              min={1}
+              max={left}
+              onChange={setQty}
+            />
+          </div>
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Причина браку">
+            {SCRAP_REASONS.map((name) => (
+              <Button
+                key={name}
+                type="button"
+                variant={reason === name ? "default" : "outline"}
+                aria-pressed={reason === name}
+                className="min-h-12"
+                onClick={() => setReason(name)}
+              >
+                {name}
+              </Button>
+            ))}
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" className="min-h-12" onClick={onClose}>
+              Скасувати
+            </Button>
+            <Button type="submit" className="min-h-12" disabled={!reason || busy}>
+              Записати брак
             </Button>
           </DialogFooter>
         </form>

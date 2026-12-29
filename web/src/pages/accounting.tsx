@@ -63,6 +63,7 @@ import { TimeReport } from "./accounting-time"
 import { chartBarHeight, dominantCount, formatChartPercent } from "./chart-format"
 import { PageHeading } from "./heading"
 import { ChainLegend, OrderChain } from "./order-chain"
+import { batchLabel, FamilyNote } from "./order-family"
 import { OrderTimeStrip } from "./order-time-strip"
 import { formatOrderSpan, formatWhen, minutesBetween, stepWorkMinutes, stepWorkPace } from "./order-time"
 
@@ -191,10 +192,12 @@ function OrderDetail({ token, order, now }: { token: string; order: Order; now: 
         </CardTitle>
         <CardDescription className="flex flex-wrap items-center gap-2">
           <span>{orderStatusLabel[order.status]}</span>
+          {order.batch_kind ? <Badge variant="secondary">{batchLabel[order.batch_kind]}</Badge> : null}
           {order.hot ? <Badge variant="destructive">терміново</Badge> : null}
         </CardDescription>
       </CardHeader>
       <CardContent className="grid gap-4">
+        {order.family ? <FamilyNote family={order.family} /> : null}
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <Meta label="Готовність" value={`${orderPercent(order)}% · ${order.steps.filter((step) => step.status === "done" || step.status === "skipped").length} з ${order.steps.length} операцій`} />
           <Meta label="Календар наряду" value={formatOrderSpan(order.created_at, order.status, order.steps, now)} />

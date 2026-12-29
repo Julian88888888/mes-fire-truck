@@ -1,3 +1,5 @@
+import type { components } from "@/api/schema"
+
 export const DEFAULT_NORM = 10
 export const SCRAP_REASONS = ["Розмір", "Поверхня", "Матеріал", "Інструмент", "Інше"] as const
 export const VISIBLE_STEPS = 5
@@ -6,6 +8,8 @@ export type ScrapReason = (typeof SCRAP_REASONS)[number]
 
 export type TaskStep = {
   id: number
+  /** Номер операції в маршруті: партія переробки починається не з першої. */
+  no?: number
   worker: string
   operation: string
   operationId: number
@@ -23,6 +27,8 @@ export type TaskStep = {
   qtyGood: number | null
   qtyScrap: number | null
   scrapNote: string
+  /** Брак, записаний на операцію, також поки вона в роботі. */
+  scrapRecorded?: number
 }
 
 export type ScrapRecord = {
@@ -54,6 +60,9 @@ export type TaskPart = {
   handoffs: Handoff[]
   dispatchNote: string
   peopleChain: string[]
+  number?: string
+  batchKind?: components["schemas"]["OrderOut"]["batch_kind"]
+  family?: components["schemas"]["OrderFamilyOut"] | null
 }
 
 export type PasteRow = {

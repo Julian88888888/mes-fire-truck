@@ -4,6 +4,7 @@ import { useForm, useWatch } from "react-hook-form"
 import { ArrowLeftRight, CircleX, Clock, Flame, Pause, Play, Trash2, Undo2, Wrench, X, Zap } from "lucide-react"
 import { z } from "zod"
 
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
@@ -36,16 +37,19 @@ import {
   type TaskStep,
 } from "@/tasks/types"
 
+import { batchLabel, FamilyNote } from "./order-family"
 import { OrderTimeStrip } from "./order-time-strip"
 
 const scrapSchema = z
   .object({
     qty_scrap: z.string().regex(/^\d+$/, "Вкажіть кількість."),
     why: z.string(),
+    // Стільки браку вже записано зі своїми причинами.
+    known: z.number(),
   })
   .superRefine((values, ctx) => {
     if (
-      Number(values.qty_scrap) > 0 &&
+      Number(values.qty_scrap) > values.known &&
       !(SCRAP_REASONS as readonly string[]).includes(values.why)
     ) {
       ctx.addIssue({ code: "custom", path: ["why"], message: "Вкажіть причину браку." })
@@ -255,11 +259,11 @@ export function TaskCard({
 
   const scrapForm = useForm<ScrapValues>({
     resolver: zodResolver(scrapSchema),
-    defaultValues: { qty_scrap: "1", why: "Розмір" },
+    defaultValues: { qty_scrap: "1", why: "Розмір", known: 0 },
   })
   const correctForm = useForm<ScrapValues>({
     resolver: zodResolver(scrapSchema),
-    defaultValues: { qty_scrap: "0", why: "" },
+    defaultValues: { qty_scrap: "0", why: "", known: 0 },
   })
   const transferForm = useForm<TransferValues>({
     resolver: zodResolver(transferSchema),
@@ -274,12 +278,14 @@ export function TaskCard({
       scrapForm.reset({
         qty_scrap: String(form.qtyScrap),
         why: form.why,
+        known: 0,
       })
     }
     if (form?.kind === "correct") {
       correctForm.reset({
         qty_scrap: String(form.qtyScrap),
         why: form.why,
+        known: form.qtyScrap,
       })
     }
     if (form?.kind === "transfer") {
@@ -314,6 +320,11 @@ export function TaskCard({
         <b className="min-w-36 flex-1">
           {part.name} · {cardQtyLabel(part)}
         </b>
+        {part.batchKind ? (
+          <Badge variant="secondary">
+            {batchLabel[part.batchKind]} {part.number}
+          </Badge>
+        ) : null}
         <span className={cn("text-muted-foreground", finished && "text-state-done-fg")}>
           {part.project} · {part.material}
         </span>
@@ -381,7 +392,9 @@ export function TaskCard({
             Відновити
           </Button>
         ) : null}
-        {part.status === "in_progress" || part.status === "paused" ? (
+        {part.status === "in_progress" ||
+        part.status === "paused" ||
+        (part.status === "draft" && part.batchKind) ? (
           <Button
             type="button"
             size="sm"
@@ -393,16 +406,19 @@ export function TaskCard({
             {armingCancel ? "Точно скасувати?" : "Скасувати"}
           </Button>
         ) : null}
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          className={cn(arming && "bg-state-bad text-state-bad-fg")}
-          onClick={onDelete}
-        >
-          <Trash2 aria-hidden="true" />
-          {arming ? "Точно видалити?" : "Видалити"}
-        </Button>
+        {/* Партію після браку лише скасовують: її деталі повертаються майстру. */}
+        {part.batchKind ? null : (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className={cn(arming && "bg-state-bad text-state-bad-fg")}
+            onClick={onDelete}
+          >
+            <Trash2 aria-hidden="true" />
+            {arming ? "Точно видалити?" : "Видалити"}
+          </Button>
+        )}
       </div>
 
       <div
@@ -547,10 +563,15 @@ export function TaskCard({
             Брак {item.qty} шт: {item.worker} ({item.why})
           </span>
         ))}
-        {finished ? <span className="text-state-done-fg">Готово</span> : null}
+        {finished ? (
+          <span className="text-state-done-fg">
+            {part.family && !part.family.complete ? "Основну партію закрито" : "Готово"}
+          </span>
+        ) : null}
+        {part.family ? <FamilyNote family={part.family} /> : null}
         {inspected && openStep != null ? (
           <span className="text-muted-foreground">
-            {openStep + 1}. {inspected.worker} · {inspected.operation} · норма {inspected.norm} хв ·{" "}
+            {inspected.no ?? openStep + 1}. {inspected.worker} · {inspected.operation} · норма {inspected.norm} хв ·{" "}
             {inspected.status === 2
               ? `${
                   stepOverNorm(inspected, now)
@@ -717,7 +738,7 @@ export function TaskCard({
             className="mt-1 flex flex-wrap items-end gap-2"
             onSubmit={correctForm.handleSubmit(onCorrectSave)}
           >
-            <span className="pb-1">Виправити брак операції {form.stepIndex + 1}</span>
+            <span className="pb-1">Виправити брак операції {part.steps[form.stepIndex]?.no ?? form.stepIndex + 1}</span>
             <FormField
               control={correctForm.control}
               name="qty_scrap"

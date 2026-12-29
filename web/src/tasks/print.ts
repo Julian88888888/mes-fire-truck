@@ -19,7 +19,7 @@ export function routeSheetsHtml(parts: TaskPart[]) {
       const rows = part.steps
         .map(
           (step, index) =>
-            `<tr><td>${index + 1}</td><td>${escapeHtml(step.worker)}</td><td>${step.norm}</td><td>${
+            `<tr><td>${step.no ?? index + 1}</td><td>${escapeHtml(step.worker)}</td><td>${step.norm}</td><td>${
               step.status === 2 ? step.accrued : ""
             }</td><td>${step.status === 2 ? (step.qtyScrap ?? 0) : ""}</td><td></td></tr>`,
         )

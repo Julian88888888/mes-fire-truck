@@ -15,6 +15,7 @@ from app.forecast import Forecast, build_forecast, rank, seconds_left
 from app.models import Order, OrderStep, User
 from app.orders import _person_name
 from app.schemas import PerformerDoneOut, PerformerQueueOut, PerformerTaskOut
+from app.scrap_log import recorded
 from app.shared import shared
 from app.shopcal import at_minute, shop_day
 from app.stepclock import STOP_LABEL, current_stop
@@ -66,6 +67,7 @@ def _task(
         status=step.status,  # type: ignore[arg-type]
         started=step.started_at is not None,
         broken=bool(step.broken),
+        scrap_recorded=recorded(step),
         stop_reason=stop.reason if step.broken and stop is not None else None,
         blocked=blocked,
         start_at=start,

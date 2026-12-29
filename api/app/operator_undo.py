@@ -2,7 +2,7 @@ import json
 from datetime import UTC, date, datetime
 from decimal import Decimal
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -11,6 +11,7 @@ from app.models import (
     ExecutorQueueItem,
     OperatorUndo,
     Order,
+    OrderScrap,
     OrderStep,
     OrderStepAssignee,
     OrderStepExclusion,
@@ -69,6 +70,50 @@ def _load_stops(item: dict[str, object]) -> list[OrderStepStop]:
     ]
 
 
+_SCRAP_FIELDS = (
+    "id",
+    "qty",
+    "reason",
+    "created_by",
+    "rework_qty",
+    "replace_qty",
+    "writeoff_qty",
+    "rework_order_id",
+    "replace_order_id",
+    "decided_by",
+)
+
+
+def _dump_scraps(step: OrderStep) -> list[dict[str, object]]:
+    return [
+        {
+            **{name: getattr(row, name) for name in _SCRAP_FIELDS},
+            "created_at": _dump_dt(row.created_at.astimezone(UTC)),
+            "decided_at": _dump_dt(
+                None if row.decided_at is None else row.decided_at.astimezone(UTC)
+            ),
+        }
+        for row in sorted(step.scraps, key=lambda row: row.id)
+    ]
+
+
+def _restore_scraps(step: OrderStep, item: dict[str, object]) -> None:
+    rows = {int(row["id"]): row for row in item.get("scraps", [])}  # type: ignore[union-attr]
+    for row in list(step.scraps):
+        if row.id not in rows:
+            step.scraps.remove(row)
+    have = {row.id: row for row in step.scraps}
+    for scrap_id, saved in rows.items():
+        row = have.get(scrap_id)
+        if row is None:
+            row = OrderScrap()
+            step.scraps.append(row)
+        for name in _SCRAP_FIELDS:
+            setattr(row, name, saved[name])
+        row.created_at = _load_dt(saved["created_at"])
+        row.decided_at = _load_dt(saved["decided_at"])
+
+
 def _same(left: dict[str, object], right: dict[str, object]) -> bool:
     """Лічильник сам змінюється на обіді й уночі, тож скасуванню це не заважає."""
 
@@ -118,6 +163,7 @@ def snapshot_order(order: Order) -> dict[str, object]:
                 "team": sorted(row.user_id for row in step.team),
                 "excluded": sorted(row.user_id for row in step.exclusions),
                 "stops": _dump_stops(step),
+                "scraps": _dump_scraps(step),
             }
             for step in sorted(order.steps, key=lambda item: item.id)
         ],
@@ -228,6 +274,11 @@ def _add_undo(session: AsyncSession, actor: User, kind: str, before: dict[str, o
     )
 
 
+async def forget_undo(session: AsyncSession, actor: User) -> None:
+    """Після дії, яку не повернути кнопкою, вона не має скасовувати щось давніше."""
+    await session.execute(delete(OperatorUndo).where(OperatorUndo.actor_id == actor.id))
+
+
 async def push_undo(session: AsyncSession, actor: User, kind: str, order_id: int) -> None:
     from app.orders import _order_or_404
 
@@ -329,8 +380,9 @@ async def discard_stale_undo(session: AsyncSession, actor_id: int) -> None:
 
 
 async def _drop_unfit_members(session: AsyncSession, order: Order) -> None:
-    from app.orders import _person_fits_step, _shop_people, fill_step_team
+    from app.orders import _person_fits_step, _shop_people, fill_step_team, load_root_steps
 
+    await load_root_steps(session, order)
     shop = {person.id: person for person in await _shop_people(session)}
     for step in sorted(order.steps, key=lambda row: row.step_no):
         if step.status not in {"waiting", "queued", "assigned", "in_progress"}:
@@ -408,6 +460,7 @@ async def _restore_order(session: AsyncSession, before: dict[str, object]) -> No
             # Спершу прибрати відкриту зупинку: у базі вона може бути лише одна.
             await session.flush()
             step.stops.extend(_load_stops(item))
+        _restore_scraps(step, item)
     await session.flush()
     loaded = await _order_for_undo(session, order.id)
     if loaded is not None:
@@ -473,6 +526,8 @@ async def _recreate_order(session: AsyncSession, before: dict[str, object]) -> N
         for row in _load_stops(item):
             row.step_id = step.id
             session.add(row)
+        await session.refresh(step, ["scraps"])
+        _restore_scraps(step, item)
     await session.flush()
     for row in before.get("queue") or []:  # type: ignore[union-attr]
         session.add(

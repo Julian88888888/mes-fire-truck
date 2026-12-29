@@ -86,9 +86,14 @@ export function currentStep(order: Order) {
 }
 
 export function remainingGood(order: Order) {
+  // Незакінчені деталі скасованої партії повернулися майстру й рахуються там.
+  if (order.status === "cancelled" && order.parent_id != null) return 0
   if (order.qty_finished != null) return order.qty_finished
   return Math.max(0, order.quantity - order.qty_scrap)
 }
+
+/** Партія після браку — ті самі замовлені деталі, вдруге їх не рахуємо. */
+const orderedQty = (order: Order) => (order.parent_id == null ? order.quantity : 0)
 
 export type PartAgg = {
   code: string
@@ -117,7 +122,7 @@ export function aggregateParts(orders: Order[]): PartAgg[] {
       cancelled: 0,
     }
     row.orders.push(order)
-    row.qty += order.quantity
+    row.qty += orderedQty(order)
     row.scrap += order.qty_scrap
     row.good += remainingGood(order)
     if (order.status === "done") row.done += 1
@@ -197,7 +202,7 @@ export function aggregateProjects(orders: Order[]): ProjectAgg[] {
       cancelled: 0,
     }
     row.orders.push(order)
-    row.qty += order.quantity
+    row.qty += orderedQty(order)
     row.scrap += order.qty_scrap
     if (order.status === "done") row.done += 1
     else if (order.status === "cancelled") row.cancelled += 1
@@ -224,7 +229,17 @@ export function attentionItems(
 ): AttentionItem[] {
   const items: AttentionItem[] = []
   for (const order of orders) {
-    if (order.qty_scrap > 0) {
+    if (order.family) {
+      // Коли майстер вирішив щодо всього браку, нагадувати вже не треба.
+      if (order.family.waiting > 0) {
+        items.push({
+          key: `${order.number}-scrap`,
+          tone: "bad",
+          text: `${order.number} · ${order.part_code} · брак чекає рішення ${order.family.waiting} шт`,
+          orderNumber: order.number,
+        })
+      }
+    } else if (order.qty_scrap > 0 && order.parent_id == null) {
       const scrapStep = order.steps.find((step) => (step.qty_scrap ?? 0) > 0)
       items.push({
         key: `${order.number}-scrap`,

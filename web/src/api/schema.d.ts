@@ -1161,6 +1161,83 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/order-steps/{step_id}/scrap": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Report Scrap
+         * @description Виконавець записує брак, не закриваючи операцію.
+         */
+        post: operations["report_scrap_api_order_steps__step_id__scrap_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/scraps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Scraps
+         * @description Механік бачить брак для відома, майстер ще й рішення: недавні й ті, які можна скасувати.
+         */
+        get: operations["list_scraps_api_scraps_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/scraps/{scrap_id}/decide": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Decide Scrap */
+        post: operations["decide_scrap_api_scraps__scrap_id__decide_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/scraps/{scrap_id}/reopen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reopen Scrap
+         * @description Скасовує рішення, доки жодну з нових партій не почали.
+         */
+        post: operations["reopen_scrap_api_scraps__scrap_id__reopen_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/health": {
         parameters: {
             query?: never;
@@ -1946,6 +2023,11 @@ export interface components {
             current_who: string | null;
             /** Qty In */
             qty_in: number | null;
+            /**
+             * Scrap Recorded
+             * @default 0
+             */
+            scrap_recorded: number;
             /** Position */
             position?: number | null;
         };
@@ -1980,6 +2062,28 @@ export interface components {
              * @default false
              */
             hot: boolean;
+        };
+        /**
+         * OrderFamilyOut
+         * @description Головний наряд разом із партіями після браку.
+         */
+        OrderFamilyOut: {
+            /** Ordered */
+            ordered: number;
+            /** Ready */
+            ready: number;
+            /** In Work */
+            in_work: number;
+            /** Written Off */
+            written_off: number;
+            /** Waiting */
+            waiting: number;
+            /** Cancelled */
+            cancelled: number;
+            /** Batches */
+            batches: string[];
+            /** Complete */
+            complete: boolean;
         };
         /** OrderLaunchIn */
         OrderLaunchIn: {
@@ -2073,6 +2177,11 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /** Parent Id */
+            parent_id?: number | null;
+            /** Batch Kind */
+            batch_kind?: ("rework" | "replace") | null;
+            family?: components["schemas"]["OrderFamilyOut"] | null;
             /**
              * Steps
              * @default []
@@ -2155,6 +2264,11 @@ export interface components {
             spent_minutes: number;
             /** Stop Reason */
             stop_reason?: string | null;
+            /**
+             * Scrap Recorded
+             * @default 0
+             */
+            scrap_recorded: number;
         };
         /** OrderTimeOut */
         OrderTimeOut: {
@@ -2614,6 +2728,11 @@ export interface components {
             started: boolean;
             /** Broken */
             broken: boolean;
+            /**
+             * Scrap Recorded
+             * @default 0
+             */
+            scrap_recorded: number;
             /** Stop Reason */
             stop_reason?: string | null;
             /** Blocked */
@@ -2739,6 +2858,86 @@ export interface components {
             breaks: components["schemas"]["BreakIO"][];
             /** Minutes */
             minutes: number;
+        };
+        /** ScrapDecisionIn */
+        ScrapDecisionIn: {
+            /**
+             * Rework
+             * @default 0
+             */
+            rework: number;
+            /**
+             * Replace
+             * @default 0
+             */
+            replace: number;
+            /**
+             * Writeoff
+             * @default 0
+             */
+            writeoff: number;
+            /** Rework Step No */
+            rework_step_no?: number | null;
+        };
+        /** ScrapIn */
+        ScrapIn: {
+            /** Qty */
+            qty: number;
+            /** Reason */
+            reason: string;
+        };
+        /** ScrapOut */
+        ScrapOut: {
+            /** Id */
+            id: number;
+            /** Order Number */
+            order_number: string;
+            /** Part Code */
+            part_code: string;
+            /** Part Name */
+            part_name: string;
+            /** Hot */
+            hot: boolean;
+            /** Step No */
+            step_no: number;
+            /** Operation Name */
+            operation_name: string;
+            /** Qty */
+            qty: number;
+            /** Reason */
+            reason: string;
+            /** Who */
+            who: string | null;
+            /** Worker */
+            worker: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Decided At */
+            decided_at: string | null;
+            /** Rework */
+            rework: number;
+            /** Replace */
+            replace: number;
+            /** Writeoff */
+            writeoff: number;
+            /** Batches */
+            batches: string[];
+            /** Can Reopen */
+            can_reopen: boolean;
+            /** Returned From */
+            returned_from: string | null;
+            /** Steps */
+            steps: components["schemas"]["ScrapStepOut"][];
+        };
+        /** ScrapStepOut */
+        ScrapStepOut: {
+            /** Step No */
+            step_no: number;
+            /** Operation Name */
+            operation_name: string;
         };
         /** SectionAssignIn */
         SectionAssignIn: {
@@ -6174,6 +6373,138 @@ export interface operations {
             };
             path: {
                 stop_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    report_scrap_api_order_steps__step_id__scrap_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                step_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScrapIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_scraps_api_scraps_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScrapOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    decide_scrap_api_scraps__scrap_id__decide_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                scrap_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScrapDecisionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reopen_scrap_api_scraps__scrap_id__reopen_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                scrap_id: number;
             };
             cookie?: never;
         };

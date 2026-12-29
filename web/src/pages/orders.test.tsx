@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { render, screen, within } from "@testing-library/react"
+import { render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { MemoryRouter } from "react-router-dom"
 import { beforeEach, expect, test, vi } from "vitest"
@@ -510,6 +510,9 @@ beforeEach(() => {
     }
     if (method === "DELETE") {
       const id = Number(url.split("/").pop())
+      if (orders.find((row) => row.id === id && "parent_id" in row)) {
+        return new Response(JSON.stringify({ detail: "Партію не видаляють." }), { status: 422 })
+      }
       orders = orders.filter((row) => row.id !== id)
       return new Response(null, { status: 204 })
     }
@@ -1062,4 +1065,65 @@ test("delete asks for a second click", async () => {
   await user.click(within(card!).getByRole("button", { name: "Точно видалити?" }))
   expect(await screen.findByRole("button", { name: "Усі 2" })).toBeInTheDocument()
   expect(screen.queryByText("Д-003 Фланець · 2 шт")).not.toBeInTheDocument()
+})
+
+test("a batch that was not launched is cancelled, not deleted", async () => {
+  orders = [
+    order({
+      id: 5,
+      number: "Н-0002/П1",
+      status: "draft",
+      parent_id: 2,
+      batch_kind: "rework",
+      dispatch_note: "[Нерозподілено: Балансування]",
+      steps: [step({ id: 51, order_id: 5, status: "waiting", assignee_id: null })],
+    }),
+  ]
+  renderPage()
+  const card = (await screen.findByText("Переробка Н-0002/П1")).closest("article")!
+  expect(within(card).getByRole("button", { name: "Скасувати" })).toBeInTheDocument()
+  expect(within(card).queryByRole("button", { name: "Видалити" })).not.toBeInTheDocument()
+})
+
+test("correcting scrap with several reasons does not invent one", async () => {
+  const user = userEvent.setup()
+  orders = [
+    order({
+      id: 2,
+      status: "done",
+      steps: [
+        step({
+          id: 21,
+          order_id: 2,
+          status: "done",
+          qty_in: 4,
+          qty_good: 1,
+          qty_scrap: 3,
+          scrap_note: "Розмір, Матеріал",
+        }),
+      ],
+    }),
+  ]
+  renderPage()
+  const card = (await screen.findByText(/Д-002 Шайба/)).closest("article")!
+  await user.click(within(card).getByRole("button", { name: /Операція 1/ }))
+  await user.click(await within(card).findByRole("button", { name: "Виправити брак" }))
+  expect(within(card).getByLabelText("Причина браку")).toHaveTextContent("причина")
+})
+
+test("a batch does not stop the bulk delete", async () => {
+  const user = userEvent.setup()
+  orders = [
+    order({ id: 5, number: "Н-0002/П1", part_code: "Д-005", parent_id: 2, batch_kind: "rework" }),
+    order({ id: 6, part_code: "Д-006" }),
+  ]
+  renderPage()
+  await screen.findByText("Д-005 Шайба · 4 шт")
+  await user.click(screen.getByRole("checkbox", { name: "Вибрати Д-005 Шайба" }))
+  await user.click(screen.getByRole("checkbox", { name: "Вибрати Д-006 Шайба" }))
+  await user.click(screen.getByRole("button", { name: "Видалити (2)" }))
+  await user.click(screen.getByRole("button", { name: "Точно видалити 2?" }))
+  expect(await screen.findByText("Видалено 1 з 2. Партію не видаляють.")).toBeInTheDocument()
+  await waitFor(() => expect(screen.queryByText("Д-006 Шайба · 4 шт")).not.toBeInTheDocument())
+  expect(screen.getByText("Д-005 Шайба · 4 шт")).toBeInTheDocument()
 })

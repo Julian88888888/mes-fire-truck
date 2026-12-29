@@ -15,6 +15,7 @@ import { type FixReason, fixReasons, idleLabel } from "@/tasks/stops"
 import type { PageProps } from "@/types"
 
 import { PageHeading } from "./heading"
+import { ScrapSection } from "./scraps"
 
 type Stop = components["schemas"]["StopOut"]
 type ReasonInput = { id: number; reason: FixReason; note: string }
@@ -166,6 +167,7 @@ export function StopsPage({ token, page }: PageProps) {
     onError,
   })
   const rows = query.data
+  const routes = page.routes ?? []
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 py-4 max-[481px]:text-base sm:px-6">
       <PageHeading title={page.title} />
@@ -192,6 +194,9 @@ export function StopsPage({ token, page }: PageProps) {
       ) : (
         <Skeleton className="h-24 w-full" />
       )}
+      {routes.includes("scraps.list") ? (
+        <ScrapSection token={token} canDecide={routes.includes("scraps.decide")} />
+      ) : null}
     </div>
   )
 }

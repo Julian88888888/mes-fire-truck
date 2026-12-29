@@ -25,6 +25,7 @@ function row(partial: Partial<OperatorRow>): OperatorRow {
     norm_minutes: "10",
     planned_minutes: "20",
     spent_minutes: 0,
+    scrap_recorded: 0,
     clock_started_at: null,
     current_step_no: 1,
     current_who: "Бахмач",

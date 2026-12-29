@@ -396,6 +396,8 @@ class OrderStepOut(BaseModel):
     broken: bool
     spent_minutes: int
     stop_reason: str | None = None
+    # Брак, записаний на операцію, також поки вона в роботі.
+    scrap_recorded: int = 0
 
 
 class OrderOut(BaseModel):
@@ -422,6 +424,10 @@ class OrderOut(BaseModel):
     dispatch_note: str = ""
     people_chain: list[str] = []
     created_at: datetime
+    parent_id: int | None = None
+    batch_kind: Literal["rework", "replace"] | None = None
+    # Лише у списку й картці головного наряду, з якого був брак.
+    family: OrderFamilyOut | None = None
     steps: list[OrderStepOut] = []
 
 
@@ -481,6 +487,63 @@ class StopOut(BaseModel):
     ended_at: datetime | None
 
 
+class ScrapIn(BaseModel):
+    qty: int = Field(gt=0)
+    reason: str = Field(min_length=1, max_length=500)
+
+
+class ScrapDecisionIn(BaseModel):
+    rework: int = Field(default=0, ge=0)
+    replace: int = Field(default=0, ge=0)
+    writeoff: int = Field(default=0, ge=0)
+    # З якої операції переробляти.
+    rework_step_no: int | None = None
+
+
+class ScrapStepOut(BaseModel):
+    step_no: int
+    operation_name: str
+
+
+class ScrapOut(BaseModel):
+    id: int
+    order_number: str
+    part_code: str
+    part_name: str
+    hot: bool
+    step_no: int
+    operation_name: str
+    qty: int
+    reason: str
+    # Хто записав брак і хто виконує операцію.
+    who: str | None
+    worker: str | None
+    created_at: datetime
+    decided_at: datetime | None
+    rework: int
+    replace: int
+    writeoff: int
+    batches: list[str]
+    can_reopen: bool
+    # Номер скасованої партії, з якої ці деталі повернулися.
+    returned_from: str | None
+    # Операції, з яких можна почати переробку.
+    steps: list[ScrapStepOut]
+
+
+class OrderFamilyOut(BaseModel):
+    """Головний наряд разом із партіями після браку."""
+
+    ordered: int
+    ready: int
+    in_work: int
+    written_off: int
+    waiting: int
+    cancelled: int
+    batches: list[str]
+    complete: bool
+
+
 class PerformerDoneOut(BaseModel):
     step_id: int
     order_number: str
@@ -508,6 +571,7 @@ class PerformerTaskOut(BaseModel):
     status: Literal["waiting", "queued", "assigned", "in_progress"]
     started: bool
     broken: bool
+    scrap_recorded: int = 0
     stop_reason: str | None = None
     blocked: str | None = None
     # Прогноз: коли почати й закінчити або коли операція звільниться.
@@ -644,6 +708,7 @@ class OperatorQueueRowOut(BaseModel):
     current_step_no: int | None
     current_who: str | None
     qty_in: int | None
+    scrap_recorded: int = 0
     position: int | None = None
 
 

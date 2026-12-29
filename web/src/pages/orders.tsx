@@ -228,6 +228,7 @@ export function OrdersPage({ token, page }: PageProps) {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ["orders"] }),
       queryClient.invalidateQueries({ queryKey: ["orders-load"] }),
+      queryClient.invalidateQueries({ queryKey: ["scraps"] }),
       queryClient.invalidateQueries({ queryKey: ["overview"] }),
       queryClient.invalidateQueries({ queryKey: ["accounting-all"] }),
       queryClient.invalidateQueries({ queryKey: ["accounting"] }),
@@ -286,13 +287,19 @@ export function OrdersPage({ token, page }: PageProps) {
     onError: (error: Error) => toast.error(error.message),
   })
   const deleteMutation = useMutation({
+    // Наряд із партіями видалити не можна, але решті вибраних це не заважає.
     mutationFn: async (ids: number[]) => {
+      const failed = new Map<number, string>()
       for (const id of ids) {
-        await apiJson<void>(`/api/orders/${id}`, { method: "DELETE", headers })
+        try {
+          await apiJson<void>(`/api/orders/${id}`, { method: "DELETE", headers })
+        } catch (error) {
+          failed.set(id, error instanceof Error ? error.message : "Не вдалося видалити.")
+        }
       }
+      return failed
     },
-    onSuccess: refresh,
-    onError: (error: Error) => toast.error(error.message),
+    onSettled: refresh,
   })
   const startMutation = useMutation({
     mutationFn: (stepId: number) =>
@@ -424,16 +431,20 @@ export function OrdersPage({ token, page }: PageProps) {
   }
 
   async function remove(ids: Set<string>) {
-    await deleteMutation.mutateAsync([...ids].map(Number))
+    const failed = await deleteMutation.mutateAsync([...ids].map(Number))
     setSelected((current) => {
       const next = new Set(current)
-      ids.forEach((id) => next.delete(id))
+      ids.forEach((id) => {
+        if (!failed.has(Number(id))) next.delete(id)
+      })
       return next
     })
     setArming(null)
     setForms({})
     setOpen(null)
-    toast.success("Видалено.")
+    const [reason] = failed.values()
+    if (reason) toast.error(`Видалено ${ids.size - failed.size} з ${ids.size}. ${reason}`)
+    else toast.success("Видалено.")
   }
 
   // Хто зараз робить звичайну роботу: лише її можна перервати заради термінової.
@@ -837,10 +848,11 @@ export function OrdersPage({ token, page }: PageProps) {
                   }
                   if (step.apiStatus === "in_progress") {
                     const qtyIn = step.qtyIn ?? part.qtyCurrent
+                    const known = step.scrapRecorded ?? 0
                     void finishMutation.mutateAsync({
                       stepId: step.id,
-                      qty_good: qtyIn,
-                      qty_scrap: 0,
+                      qty_good: qtyIn - known,
+                      qty_scrap: known,
                       scrap_note: "",
                     })
                     return
@@ -873,7 +885,11 @@ export function OrdersPage({ token, page }: PageProps) {
                     kind: "correct",
                     stepIndex: index,
                     qtyScrap: step.qtyScrap ?? 0,
-                    why: step.qtyScrap ? scrapReasonOf(step.scrapNote) : "",
+                    // Кілька причин в одну не зводимо: хай людина обере сама.
+                    why:
+                      step.qtyScrap && !step.scrapNote.includes(", ")
+                        ? scrapReasonOf(step.scrapNote)
+                        : "",
                   },
                 }))
               }}
@@ -888,7 +904,7 @@ export function OrdersPage({ token, page }: PageProps) {
                   toast.error("Вкажіть кількість браку в межах кількості операції.")
                   return
                 }
-                if (qtyScrap > 0 && !values.why) {
+                if (qtyScrap > (step.qtyScrap ?? 0) && !values.why) {
                   toast.error("Вкажіть причину браку.")
                   return
                 }
@@ -904,9 +920,12 @@ export function OrdersPage({ token, page }: PageProps) {
               onScrapSave={(values) => {
                 const current = part.steps.find((step) => step.status < 2)
                 if (!current) return
-                const qtyScrap = Number(values.qty_scrap)
+                // Виконавець міг уже записати частину браку.
+                const known = current.scrapRecorded ?? 0
+                const added = Number(values.qty_scrap)
+                const qtyScrap = known + added
                 const qtyIn = current.qtyIn ?? part.qtyCurrent
-                if (qtyScrap < 1 || qtyScrap > qtyIn) {
+                if (added < 1 || qtyScrap > qtyIn) {
                   toast.error("Вкажіть кількість браку в межах кількості операції.")
                   return
                 }

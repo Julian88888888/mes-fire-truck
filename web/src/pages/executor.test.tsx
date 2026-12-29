@@ -27,6 +27,7 @@ const task = (id: number, change: Partial<PerformerTask> = {}): PerformerTask =>
   status: "assigned",
   started: false,
   broken: false,
+  scrap_recorded: 0,
   ...change,
 })
 const running = task(1, { status: "in_progress", started: true })
@@ -46,7 +47,7 @@ function open(queue: Partial<PerformerQueue>) {
     }
     return new Response("[]")
   })
-  const routes = ["order_steps.mine", "order_steps.stop_own", "timesheet.extra_own"]
+  const routes = ["order_steps.mine", "order_steps.stop_own", "order_steps.scrap_own", "timesheet.extra_own"]
   render(
     <QueryClientProvider client={queryClient}>
       <ExecutorPage
@@ -173,5 +174,39 @@ test("live labels read as plain words", () => {
   expect(state({ kind: "idle", reason: "breakdown", minutes: 40 })?.text).toBe("Поломка 40 хв")
   expect(readyText({ ...live, now: null, problem: "paused" }, now)).toBe(
     "Дати готовності немає: наряд на паузі",
+  )
+})
+
+test("scrap is written while the work goes on", async () => {
+  const user = userEvent.setup()
+  const sent = open({ now: { ...running, qty_in: 10, scrap_recorded: 2 } })
+  expect(await screen.findByText("брак 2 шт")).toBeInTheDocument()
+  await user.click(screen.getByRole("button", { name: "Брак" }))
+  const form = screen.getByRole("dialog")
+  expect(within(form).getByRole("button", { name: "Записати брак" })).toBeDisabled()
+  await user.click(within(form).getByRole("button", { name: "Кількість браку: більше" }))
+  expect(within(form).getByText(/Решта 6 шт лишається в роботі/)).toBeInTheDocument()
+  await user.click(within(form).getByRole("button", { name: "Розмір" }))
+  await user.click(within(form).getByRole("button", { name: "Записати брак" }))
+  await waitFor(() =>
+    expect(sent).toEqual([
+      { path: "/api/order-steps/1/scrap", body: { qty: 2, reason: "Розмір" } },
+    ]),
+  )
+})
+
+test("finishing already knows the recorded scrap", async () => {
+  const user = userEvent.setup()
+  const sent = open({ now: { ...running, qty_in: 10, scrap_recorded: 3 } })
+  await user.click(await screen.findByRole("button", { name: "Зробив" }))
+  expect(screen.getByLabelText("Придатні")).toHaveValue("7")
+  await user.click(screen.getByRole("button", { name: "Зберегти" }))
+  await waitFor(() =>
+    expect(sent).toEqual([
+      {
+        path: "/api/order-steps/1/finish",
+        body: { qty_good: 7, qty_scrap: 3, scrap_note: "" },
+      },
+    ]),
   )
 })

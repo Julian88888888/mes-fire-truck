@@ -227,6 +227,13 @@ class Order(Base):
             "status IN ('draft', 'in_progress', 'paused', 'done', 'cancelled')",
             name="ck_orders_status",
         ),
+        CheckConstraint(
+            "(parent_id IS NULL AND batch_kind IS NULL)"
+            " OR (parent_id IS NOT NULL AND batch_kind IS NOT NULL"
+            " AND batch_kind IN ('rework', 'replace'))",
+            name="ck_orders_batch",
+        ),
+        Index("ix_orders_parent_id", "parent_id"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -247,6 +254,19 @@ class Order(Base):
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: clock.now(), server_default=func.now()
+    )
+    # Партія після браку: головний наряд і чи це переробка, чи заміна.
+    parent_id: Mapped[int | None] = mapped_column(
+        ForeignKey("orders.id", name="fk_orders_parent_id"), nullable=True
+    )
+    batch_kind: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    # Операції головного наряду: з них видно весь маршрут, коли партія починається з середини.
+    root_steps: Mapped[list[OrderStep]] = relationship(
+        primaryjoin="Order.parent_id == foreign(OrderStep.order_id)",
+        viewonly=True,
+        # Завантажує `load_root_steps`; забутий виклик має одразу дати помилку.
+        lazy="raise",
+        order_by="OrderStep.step_no",
     )
     part: Mapped[Part] = relationship()
     steps: Mapped[list[OrderStep]] = relationship(
@@ -313,6 +333,12 @@ class OrderStep(Base):
         passive_deletes=True,
         lazy="selectin",
         order_by="OrderStepStop.started_at, OrderStepStop.id",
+    )
+    scraps: Mapped[list[OrderScrap]] = relationship(
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        lazy="selectin",
+        order_by="OrderScrap.created_at, OrderScrap.id",
     )
 
 
@@ -395,6 +421,50 @@ class ExecutorQueueItem(Base):
         ForeignKey("order_steps.id", ondelete="CASCADE"), primary_key=True
     )
     position: Mapped[int] = mapped_column(Integer)
+
+
+class OrderScrap(Base):
+    """Брак операції й рішення майстра. Без `decided_at` він ще чекає."""
+
+    __tablename__ = "order_scraps"
+    __table_args__ = (
+        CheckConstraint("qty > 0", name="ck_order_scraps_qty"),
+        CheckConstraint(
+            "rework_qty >= 0 AND replace_qty >= 0 AND writeoff_qty >= 0"
+            " AND rework_qty + replace_qty + writeoff_qty"
+            " = CASE WHEN decided_at IS NULL THEN 0 ELSE qty END",
+            name="ck_order_scraps_decision",
+        ),
+        Index("ix_order_scraps_step", "step_id"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    step_id: Mapped[int] = mapped_column(
+        ForeignKey("order_steps.id", name="fk_order_scraps_step_id", ondelete="CASCADE")
+    )
+    qty: Mapped[int] = mapped_column(Integer)
+    reason: Mapped[str] = mapped_column(String(500))
+    created_by: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", name="fk_order_scraps_created_by", ondelete="SET NULL"),
+        nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    rework_qty: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    replace_qty: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    writeoff_qty: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    rework_order_id: Mapped[int | None] = mapped_column(
+        ForeignKey("orders.id", name="fk_order_scraps_rework_order_id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    replace_order_id: Mapped[int | None] = mapped_column(
+        ForeignKey("orders.id", name="fk_order_scraps_replace_order_id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    decided_by: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", name="fk_order_scraps_decided_by", ondelete="SET NULL"),
+        nullable=True,
+    )
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class OperatorUndo(Base):

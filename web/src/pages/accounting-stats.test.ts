@@ -1,6 +1,6 @@
 import { expect, test } from "vitest"
 
-import { attentionItems, groupOpenByReadiness, orderPercent, type Order } from "./accounting-stats"
+import { aggregateParts, attentionItems, groupOpenByReadiness, orderPercent, type Order } from "./accounting-stats"
 import { chartBarHeight, dominantCount, formatChartPercent } from "./chart-format"
 
 function order(partial: Partial<Order> & Pick<Order, "id" | "number" | "status">): Order {
@@ -50,6 +50,7 @@ function order(partial: Partial<Order> & Pick<Order, "id" | "number" | "status">
         finished_at: null,
         broken: false,
         spent_minutes: 0,
+        scrap_recorded: 0,
       },
     ],
     ...partial,
@@ -108,6 +109,7 @@ test("groups open orders into readiness buckets", () => {
           finished_at: "2026-12-22T13:40:00+00:00",
           broken: false,
           spent_minutes: 30,
+          scrap_recorded: 0,
         },
         {
           id: 22,
@@ -135,6 +137,7 @@ test("groups open orders into readiness buckets", () => {
           finished_at: null,
           broken: false,
           spent_minutes: 0,
+          scrap_recorded: 0,
         },
       ],
     }),
@@ -174,4 +177,45 @@ test("attention counts the queue in working time, not overnight", () => {
   )
   expect(texts({ kind: "idle", reason: "breakdown", minutes: 40 })).toContain("Н-0007 · Поломка 40 хв")
   expect(texts({ kind: "off" }).join()).not.toContain("не взято 1")
+})
+
+test("batches after scrap are not counted twice and only undecided scrap needs attention", () => {
+  const family = {
+    ordered: 6,
+    ready: 0,
+    in_work: 5,
+    written_off: 0,
+    waiting: 1,
+    cancelled: 0,
+    batches: ["Н-0001/П1"],
+    complete: false,
+  }
+  const main = order({ id: 1, number: "Н-0001", status: "in_progress", qty_scrap: 2, family })
+  const batch = order({
+    id: 2,
+    number: "Н-0001/П1",
+    status: "in_progress",
+    quantity: 1,
+    parent_id: 1,
+    batch_kind: "rework",
+    qty_scrap: 1,
+  })
+  expect(aggregateParts([main, batch])[0]).toMatchObject({ qty: 6, scrap: 3 })
+  const scrap = (rows: Order[]) =>
+    attentionItems(rows)
+      .filter((item) => item.key.endsWith("-scrap"))
+      .map((item) => item.text)
+  expect(scrap([main, batch])).toEqual(["Н-0001 · FPN-01 · брак чекає рішення 1 шт"])
+  expect(scrap([{ ...main, family: { ...family, waiting: 0 } }, batch])).toEqual([])
+})
+
+test("a cancelled batch does not add good parts again", () => {
+  const main = order({ id: 1, number: "Н-0001", status: "done", quantity: 10, qty_scrap: 3, qty_finished: 7 })
+  const batch = { quantity: 3, parent_id: 1, batch_kind: "rework" } as const
+  const rows = [
+    main,
+    order({ id: 2, number: "Н-0001/П1", status: "cancelled", ...batch }),
+    order({ id: 3, number: "Н-0001/П2", status: "in_progress", ...batch }),
+  ]
+  expect(aggregateParts(rows)[0]).toMatchObject({ qty: 10, good: 10 })
 })
