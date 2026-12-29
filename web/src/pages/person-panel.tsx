@@ -596,7 +596,7 @@ export function PersonPanel({
           ) : null}
           {showOperations ? (
             <div className="mt-4">
-              {operationsQuery.isError ? (
+              {operationsQuery.isLoadingError ? (
                 <p role="alert" className="text-destructive text-sm">
                   {operationsQuery.error.message}
                 </p>
@@ -606,7 +606,7 @@ export function PersonPanel({
                   id="person-operations"
                   operations={operationsQuery.data.catalog}
                   selected={selectedIds}
-                  onChange={setOperationIds}
+                  onChange={(ids) => setOperationIds(sameIds(ids, loadedIds) ? null : ids)}
                 />
               ) : (
                 <p className="text-muted-foreground text-sm">Завантаження операцій…</p>

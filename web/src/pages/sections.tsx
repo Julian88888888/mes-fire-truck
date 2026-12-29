@@ -283,7 +283,7 @@ export function SectionsPage({ token, page, sessionPages }: PageProps) {
           <Skeleton className="h-40 rounded-xl" />
           <Skeleton className="h-40 rounded-xl" />
         </div>
-      ) : sectionsQuery.isError ? (
+      ) : sectionsQuery.isLoadingError ? (
         <p className="text-destructive text-sm">{sectionsQuery.error.message}</p>
       ) : (
         <>

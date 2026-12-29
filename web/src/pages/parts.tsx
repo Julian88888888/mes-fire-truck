@@ -447,7 +447,8 @@ export function PartsPage({ token, page }: PageProps) {
 
   const routeForm = useForm<RouteFormValues>({
     resolver: zodResolver(routeFormSchema),
-    values: routeFormValues(routeQuery.data),
+    // Поки маршрут редагують, чужі зміни не мають стерти введене.
+    values: routeEditing ? undefined : routeFormValues(routeQuery.data),
   })
   const routeDraftDirty = routeEditing && routeForm.formState.isDirty
   const selectedId = selected?.id
@@ -813,7 +814,7 @@ export function PartsPage({ token, page }: PageProps) {
                 <Skeleton className="h-8 w-full" />
                 <Skeleton className="h-8 w-full" />
               </div>
-            ) : partsQuery.isError ? (
+            ) : partsQuery.isLoadingError ? (
               <p className="text-destructive p-4 text-sm">
                 {partsQuery.error.message || "Не вдалося завантажити деталі."}
               </p>
@@ -904,7 +905,7 @@ export function PartsPage({ token, page }: PageProps) {
                 <div className="p-4">
                   <Skeleton className="h-24 w-full" />
                 </div>
-              ) : routeQuery.isError ? (
+              ) : routeQuery.isLoadingError ? (
                 <p className="text-destructive p-4 text-sm">
                   {routeQuery.error.message || "Не вдалося завантажити маршрут."}
                 </p>
@@ -927,7 +928,7 @@ export function PartsPage({ token, page }: PageProps) {
                         {similarOpen ? (
                           similarQuery.isLoading ? (
                             <Skeleton className="h-16 w-full" />
-                          ) : similarQuery.isError ? (
+                          ) : similarQuery.isLoadingError ? (
                             <p className="text-destructive text-sm">
                               {similarQuery.error.message || "Не вдалося знайти схожі деталі."}
                             </p>
@@ -1305,7 +1306,7 @@ export function PartsPage({ token, page }: PageProps) {
           </DialogHeader>
           {historyQuery.isLoading ? (
             <Skeleton className="h-24 w-full" />
-          ) : historyQuery.isError ? (
+          ) : historyQuery.isLoadingError ? (
             <p className="text-destructive text-sm">
               {historyQuery.error.message || "Не вдалося завантажити історію."}
             </p>

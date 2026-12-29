@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { render, screen, waitFor, within } from "@testing-library/react"
+import { act, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { MemoryRouter } from "react-router-dom"
 import { beforeEach, expect, test, vi } from "vitest"
@@ -1126,4 +1126,83 @@ test("a batch does not stop the bulk delete", async () => {
   expect(await screen.findByText("Видалено 1 з 2. Партію не видаляють.")).toBeInTheDocument()
   await waitFor(() => expect(screen.queryByText("Д-006 Шайба · 4 шт")).not.toBeInTheDocument())
   expect(screen.getByText("Д-005 Шайба · 4 шт")).toBeInTheDocument()
+})
+
+/** Наряд, у якому першу операцію закрив хтось інший, а другу вже взяли. */
+function movedOn(first: "in_progress" | "done") {
+  return order({
+    id: 2,
+    steps: [
+      step({ id: 21, order_id: 2, status: first, qty_in: 4, ...(first === "done" ? { qty_good: 4 } : {}) }),
+      step({
+        id: 22,
+        order_id: 2,
+        step_no: 2,
+        status: first === "done" ? "in_progress" : "waiting",
+        assignee_id: 8,
+        assignee_name: "Другий",
+        qty_in: first === "done" ? 4 : null,
+      }),
+    ],
+  })
+}
+
+test("a scrap form does not touch the next operation when the order has moved on", async () => {
+  const user = userEvent.setup()
+  orders = [movedOn("in_progress")]
+  const { client } = renderPage()
+  const card = (await screen.findByText(/Д-002 Шайба/)).closest("article")!
+  await user.click(within(card).getByRole("button", { name: "Брак" }))
+  expect(within(card).getByText(/Брак від/)).toBeInTheDocument()
+  orders = [movedOn("done")]
+  await act(() => client.invalidateQueries({ queryKey: ["orders"] }))
+  await user.click(within(card).getByRole("button", { name: "Записати" }))
+  expect(await screen.findByText(/Цю операцію вже закрили/)).toBeInTheDocument()
+  expect(vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith("/finish"))).toEqual([])
+})
+
+test("a click meant to take the work does not close what someone has just taken", async () => {
+  const user = userEvent.setup()
+  const taken = (status: "assigned" | "in_progress") =>
+    order({ id: 2, steps: [step({ id: 21, order_id: 2, status, qty_in: 4 })] })
+  orders = [taken("assigned")]
+  const { client } = renderPage()
+  const card = (await screen.findByText(/Д-002 Шайба/)).closest("article")!
+  orders = [taken("in_progress")]
+  await act(() => client.invalidateQueries({ queryKey: ["orders"] }))
+  const finished = () =>
+    vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith("/finish")).length
+  await user.click(within(card).getByRole("button", { name: /Операція 1/ }))
+  expect(await screen.findByText(/Операцію щойно взяли в роботу/)).toBeInTheDocument()
+  expect(finished()).toBe(0)
+  await user.click(within(card).getByRole("button", { name: /Операція 1/ }))
+  await waitFor(() => expect(finished()).toBe(1))
+})
+
+test("a failed background refresh keeps the cards on the screen", async () => {
+  const { client } = renderPage()
+  await screen.findByText(/Д-002 Шайба/)
+  vi.mocked(fetch).mockImplementation(async () => new Response("{}", { status: 502 }))
+  await act(() => client.invalidateQueries({ queryKey: ["orders", "cards"] }))
+  await waitFor(() => expect(client.getQueryState(["orders", "cards"])?.status).toBe("error"))
+  expect(screen.getByText(/Д-002 Шайба/)).toBeInTheDocument()
+})
+
+test("a refused take does not turn the next click into closing", async () => {
+  const user = userEvent.setup()
+  const row = (status: "assigned" | "in_progress") =>
+    order({ id: 2, steps: [step({ id: 21, order_id: 2, status, qty_in: 4 })] })
+  orders = [row("assigned")]
+  const { client } = renderPage()
+  const card = (await screen.findByText(/Д-002 Шайба/)).closest("article")!
+  vi.mocked(fetch).mockImplementationOnce(
+    async () => new Response(JSON.stringify({ detail: "Уже взяли." }), { status: 422 }),
+  )
+  await user.click(within(card).getByRole("button", { name: /Операція 1/ }))
+  expect(await screen.findByText("Уже взяли.")).toBeInTheDocument()
+  orders = [row("in_progress")]
+  await act(() => client.invalidateQueries({ queryKey: ["orders"] }))
+  await user.click(within(card).getByRole("button", { name: /Операція 1/ }))
+  expect((await screen.findAllByText(/Операцію щойно взяли в роботу/)).length).toBeGreaterThan(0)
+  expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).endsWith("/finish"))).toBe(false)
 })

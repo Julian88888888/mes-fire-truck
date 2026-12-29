@@ -209,7 +209,7 @@ export function ScrapSection({ token, canDecide }: { token: string; canDecide: b
             ))}
           </div>
         )
-      ) : query.isError ? (
+      ) : query.isLoadingError ? (
         <p className="text-destructive text-sm">
           {query.error.message || "Не вдалося завантажити брак."}
         </p>

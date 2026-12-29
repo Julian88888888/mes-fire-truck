@@ -365,7 +365,9 @@ export function OverviewPage({ token, page, sessionPages }: PageProps) {
       <PageHeading title={page.title}>
         <LiveMark updatedAt={updatedAt} failed={failed} />
       </PageHeading>
-      {failed ? <p className="text-destructive text-sm">Не вдалося завантажити огляд.</p> : null}
+      {queries.some((query) => query.isLoadingError) ? (
+        <p className="text-destructive text-sm">Не вдалося завантажити огляд.</p>
+      ) : null}
 
       <div className="grid gap-3 lg:grid-cols-2">
         <Panel title="Цех зараз" description="Середнє навантаження людей на роботі">

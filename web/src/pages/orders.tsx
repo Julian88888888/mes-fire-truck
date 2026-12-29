@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useSearchParams } from "react-router-dom"
 import { Download, Play, Plus, Printer, Trash2 } from "lucide-react"
@@ -157,6 +157,9 @@ function personName(row: { surname: string; name: string }) {
   return [row.surname, row.name].filter(Boolean).join(" ")
 }
 
+/** Скільки після чужої зміни натискання ще вважаємо випадковим. */
+const JUST_MS = 2_000
+
 export function OrdersPage({ token, page }: PageProps) {
   const queryClient = useQueryClient()
   const [searchParams] = useSearchParams()
@@ -195,9 +198,21 @@ export function OrdersPage({ token, page }: PageProps) {
   })
 
   const parts = useMemo(() => (ordersQuery.data ?? []).map(orderToPart), [ordersQuery.data])
+  // Та сама кнопка бере операцію і закриває її. Якщо стан змінив хтось інший за мить до
+  // натискання, людина хотіла взяти, а не закрити.
+  const taken = useRef(new Set<number>())
+  const changed = useRef(new Map<number, { status: string; at: number }>())
+  useEffect(() => {
+    for (const step of parts.flatMap((part) => part.steps)) {
+      const seen = changed.current.get(step.id)
+      if (seen?.status === step.apiStatus) continue
+      if (step.apiStatus !== "in_progress") taken.current.delete(step.id)
+      changed.current.set(step.id, { status: step.apiStatus, at: seen ? Date.now() : 0 })
+    }
+  }, [parts])
   const now = Math.max(tick, ordersQuery.dataUpdatedAt)
   const catalog = partsQuery.data ?? []
-  const catalogReady = partsQuery.isSuccess
+  const catalogReady = partsQuery.data !== undefined
   const rows = drafts.map((row) => {
     if (!draftFilled(row)) return { ...row, error: "", partId: 0 }
     const qty = Number(row.qty)
@@ -222,6 +237,16 @@ export function OrdersPage({ token, page }: PageProps) {
     setPaste(text)
     const next = draftsFromPaste(text)
     setDrafts(next.length ? next : [emptyDraft()])
+  }
+
+  /** Операція, для якої відкрито форму. Якщо наряд уже пішов далі, чужу не чіпаємо. */
+  function formStep(part: TaskPart) {
+    const form = forms[part.id]
+    const current = part.steps.find((step) => step.status < 2)
+    if (form && "stepId" in form && current?.id === form.stepId) return current
+    setForms((state) => ({ ...state, [part.id]: null }))
+    toast.error("Цю операцію вже закрили. Перевірте наряд і відкрийте форму ще раз.")
+    return undefined
   }
 
   async function refresh() {
@@ -308,7 +333,12 @@ export function OrdersPage({ token, page }: PageProps) {
         headers,
       }),
     onSuccess: refresh,
-    onError: (error: Error) => toast.error(error.message),
+    onError: (error: Error, stepId) => {
+      // Роботу міг щойно взяти інший: наступне натискання не має її закрити.
+      taken.current.delete(stepId)
+      changed.current.set(stepId, { status: "assigned", at: Date.now() })
+      toast.error(error.message)
+    },
   })
   const finishMutation = useMutation({
     mutationFn: ({
@@ -508,7 +538,12 @@ export function OrdersPage({ token, page }: PageProps) {
     const fromId = current.assigneeId ?? current.team[0]?.id
     setForms((state) => ({
       ...state,
-      [part.id]: { kind: "transfer", from: fromId != null ? String(fromId) : "", to: "" },
+      [part.id]: {
+        kind: "transfer",
+        stepId: current.id,
+        from: fromId != null ? String(fromId) : "",
+        to: "",
+      },
     }))
   }
 
@@ -677,7 +712,7 @@ export function OrdersPage({ token, page }: PageProps) {
               Додати рядок
             </Button>
           </div>
-          {partsQuery.isError ? (
+          {partsQuery.isLoadingError ? (
             <p className="text-muted-foreground mt-2">
               {partsQuery.error.message || "Не вдалося завантажити довідник деталей."}
             </p>
@@ -739,7 +774,7 @@ export function OrdersPage({ token, page }: PageProps) {
       <div className="grid min-w-0 gap-1">
         {ordersQuery.isLoading ? (
           <Skeleton className="h-24 w-full" />
-        ) : ordersQuery.isError ? (
+        ) : ordersQuery.isLoadingError ? (
           <p className="text-muted-foreground">
             {ordersQuery.error.message || "Не вдалося завантажити завдання."}
           </p>
@@ -775,9 +810,11 @@ export function OrdersPage({ token, page }: PageProps) {
                   .then((rows) => launchFeedback(rows))
               }
               onScrap={() => {
+                const current = part.steps.find((step) => step.status < 2)
+                if (!current) return
                 setForms((state) => ({
                   ...state,
-                  [part.id]: { kind: "scrap", qtyScrap: 1, why: "Розмір" },
+                  [part.id]: { kind: "scrap", stepId: current.id, qtyScrap: 1, why: "Розмір" },
                 }))
               }}
               onStop={() => setStopping(part)}
@@ -843,10 +880,17 @@ export function OrdersPage({ token, page }: PageProps) {
                       toast.error("Немає виконавця на цю операцію.")
                       return
                     }
+                    taken.current.add(step.id)
                     startMutation.mutate(step.id)
                     return
                   }
                   if (step.apiStatus === "in_progress") {
+                    const seen = changed.current.get(step.id)
+                    if (seen && !taken.current.has(step.id) && Date.now() - seen.at < JUST_MS) {
+                      toast.error("Операцію щойно взяли в роботу. Натисніть ще раз, щоб закрити її.")
+                      changed.current.delete(step.id)
+                      return
+                    }
                     const qtyIn = step.qtyIn ?? part.qtyCurrent
                     const known = step.scrapRecorded ?? 0
                     void finishMutation.mutateAsync({
@@ -918,7 +962,7 @@ export function OrdersPage({ token, page }: PageProps) {
                   .then(() => setForms((state) => ({ ...state, [part.id]: null })))
               }}
               onScrapSave={(values) => {
-                const current = part.steps.find((step) => step.status < 2)
+                const current = formStep(part)
                 if (!current) return
                 // Виконавець міг уже записати частину браку.
                 const known = current.scrapRecorded ?? 0
@@ -939,7 +983,7 @@ export function OrdersPage({ token, page }: PageProps) {
                   .then(() => setForms((state) => ({ ...state, [part.id]: null })))
               }}
               onTransferSave={(from, to) => {
-                const current = part.steps.find((step) => step.status < 2)
+                const current = formStep(part)
                 if (!current) return
                 void handoffMutation
                   .mutateAsync({
