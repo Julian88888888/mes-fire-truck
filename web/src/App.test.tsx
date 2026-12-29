@@ -5411,3 +5411,91 @@ test("mechanic opens the list of stops under the shared menu", async () => {
   expect(await screen.findByRole("heading", { name: "Механік" })).toBeInTheDocument()
   expect(await screen.findByText("Поломок і зупинок немає.")).toBeInTheDocument()
 })
+
+test("another person's change arrives by itself and keeps an open route draft", async () => {
+  const user = userEvent.setup()
+  const routeStep = (norm: number) => ({
+    id: 1,
+    part_id: 1,
+    step_no: 1,
+    operation_id: sampleOperation.id,
+    operation_name: sampleOperation.name,
+    norm_minutes: norm,
+    complexity: null,
+  })
+  let name = "Вал"
+  let norm = 10
+  let push: (text: string) => void = () => {}
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    const url = String(input)
+    if (url.endsWith("/api/auth/login")) {
+      return new Response(JSON.stringify({ token: "token", user: admin, pages: adminPages }))
+    }
+    if (url.endsWith("/api/events")) {
+      const encoder = new TextEncoder()
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          push = (text) => controller.enqueue(encoder.encode(text))
+          push(": ok\n\n")
+        },
+      })
+      return new Response(body, { headers: { "content-type": "text/event-stream" } })
+    }
+    if (url.includes("/route")) return new Response(JSON.stringify([routeStep(norm)]))
+    if (url.includes("/api/parts?")) {
+      const part = {
+        id: 1,
+        code: "A-1",
+        name,
+        description: "",
+        is_active: true,
+        route_step_count: 1,
+        max_complexity: null,
+        route_preview: [],
+        created_at: "2026-03-18T10:00:00Z",
+        updated_at: "2026-03-18T10:00:00Z",
+      }
+      return new Response(JSON.stringify({ items: [part], total: 1, limit: 50, offset: 0 }))
+    }
+    if (url.includes("/api/operations")) return new Response(JSON.stringify([sampleOperation]))
+    return new Response("[]")
+  })
+
+  render(<App />)
+  await enterAsAdmin(user)
+  await user.click(screen.getAllByRole("link", { name: "Деталі" })[0])
+  await user.click(await screen.findByRole("cell", { name: "A-1" }))
+  await user.click(await screen.findByRole("button", { name: "Редагувати маршрут" }))
+  const field = () => screen.getByLabelText("Норма операції 1")
+  await waitFor(() => expect(field()).toHaveValue("10"))
+  await user.clear(field())
+  await user.type(field(), "77")
+
+  name = "Вал новий"
+  norm = 25
+  push("data: catalog\n\n")
+  expect(await screen.findByRole("cell", { name: /Вал новий/ })).toBeInTheDocument()
+  expect(field()).toHaveValue("77")
+
+  await user.click(screen.getByRole("button", { name: "Скасувати" }))
+  await user.click(await screen.findByRole("button", { name: "Редагувати маршрут" }))
+  await waitFor(() => expect(field()).toHaveValue("25"))
+})
+
+test("an ended login brings the person back to the login screen", async () => {
+  const user = userEvent.setup()
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    const url = String(input)
+    if (url.endsWith("/api/auth/login")) {
+      return new Response(JSON.stringify({ token: "token", user: admin, pages: adminPages }))
+    }
+    if (url.endsWith("/api/events")) return new Response("{}", { status: 401 })
+    return new Response("[]")
+  })
+  render(<App />)
+  await user.type(screen.getByLabelText("Код"), "ADMIN1")
+  await user.click(screen.getByRole("button", { name: "Увійти" }))
+  expect(await screen.findByText("Вхід закінчився. Увійдіть ще раз.")).toBeInTheDocument()
+  expect(screen.getByLabelText("Код")).toBeInTheDocument()
+  expect(sessionStorage.getItem("mes-token")).toBeNull()
+})

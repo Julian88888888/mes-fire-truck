@@ -1181,7 +1181,7 @@ export function PartsImportPage({ token, page }: PageProps) {
                     {tab === "changed" || tab === "added" ? (
                       operationsQuery.isLoading ? (
                         <p className="text-muted-foreground text-sm">Завантаження операцій…</p>
-                      ) : operationsQuery.isError ? (
+                      ) : operationsQuery.isLoadingError ? (
                         <p className="text-destructive text-sm">{operationsQuery.error.message}</p>
                       ) : (
                       <ImportPartEditor
@@ -1261,7 +1261,7 @@ export function PartsImportPage({ token, page }: PageProps) {
         <CardContent>
           {historyQuery.isLoading ? (
             <p className="text-muted-foreground text-sm">Завантаження журналу…</p>
-          ) : historyQuery.isError ? (
+          ) : historyQuery.isLoadingError ? (
             <p className="text-destructive text-sm">{historyQuery.error.message}</p>
           ) : (historyQuery.data ?? []).length === 0 ? (
             <p className="text-muted-foreground text-sm">Ще не було успішного застосування.</p>
@@ -1304,7 +1304,7 @@ export function PartsImportPage({ token, page }: PageProps) {
           <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden p-4">
             {historyDetailQuery.isLoading ? (
               <p className="text-muted-foreground text-sm">Завантаження застосування…</p>
-            ) : historyDetailQuery.isError ? (
+            ) : historyDetailQuery.isLoadingError ? (
               <p className="text-destructive text-sm">{historyDetailQuery.error.message}</p>
             ) : historyDetailQuery.data ? (
               <HistoryRunBody

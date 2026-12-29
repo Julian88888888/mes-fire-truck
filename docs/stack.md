@@ -14,7 +14,7 @@
 | Uvicorn | `api/entrypoint.sh` | так — після Alembic слухає `:8000` |
 | Healthcheck API | `/api/health` | так — web чекає `service_healthy` |
 
-Скрипти `scripts/deploy.ps1`, `scripts/backup.sh`, `scripts/backup.ps1` є і використовуються для викладки та дампів. WebSocket у коді немає.
+Скрипти `scripts/deploy.ps1`, `scripts/backup.sh`, `scripts/backup.ps1` є і використовуються для викладки та дампів. WebSocket у коді немає: сторінки дізнаються про зміни через SSE (`GET /api/events`).
 
 ## Інтерфейс (`web/`)
 
@@ -275,6 +275,7 @@ Skill агента: `.agents/skills/add-shadcn-component/SKILL.md`. Правил
 | Налаштування з env через Settings | обов’язкові без дефолтів: `DATABASE_URL`, `ALEMBIC_DATABASE_URL`, `JWT_SECRET` (без них старт падає з `RuntimeError`); опційно: `JWT_TTL_MINUTES` (дефолт 720, має бути > 0), `LOGIN_RATE_LIMIT` |
 | Секрети й паролі БД | `.env` (у `.gitignore`, у git не комітиться); шаблон — `.env.example` із заглушками; `JWT_SECRET` краще `openssl rand -hex 32`. Старі значення з історії git на сервері не використовуй |
 | Реєстр сторінок `api/app/pages.py` | так — роль за `code`, шлях, маршрути API |
+| Миттєве оновлення сторінок | так — SSE `GET /api/events` (кожному, хто увійшов): лише назви розділів `orders`, `people`, `catalog`, `timesheet`, де щойно щось записали; дані сторінка бере звичайним запитом. Сервер — `api/app/live.py`, сторінка — `web/src/api/live-updates.ts`. Підписники в пам'яті одного процесу Uvicorn; таймери сторінок лишаються запасним варіантом. Важкі відповіді (`GET /api/orders`, `/api/orders/live`, прогноз) після зміни рахуються раз на всіх (`api/app/shared.py`); nginx стискає JSON |
 | Окремий WebSocket | ні |
 
 ## Тести і лінт

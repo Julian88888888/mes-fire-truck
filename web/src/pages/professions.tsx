@@ -235,7 +235,7 @@ export function ProfessionsPage({ token, page }: PageProps) {
           <Skeleton className="h-28 rounded-xl" />
           <Skeleton className="h-28 rounded-xl" />
         </div>
-      ) : professionsQuery.isError ? (
+      ) : professionsQuery.isLoadingError ? (
         <p className="text-destructive text-sm">{professionsQuery.error.message}</p>
       ) : rows.length === 0 ? (
         <p className="text-muted-foreground text-sm">

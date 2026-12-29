@@ -386,7 +386,9 @@ export function PeoplePage({ token, me, page, sessionRoutes }: PageProps) {
     },
   ]
 
-  const loadError = peopleQuery.error ?? rolesQuery.error
+  // Якщо список уже є, невдале фонове оновлення його не ховає.
+  const failed = [peopleQuery, rolesQuery].find((query) => query.isLoadingError)
+  const loadError = failed?.error
   const opened = people.find((person) => person.id === panel?.personId)
   const next = opened ? nextIncomplete(editable, opened.id) : undefined
 
@@ -487,12 +489,12 @@ export function PeoplePage({ token, me, page, sessionRoutes }: PageProps) {
           Показано: {visible.length}
         </span>
       </div>
-      {professionsQuery.isError ? (
+      {professionsQuery.isLoadingError ? (
         <p className="text-destructive text-sm">
           Не вдалося завантажити професії: {professionsQuery.error.message}
         </p>
       ) : null}
-      {sectionsQuery.isError ? (
+      {sectionsQuery.isLoadingError ? (
         <p className="text-destructive text-sm">
           Не вдалося завантажити дільниці: {sectionsQuery.error.message}
         </p>

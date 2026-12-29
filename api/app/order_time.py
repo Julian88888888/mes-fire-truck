@@ -7,7 +7,8 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
+from pydantic import TypeAdapter
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -206,13 +207,20 @@ async def _last_shifts(session: AsyncSession, now: datetime) -> dict[int, OrderS
     return result
 
 
+_LIVE = TypeAdapter(list[OrderLiveOut])
+
+
 @router.get("/api/orders/live", response_model=list[OrderLiveOut])
 async def live_orders(
     session: AsyncSession = Depends(get_session),
     _: User = Depends(require_route("orders.list")),
-) -> list[OrderLiveOut]:
+) -> Response:
     """Стан відкритих нарядів саме зараз і дата готовності."""
-    return await shared("orders.live", lambda: _live(session))
+
+    async def build(own: AsyncSession) -> bytes:
+        return _LIVE.dump_json(await _live(own))
+
+    return Response(await shared("orders.live", session, build), media_type="application/json")
 
 
 async def _live(session: AsyncSession) -> list[OrderLiveOut]:

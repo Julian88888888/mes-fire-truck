@@ -18,6 +18,7 @@ from app.audit import audit_text, record_audit
 from app.auth import get_session, issue_token, manages_admins, require_route, require_user
 from app.codes import next_employee_code, normalize_employee_code
 from app.db import Session
+from app.live import router as live_router
 from app.models import AuditEvent, Role, User
 from app.operations import router as operations_router
 from app.operator import router as operator_router
@@ -108,6 +109,7 @@ app.include_router(performer_router)
 app.include_router(stops_router)
 app.include_router(scraps_router)
 app.include_router(summary_router)
+app.include_router(live_router)
 
 
 @app.exception_handler(RateLimitExceeded)
