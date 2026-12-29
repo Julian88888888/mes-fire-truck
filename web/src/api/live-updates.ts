@@ -12,6 +12,7 @@ const ORDER_KEYS = [
   "scraps",
   "stops",
   "overview",
+  "summary",
   "accounting",
   "accounting-all",
   "accounting-history",
@@ -19,6 +20,8 @@ const ORDER_KEYS = [
   "operator-executors",
 ]
 const PEOPLE_KEYS = [
+  // У довіднику операцій видно, скільки людей їх уміють.
+  "operations",
   "people",
   "roles",
   "professions",

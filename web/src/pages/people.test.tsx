@@ -64,8 +64,8 @@ const technologist: Person = {
   role_name: "Технолог",
 }
 
-const turner = { id: 7, name: "Токар", is_active: true, people_count: 1 }
-const fitter = { id: 8, name: "Слюсар", is_active: true, people_count: 0 }
+const turner = { id: 7, name: "Токар", is_active: true, people_count: 1, people: [] }
+const fitter = { id: 8, name: "Слюсар", is_active: true, people_count: 0, people: [] }
 
 type Sent = { method: string; url: string; body: unknown }
 type Answer = { status?: number; body: unknown }

@@ -27,12 +27,21 @@ const me = {
 }
 
 /** Відповіді за початком шляху; решта запитів отримує порожній список. */
-function open(page: Omit<AppPage, "routes">, answers: Record<string, unknown>) {
+function open(
+  page: Omit<AppPage, "routes">,
+  answers: Record<string, unknown>,
+  others: Omit<AppPage, "routes">[] = [],
+) {
   sessionStorage.setItem("mes-token", "token")
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
     const url = String(input)
     if (url.endsWith("/api/me")) {
-      return new Response(JSON.stringify({ ...me, pages: [{ ...page, routes: [] }] }))
+      return new Response(
+        JSON.stringify({
+          ...me,
+          pages: [page, ...others].map((item) => ({ ...item, routes: [] })),
+        }),
+      )
     }
     const key = Object.keys(answers).find((path) => url.includes(path))
     return new Response(JSON.stringify(key ? answers[key] : []))
@@ -48,12 +57,15 @@ beforeEach(() => {
   vi.restoreAllMocks()
 })
 
-const operation = (id: number, name: string, is_active = true) => ({
+const operation = (id: number, name: string, is_active = true, counts = {}) => ({
   id,
   code: String(id).padStart(3, "0"),
   name,
   description: "",
   is_active,
+  routes_count: 0,
+  people_count: 0,
+  ...counts,
 })
 
 const names = () =>
@@ -152,8 +164,39 @@ test("overview load list is narrowed to free or overloaded people", async () => 
         { ...person, id: 2, surname: "Бондар", open_minutes: "100", open_steps: 1 },
         { ...person, id: 3, surname: "Ткач", open_minutes: "0", open_steps: 0 },
       ],
+      "/api/summary/finished-steps": [
+        { day: "2026-12-28", count: 21 },
+        { day: "2026-12-29", count: 4 },
+      ],
+      "/api/summary/sections": [
+        {
+          id: 1,
+          name: "Механічна",
+          is_active: true,
+          on_duty_count: 2,
+          open_minutes: "480.0000",
+          capacity_minutes: 1920,
+        },
+        {
+          id: 2,
+          name: "Складальна",
+          is_active: true,
+          on_duty_count: 0,
+          open_minutes: "0",
+          capacity_minutes: 0,
+        },
+        {
+          id: 3,
+          name: "Стара",
+          is_active: false,
+          on_duty_count: 0,
+          open_minutes: "0",
+          capacity_minutes: 0,
+        },
+      ],
       "/api/": { items: [], total: 0, limit: 1, offset: 0 },
     },
+    [{ id: "operator", path: "/operator", title: "Оператор" }],
   )
   await user.click(await screen.findByRole("button", { name: "Без роботи 1" }))
   expect(screen.getByText("Ткач")).toBeInTheDocument()
@@ -162,6 +205,111 @@ test("overview load list is narrowed to free or overloaded people", async () => 
   expect(screen.getByText("Коваль")).toBeInTheDocument()
   expect(screen.queryByText("Бондар")).not.toBeInTheDocument()
   expect(screen.getByText(/Наживо, оновлено/)).toBeInTheDocument()
+
+  // Найзавантаженішого відкриває «Оператор».
+  expect(screen.getByRole("link", { name: "Понад 960: 1" })).toHaveAttribute(
+    "href",
+    "/operator?executor=1",
+  )
+  expect(screen.getByLabelText("пн, 28.12: закрито 21 операцію")).toBeInTheDocument()
+  expect(screen.getByLabelText("Сьогодні, 29.12: закрито 4 операції")).toBeInTheDocument()
+  expect(
+    screen.getByRole("img", { name: "Завантаження, Механічна: 480 з 1920 хв" }),
+  ).toBeInTheDocument()
+  expect(screen.getByText("Виконавців на роботі немає")).toBeInTheDocument()
+  expect(screen.queryByText("Стара")).not.toBeInTheDocument()
+})
+
+test("operations warn when a routed one has nobody to do it", async () => {
+  open(
+    { id: "operations", path: "/operations", title: "Операції" },
+    {
+      "/api/operations": [
+        operation(1, "Токарна", true, { routes_count: 5, people_count: 3 }),
+        operation(2, "Фрезерна", true, { routes_count: 2 }),
+        operation(3, "Промивання"),
+      ],
+    },
+  )
+  const cells = async (name: string) =>
+    within((await screen.findByRole("cell", { name })).closest("tr")!)
+      .getAllByRole("cell")
+      .slice(3, 5)
+  expect((await cells("Токарна")).map((cell) => cell.textContent)).toEqual(["5", "3"])
+  const [, needed] = await cells("Фрезерна")
+  expect(needed.querySelector("svg")).not.toBeNull()
+  const [, unused] = await cells("Промивання")
+  expect(unused).toHaveTextContent("Нікого")
+  expect(unused.querySelector("svg")).toBeNull()
+})
+
+test("profession card names its people and folds a long list", async () => {
+  const user = userEvent.setup()
+  const people = ["Бондар", "Гнатюк", "Коваль", "Мельник", "Ткач"].map((name, index) => ({
+    id: index + 1,
+    name,
+    status: name === "Гнатюк" ? "disabled" : "active",
+  }))
+  open(
+    { id: "professions", path: "/professions", title: "Професії" },
+    {
+      "/api/professions": [{ id: 1, name: "Токар", is_active: true, people_count: 5, people }],
+    },
+  )
+  const card = await screen.findByRole("article", { name: "Токар" })
+  expect(within(card).getByText("Гнатюк (вимкнений)")).toBeInTheDocument()
+  expect(within(card).queryByText("Ткач")).not.toBeInTheDocument()
+  await user.click(within(card).getByRole("button", { name: "Ще 1" }))
+  expect(within(card).getByText("Ткач")).toBeInTheDocument()
+})
+
+test("skill matrix counts operations by group and warns about a single person", async () => {
+  const user = userEvent.setup()
+  const skill = (operation_id: number, name: string, is_active = true) => ({
+    operation_id,
+    code: String(operation_id).padStart(3, "0"),
+    name,
+    is_active,
+  })
+  const person = (id: number, surname: string, operations: unknown[]) => ({
+    id,
+    surname,
+    name: "",
+    employee_code: String(id),
+    status: "active",
+    qualification_level: 3,
+    operations,
+  })
+  open(
+    { id: "assignments", path: "/assignments", title: "Виконавці" },
+    {
+      "/api/executors": {
+        items: [
+          person(1, "Коваль", [
+            skill(1, "Токарна"),
+            skill(2, "Токарна з ЧПК"),
+            skill(3, "Гартування"),
+          ]),
+          person(2, "Бондар", [
+            skill(1, "Токарна"),
+            skill(4, "Фрезерна", false),
+            skill(5, "Маркування"),
+          ]),
+        ],
+        total: 2,
+        limit: 200,
+        offset: 0,
+      },
+    },
+  )
+  await user.click(await screen.findByRole("tab", { name: "Матриця" }))
+  const table = await screen.findByRole("table", { name: "Матриця вмінь" })
+  const row = within(table).getByRole("button", { name: "Коваль" }).closest("tr")!
+  expect(within(row).getAllByRole("cell")[0]).toHaveTextContent("2")
+  // Вимкнена операція не рахується, а «Інші» не дають попередження.
+  expect(screen.getByText("Термічні: Коваль")).toBeInTheDocument()
+  await user.click(within(table).getByRole("button", { name: "Бондар" }))
+  expect(await screen.findByRole("dialog", { name: "Операції виконавця" })).toBeInTheDocument()
 })
 
 test("several operations of one group are counted, other ones keep their names", async () => {

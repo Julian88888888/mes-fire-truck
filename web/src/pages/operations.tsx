@@ -2,7 +2,16 @@ import { useState } from "react"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { type ColumnDef } from "@tanstack/react-table"
-import { ArrowDown, ArrowUp, CircleCheck, CopyCheck, Plus, PowerOff, Search } from "lucide-react"
+import {
+  ArrowDown,
+  ArrowUp,
+  CircleCheck,
+  CopyCheck,
+  Plus,
+  PowerOff,
+  Search,
+  TriangleAlert,
+} from "lucide-react"
 import { useForm, useWatch } from "react-hook-form"
 import { toast } from "sonner"
 import { z } from "zod"
@@ -225,16 +234,41 @@ export function OperationsPage({ token, page }: PageProps) {
       ),
     },
     {
+      accessorKey: "routes_count",
+      header: () => <span className="hidden md:inline">Маршрути</span>,
+      cell: ({ row }) => (
+        <span className="text-muted-foreground hidden tabular-nums md:inline">
+          {row.original.routes_count}
+        </span>
+      ),
+    },
+    {
+      accessorKey: "people_count",
+      header: "Уміють",
+      cell: ({ row }) => {
+        const { is_active, people_count, routes_count } = row.original
+        if (people_count > 0) return <span className="tabular-nums">{people_count}</span>
+        // Тривожно лише тоді, коли операція потрібна в маршруті, а виконати її нікому.
+        return is_active && routes_count > 0 ? (
+          <TintBadge tint="amber" icon={TriangleAlert}>
+            Нікого
+          </TintBadge>
+        ) : (
+          <span className="text-muted-foreground">Нікого</span>
+        )
+      },
+    },
+    {
       accessorKey: "is_active",
       header: "Стан",
       cell: ({ row }) =>
         row.original.is_active ? (
           <TintBadge tint="green" icon={CircleCheck}>
-            Активна
+            <span className="max-md:sr-only">Активна</span>
           </TintBadge>
         ) : (
           <TintBadge tint="gray" icon={PowerOff}>
-            Вимкнена
+            <span className="max-md:sr-only">Вимкнена</span>
           </TintBadge>
         ),
     },

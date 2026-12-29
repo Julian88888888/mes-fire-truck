@@ -2,7 +2,15 @@ import { useMemo, useState } from "react"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { type ColumnDef } from "@tanstack/react-table"
-import { CircleCheck, MoreHorizontal, PowerOff, Search, TriangleAlert } from "lucide-react"
+import {
+  CircleCheck,
+  Grid3x3,
+  List,
+  MoreHorizontal,
+  PowerOff,
+  Search,
+  TriangleAlert,
+} from "lucide-react"
 import { useForm } from "react-hook-form"
 import { toast } from "sonner"
 import { z } from "zod"
@@ -53,6 +61,7 @@ import type { PageProps } from "@/types"
 
 import { PageHeading } from "./heading"
 import { groupByOperation } from "./operation-groups"
+import { SkillMatrix } from "./skill-matrix"
 import { assignmentPayload, OperationChoices, withAssignedOperations } from "./operation-choices"
 
 type Executor = components["schemas"]["ExecutorOut"]
@@ -149,6 +158,7 @@ function OperationChips({ operations }: { operations: ExecutorOperation[] }) {
 export function AssignmentsPage({ token, page }: PageProps) {
   const queryClient = useQueryClient()
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "disabled">("all")
+  const [view, setView] = useState<"list" | "matrix">("list")
   const [query, setQuery] = useState("")
   const [qualificationFilter, setQualificationFilter] = useState("all")
   const [operationFilter, setOperationFilter] = useState("all")
@@ -328,8 +338,22 @@ export function AssignmentsPage({ token, page }: PageProps) {
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 py-4 sm:px-6">
-      <PageHeading title={page.title} />
-      <div className="flex flex-col gap-3">
+      <PageHeading title={page.title}>
+        <Tabs value={view} onValueChange={(value) => setView(value as "list" | "matrix")}>
+          <TabsList aria-label="Вигляд">
+            <TabsTrigger value="list">
+              <List aria-hidden="true" />
+              Список
+            </TabsTrigger>
+            <TabsTrigger value="matrix">
+              <Grid3x3 aria-hidden="true" />
+              Матриця
+            </TabsTrigger>
+          </TabsList>
+        </Tabs>
+      </PageHeading>
+      {view === "matrix" ? <SkillMatrix token={token} onOpen={setPerson} /> : null}
+      <div className={cn("flex flex-col gap-3", view === "matrix" && "hidden")}>
         <div className="flex flex-wrap items-center gap-3">
           <InputGroup className="w-full max-w-xs bg-card">
             <InputGroupAddon>
@@ -423,7 +447,7 @@ export function AssignmentsPage({ token, page }: PageProps) {
           ) : null}
         </div>
       </div>
-      <Card className="rounded-xl py-0">
+      <Card className={cn("rounded-xl py-0", view === "matrix" && "hidden")}>
         <CardContent className="px-0">
           {executorsQuery.isLoading ? (
             <div className="grid gap-3 p-4">
@@ -459,7 +483,7 @@ export function AssignmentsPage({ token, page }: PageProps) {
           )}
         </CardContent>
       </Card>
-      {total > PAGE_SIZE ? (
+      {view === "list" && total > PAGE_SIZE ? (
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="text-sm text-muted-foreground">
             Сторінка {pageIndex + 1} з {pageCount}

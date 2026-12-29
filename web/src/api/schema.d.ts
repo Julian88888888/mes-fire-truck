@@ -1238,6 +1238,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/summary/finished-steps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Finished Steps
+         * @description Закриті операції за сім днів цеху, сьогодні останнє. Автоматично закриті теж тут.
+         */
+        get: operations["finished_steps_api_summary_finished_steps_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/summary/sections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Sections Load
+         * @description Відкриті хвилини виконавців на роботі проти їхнього спільного ліміту.
+         */
+        get: operations["sections_load_api_summary_sections_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/events": {
         parameters: {
             query?: never;
@@ -1761,6 +1801,16 @@ export interface components {
             /** Work Note */
             work_note?: string | null;
         };
+        /** FinishedDayOut */
+        FinishedDayOut: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /** Count */
+            count: number;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -1923,6 +1973,10 @@ export interface components {
             description: string;
             /** Is Active */
             is_active: boolean;
+            /** Routes Count */
+            routes_count: number;
+            /** People Count */
+            people_count: number;
             /**
              * Created At
              * Format: date-time
@@ -2802,6 +2856,20 @@ export interface components {
             is_active: boolean;
             /** People Count */
             people_count: number;
+            /** People */
+            people: components["schemas"]["ProfessionPersonOut"][];
+        };
+        /** ProfessionPersonOut */
+        ProfessionPersonOut: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "active" | "disabled";
         };
         /** ProfessionUpdate */
         ProfessionUpdate: {
@@ -2977,6 +3045,21 @@ export interface components {
             name: string;
             /** Master Ids */
             master_ids?: number[];
+        };
+        /** SectionLoadOut */
+        SectionLoadOut: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            /** Is Active */
+            is_active: boolean;
+            /** On Duty Count */
+            on_duty_count: number;
+            /** Open Minutes */
+            open_minutes: string;
+            /** Capacity Minutes */
+            capacity_minutes: number;
         };
         /** SectionMasterOut */
         SectionMasterOut: {
@@ -6536,6 +6619,68 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    finished_steps_api_summary_finished_steps_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FinishedDayOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    sections_load_api_summary_sections_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SectionLoadOut"][];
+                };
             };
             /** @description Validation Error */
             422: {

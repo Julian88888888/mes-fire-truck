@@ -5311,6 +5311,108 @@
         }
       }
     },
+    "/api/summary/finished-steps": {
+      "get": {
+        "summary": "Finished Steps",
+        "description": "Закриті операції за сім днів цеху, сьогодні останнє. Автоматично закриті теж тут.",
+        "operationId": "finished_steps_api_summary_finished_steps_get",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FinishedDayOut"
+                  },
+                  "title": "Response Finished Steps Api Summary Finished Steps Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/summary/sections": {
+      "get": {
+        "summary": "Sections Load",
+        "description": "Відкриті хвилини виконавців на роботі проти їхнього спільного ліміту.",
+        "operationId": "sections_load_api_summary_sections_get",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SectionLoadOut"
+                  },
+                  "title": "Response Sections Load Api Summary Sections Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/events": {
       "get": {
         "summary": "Events",
@@ -6785,6 +6887,25 @@
         "type": "object",
         "title": "ExtraWorkPatch"
       },
+      "FinishedDayOut": {
+        "properties": {
+          "day": {
+            "type": "string",
+            "format": "date",
+            "title": "Day"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          }
+        },
+        "type": "object",
+        "required": [
+          "day",
+          "count"
+        ],
+        "title": "FinishedDayOut"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -7261,6 +7382,14 @@
             "type": "boolean",
             "title": "Is Active"
           },
+          "routes_count": {
+            "type": "integer",
+            "title": "Routes Count"
+          },
+          "people_count": {
+            "type": "integer",
+            "title": "People Count"
+          },
           "created_at": {
             "type": "string",
             "format": "date-time",
@@ -7279,6 +7408,8 @@
           "name",
           "description",
           "is_active",
+          "routes_count",
+          "people_count",
           "created_at",
           "updated_at"
         ],
@@ -9715,6 +9846,13 @@
           "people_count": {
             "type": "integer",
             "title": "People Count"
+          },
+          "people": {
+            "items": {
+              "$ref": "#/components/schemas/ProfessionPersonOut"
+            },
+            "type": "array",
+            "title": "People"
           }
         },
         "type": "object",
@@ -9722,9 +9860,37 @@
           "id",
           "name",
           "is_active",
-          "people_count"
+          "people_count",
+          "people"
         ],
         "title": "ProfessionOut"
+      },
+      "ProfessionPersonOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "disabled"
+            ],
+            "title": "Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "status"
+        ],
+        "title": "ProfessionPersonOut"
       },
       "ProfessionUpdate": {
         "properties": {
@@ -10207,6 +10373,44 @@
           "name"
         ],
         "title": "SectionCreate"
+      },
+      "SectionLoadOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "is_active": {
+            "type": "boolean",
+            "title": "Is Active"
+          },
+          "on_duty_count": {
+            "type": "integer",
+            "title": "On Duty Count"
+          },
+          "open_minutes": {
+            "type": "string",
+            "title": "Open Minutes"
+          },
+          "capacity_minutes": {
+            "type": "integer",
+            "title": "Capacity Minutes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "is_active",
+          "on_duty_count",
+          "open_minutes",
+          "capacity_minutes"
+        ],
+        "title": "SectionLoadOut"
       },
       "SectionMasterOut": {
         "properties": {

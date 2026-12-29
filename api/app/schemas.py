@@ -85,11 +85,18 @@ class ProfessionUpdate(BaseModel):
     is_active: bool | None = None
 
 
+class ProfessionPersonOut(BaseModel):
+    id: int
+    name: str
+    status: Literal["active", "disabled"]
+
+
 class ProfessionOut(BaseModel):
     id: int
     name: str
     is_active: bool
     people_count: int
+    people: list[ProfessionPersonOut]
 
 
 class ProfessionAssignIn(BaseModel):
@@ -125,6 +132,21 @@ class SectionOut(BaseModel):
     is_active: bool
     people_count: int
     masters: list[SectionMasterOut]
+
+
+class SectionLoadOut(BaseModel):
+    id: int
+    name: str
+    is_active: bool
+    # Лише виконавці, яким зараз можна дати роботу; хвилини й ліміт теж їхні.
+    on_duty_count: int
+    open_minutes: Decimal
+    capacity_minutes: int
+
+
+class FinishedDayOut(BaseModel):
+    day: date
+    count: int
 
 
 class SectionAssignIn(BaseModel):
@@ -164,6 +186,9 @@ class OperationOut(BaseModel):
     name: str
     description: str
     is_active: bool
+    # У скількох маршрутах деталей є операція і скільки активних виконавців її вміють.
+    routes_count: int
+    people_count: int
     created_at: datetime
     updated_at: datetime
 

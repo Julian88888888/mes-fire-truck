@@ -31,7 +31,7 @@ import {
 import { Input } from "@/components/ui/input"
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group"
 import { Skeleton } from "@/components/ui/skeleton"
-import { IconTile, Panel, TintBadge } from "@/components/visuals"
+import { IconTile, Panel, PersonAvatar, TintBadge } from "@/components/visuals"
 import { cn } from "@/lib/utils"
 import type { PageProps } from "@/types"
 
@@ -40,6 +40,48 @@ import { operationGroup } from "./operation-groups"
 import { peopleWord } from "./people-list"
 
 type Profession = components["schemas"]["ProfessionOut"]
+
+const SHOWN_PEOPLE = 4
+
+/** Хто має професію. Довгий перелік згорнуто, щоб картки лишалися схожими за висотою. */
+function ProfessionPeople({ profession }: { profession: Profession }) {
+  const [open, setOpen] = useState(false)
+  const { people } = profession
+  if (people.length === 0) return null
+  const rest = people.length - SHOWN_PEOPLE
+  return (
+    <div className="grid justify-items-start gap-1">
+      <ul className="flex flex-wrap gap-x-3 gap-y-1.5" aria-label={`Люди: ${profession.name}`}>
+        {(open ? people : people.slice(0, SHOWN_PEOPLE)).map((person) => (
+          <li key={person.id} className="flex items-center gap-1.5">
+            <PersonAvatar
+              id={person.id}
+              name={person.name}
+              size="sm"
+              muted={person.status === "disabled"}
+            />
+            <span>
+              {person.name}
+              {person.status === "disabled" ? " (вимкнений)" : ""}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {rest > 0 ? (
+        <Button
+          type="button"
+          variant="link"
+          size="sm"
+          className="px-0"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+        >
+          {open ? "Згорнути" : `Ще ${rest}`}
+        </Button>
+      ) : null}
+    </div>
+  )
+}
 
 const formSchema = z.object({
   name: z.string().trim().min(1, "Вкажіть назву.").max(200, "Назва задовга."),
@@ -214,7 +256,7 @@ export function ProfessionsPage({ token, page }: PageProps) {
                   unused && "bg-muted/60",
                 )}
               >
-                <CardContent className="grid h-full content-between gap-3">
+                <CardContent className="flex h-full flex-col gap-3">
                   <div className="flex items-start gap-3">
                     <IconTile icon={icon} tint={profession.is_active && !unused ? tint : "gray"} />
                     <div className="min-w-0 flex-1">
@@ -231,7 +273,8 @@ export function ProfessionsPage({ token, page }: PageProps) {
                       </span>
                     )}
                   </div>
-                  <div className="flex items-center justify-between gap-2">
+                  <ProfessionPeople profession={profession} />
+                  <div className="mt-auto flex items-center justify-between gap-2">
                     {profession.is_active ? (
                       <TintBadge tint="green">Активна</TintBadge>
                     ) : (

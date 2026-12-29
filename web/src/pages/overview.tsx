@@ -38,6 +38,8 @@ import type { PageProps } from "@/types"
 
 import { formatChartPercent, stepsWord } from "./chart-format"
 import { PageHeading } from "./heading"
+import { useFinishedDays, useSectionLoad } from "./summary"
+import { FinishedWeek, SectionsLoad } from "./summary-panels"
 
 type PartList = components["schemas"]["PartListOut"]
 type OrderList = components["schemas"]["OrderListOut"]
@@ -329,6 +331,9 @@ export function OverviewPage({ token, page, sessionPages }: PageProps) {
     queryFn: () => apiJson<LoadRow[]>("/api/orders/load", { headers: authHeaders(token) }),
   })
 
+  const finishedQuery = useFinishedDays(token)
+  const sectionsQuery = useSectionLoad(token)
+
   const loaded = loadQuery.data !== undefined
   const loadRows = [...(loadQuery.data ?? [])].sort(
     (left, right) => Number(right.open_minutes) - Number(left.open_minutes),
@@ -336,7 +341,13 @@ export function OverviewPage({ token, page, sessionPages }: PageProps) {
   const capacity = loadRows[0]?.capacity_minutes ?? 960
   const onDuty = loadRows.filter((row) => takesWork(row.absence))
   const freePeople = loadRows.filter(isFree).length
-  const overPeople = loadRows.filter(isOver).length
+  const overRows = loadRows.filter(isOver)
+  const overPeople = overRows.length
+  // Рядки вже за спаданням хвилин, тож перша людина — найбільш завантажена.
+  const relieveLink =
+    overRows.length > 0 && sessionPages.includes("operator")
+      ? `/operator?executor=${overRows[0].id}`
+      : undefined
   const avgMinutes =
     onDuty.length === 0
       ? 0
@@ -350,6 +361,8 @@ export function OverviewPage({ token, page, sessionPages }: PageProps) {
     pausedQuery,
     unassignedQuery,
     loadQuery,
+    finishedQuery,
+    sectionsQuery,
   ]
   const failed = queries.some((query) => query.isError)
   // Чесний вік сторінки — вік найстарішої цифри на ній.
@@ -456,14 +469,16 @@ export function OverviewPage({ token, page, sessionPages }: PageProps) {
             label="Без виконавця"
             value={countText(unassignedQuery, unassignedQuery.data)}
             hint="Чекають людину на операції"
-            action="До завдань"
+            action="Призначити"
           />
           <ActionCard
+            to={relieveLink}
             icon={Gauge}
             tint="red"
             label={`Понад ${capacity}`}
             value={people(overPeople)}
             hint="Люди з перевищенням ліміту хвилин"
+            action="Розвантажити"
           />
           <ActionCard
             to="/accounting?status=paused"
@@ -472,7 +487,7 @@ export function OverviewPage({ token, page, sessionPages }: PageProps) {
             label="На паузі"
             value={countText(pausedQuery, pausedQuery.data)}
             hint="Призупинені завдання"
-            action="До обліку"
+            action="Переглянути"
           />
           <ActionCard
             to={partsLink("/parts?has_route=false")}
@@ -485,6 +500,15 @@ export function OverviewPage({ token, page, sessionPages }: PageProps) {
           />
         </div>
       </section>
+
+      <div className="grid gap-3 lg:grid-cols-2">
+        {finishedQuery.data || !finishedQuery.isError ? (
+          <FinishedWeek days={finishedQuery.data} />
+        ) : null}
+        {sectionsQuery.data || !sectionsQuery.isError ? (
+          <SectionsLoad rows={sectionsQuery.data} />
+        ) : null}
+      </div>
 
       {loaded ? (
         <LoadList rows={loadRows} capacity={capacity} />

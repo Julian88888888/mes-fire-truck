@@ -36,6 +36,7 @@ _SECTION_ROUTES = frozenset(
         "sections.create",
         "sections.update",
         "sections.delete",
+        "summary.read",
         "users.list",
     }
 )
@@ -96,6 +97,7 @@ _OVERVIEW_ROUTES = frozenset(
         "parts.list",
         "orders.list",
         "orders.load",
+        "summary.read",
     }
 )
 _PART_ROUTES = frozenset(

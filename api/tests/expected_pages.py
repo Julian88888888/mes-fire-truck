@@ -48,6 +48,7 @@ SECTIONS_PAGE = {
         "sections.delete",
         "sections.list",
         "sections.update",
+        "summary.read",
         "users.list",
     ],
 }
@@ -162,6 +163,7 @@ ADMIN_PAGES = [
             "orders.list",
             "orders.load",
             "parts.list",
+            "summary.read",
         ],
     },
     TIMESHEET_PAGE,
