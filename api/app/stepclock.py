@@ -21,13 +21,17 @@ from app.shopcal import Calendar, at_minute, load_calendar, shop_day
 from app.worktime import DAY_END
 
 RELEASED = "released"
+# Виконавець зупинив роботу, а причину ще ніхто не записав.
+UNKNOWN = "unknown"
 # Перешкода самої роботи: зі зміною людини вона не зникає.
-BLOCKERS = ("breakdown", "no_material", "no_tool", "drawing")
+BLOCKERS = ("breakdown", "no_material", "no_tool", "drawing", "other", UNKNOWN)
 STOP_LABEL = {
     "breakdown": "Поломка",
     "no_material": "Немає матеріалу",
     "no_tool": "Немає інструмента",
     "drawing": "Питання до креслення",
+    "other": "Інше",
+    UNKNOWN: "Зупинка",
     "pause": "Наряд на паузі",
     "urgent": "Термінова деталь",
     RELEASED: "Знято з роботи",

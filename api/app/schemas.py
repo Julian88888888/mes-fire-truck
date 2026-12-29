@@ -454,7 +454,41 @@ class StepStartIn(BaseModel):
 
 
 class StepStopIn(BaseModel):
-    reason: Literal["breakdown", "no_material", "no_tool", "drawing"]
+    # unknown — виконавець лише зупинив роботу, причину запише механік або майстер.
+    reason: Literal["breakdown", "no_material", "no_tool", "drawing", "unknown"] = "unknown"
+
+
+class StopReasonIn(BaseModel):
+    reason: Literal["breakdown", "no_material", "no_tool", "drawing", "other"]
+    note: str = Field(default="", max_length=200)
+
+
+class StopOut(BaseModel):
+    id: int
+    step_id: int
+    order_number: str
+    part_code: str
+    part_name: str
+    hot: bool
+    step_no: int
+    operation_name: str
+    reason: Literal["breakdown", "no_material", "no_tool", "drawing", "other", "unknown"]
+    note: str
+    # Хто зупинив роботу.
+    who: str | None
+    started_at: datetime
+    # Є значення — робота вже йде, бракує лише причини.
+    ended_at: datetime | None
+
+
+class PerformerDoneOut(BaseModel):
+    step_id: int
+    order_number: str
+    part_code: str
+    part_name: str
+    operation_name: str
+    qty_good: int
+    qty_scrap: int
 
 
 class PerformerTaskOut(BaseModel):
@@ -486,6 +520,7 @@ class PerformerQueueOut(BaseModel):
     next: PerformerTaskOut | None = None
     later: list[PerformerTaskOut] = []
     blocked: list[PerformerTaskOut] = []
+    done_today: list[PerformerDoneOut] = []
     hint: str = ""
     # Що зараз із часом людини: work, break, away, draft або off.
     time_kind: Literal["work", "break", "away", "draft", "off"]

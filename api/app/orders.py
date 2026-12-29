@@ -1796,10 +1796,14 @@ async def _stop(session: AsyncSession, step_id: int, reason: str, current: User)
     return to_order(await _order_or_404(session, step.order_id), with_steps=True)
 
 
-async def _resume(session: AsyncSession, step_id: int, current: User) -> OrderOut:
+async def _resume(
+    session: AsyncSession, step_id: int, current: User, *, own: bool = True
+) -> OrderOut:
+    """`own=False` — право вже перевірив «Усунено» механіка."""
     await lock_dispatch(session)
     step = await _step_or_404(session, step_id)
-    _check_own(step, current)
+    if own:
+        _check_own(step, current)
     await _maybe_undo(session, current, "repair", step.order_id)
     if step.order.status != "in_progress":
         raise HTTPException(status_code=422, detail="Завдання не в роботі.")

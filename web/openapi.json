@@ -4938,6 +4938,162 @@
         }
       }
     },
+    "/api/stops": {
+      "get": {
+        "summary": "List Stops",
+        "operationId": "list_stops_api_stops_get",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/StopOut"
+                  },
+                  "title": "Response List Stops Api Stops Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/stops/{stop_id}/reason": {
+      "put": {
+        "summary": "Write Reason",
+        "operationId": "write_reason_api_stops__stop_id__reason_put",
+        "parameters": [
+          {
+            "name": "stop_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Stop Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StopReasonIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/stops/{stop_id}/fix": {
+      "post": {
+        "summary": "Fix Stop",
+        "operationId": "fix_stop_api_stops__stop_id__fix_post",
+        "parameters": [
+          {
+            "name": "stop_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Stop Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/health": {
       "get": {
         "summary": "Health",
@@ -8796,6 +8952,49 @@
         ],
         "title": "PartsImportStepOut"
       },
+      "PerformerDoneOut": {
+        "properties": {
+          "step_id": {
+            "type": "integer",
+            "title": "Step Id"
+          },
+          "order_number": {
+            "type": "string",
+            "title": "Order Number"
+          },
+          "part_code": {
+            "type": "string",
+            "title": "Part Code"
+          },
+          "part_name": {
+            "type": "string",
+            "title": "Part Name"
+          },
+          "operation_name": {
+            "type": "string",
+            "title": "Operation Name"
+          },
+          "qty_good": {
+            "type": "integer",
+            "title": "Qty Good"
+          },
+          "qty_scrap": {
+            "type": "integer",
+            "title": "Qty Scrap"
+          }
+        },
+        "type": "object",
+        "required": [
+          "step_id",
+          "order_number",
+          "part_code",
+          "part_name",
+          "operation_name",
+          "qty_good",
+          "qty_scrap"
+        ],
+        "title": "PerformerDoneOut"
+      },
       "PerformerQueueOut": {
         "properties": {
           "now": {
@@ -8832,6 +9031,14 @@
             },
             "type": "array",
             "title": "Blocked",
+            "default": []
+          },
+          "done_today": {
+            "items": {
+              "$ref": "#/components/schemas/PerformerDoneOut"
+            },
+            "type": "array",
+            "title": "Done Today",
             "default": []
           },
           "hint": {
@@ -9763,15 +9970,14 @@
               "breakdown",
               "no_material",
               "no_tool",
-              "drawing"
+              "drawing",
+              "unknown"
             ],
-            "title": "Reason"
+            "title": "Reason",
+            "default": "unknown"
           }
         },
         "type": "object",
-        "required": [
-          "reason"
-        ],
         "title": "StepStopIn"
       },
       "StepTimeOut": {
@@ -9824,6 +10030,129 @@
           "total"
         ],
         "title": "StepTimeOut"
+      },
+      "StopOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "step_id": {
+            "type": "integer",
+            "title": "Step Id"
+          },
+          "order_number": {
+            "type": "string",
+            "title": "Order Number"
+          },
+          "part_code": {
+            "type": "string",
+            "title": "Part Code"
+          },
+          "part_name": {
+            "type": "string",
+            "title": "Part Name"
+          },
+          "hot": {
+            "type": "boolean",
+            "title": "Hot"
+          },
+          "step_no": {
+            "type": "integer",
+            "title": "Step No"
+          },
+          "operation_name": {
+            "type": "string",
+            "title": "Operation Name"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "breakdown",
+              "no_material",
+              "no_tool",
+              "drawing",
+              "other",
+              "unknown"
+            ],
+            "title": "Reason"
+          },
+          "note": {
+            "type": "string",
+            "title": "Note"
+          },
+          "who": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Who"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Started At"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "step_id",
+          "order_number",
+          "part_code",
+          "part_name",
+          "hot",
+          "step_no",
+          "operation_name",
+          "reason",
+          "note",
+          "who",
+          "started_at",
+          "ended_at"
+        ],
+        "title": "StopOut"
+      },
+      "StopReasonIn": {
+        "properties": {
+          "reason": {
+            "type": "string",
+            "enum": [
+              "breakdown",
+              "no_material",
+              "no_tool",
+              "drawing",
+              "other"
+            ],
+            "title": "Reason"
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Note",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "reason"
+        ],
+        "title": "StopReasonIn"
       },
       "TimeReportOut": {
         "properties": {

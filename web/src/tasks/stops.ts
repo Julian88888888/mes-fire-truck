@@ -6,6 +6,8 @@ const idleLabels: Record<string, string> = {
   no_material: "Немає матеріалу",
   no_tool: "Немає інструмента",
   drawing: "Питання до креслення",
+  other: "Інше",
+  unknown: "Зупинка без причини",
   pause: "Наряд на паузі",
   urgent: "Термінова деталь",
   away: "Людини немає",
@@ -17,3 +19,7 @@ export const idleLabel = (reason: string | null | undefined) =>
 
 export type StopReason = components["schemas"]["StepStopIn"]["reason"]
 export const stopReasons: StopReason[] = ["breakdown", "no_material", "no_tool", "drawing"]
+
+/** Причини, які записує механік або майстер уже після зупинки. */
+export type FixReason = components["schemas"]["StopReasonIn"]["reason"]
+export const fixReasons: FixReason[] = ["breakdown", "no_material", "no_tool", "drawing", "other"]

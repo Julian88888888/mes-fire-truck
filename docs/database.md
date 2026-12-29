@@ -1,6 +1,6 @@
 # База даних MES
 
-Схема PostgreSQL 18. Таблиці створює лише Alembic (`api/alembic/`), моделі — `api/app/models.py`. Цей документ описує **поточну** схему після ревізії `0031_step_stops`. Жива база `mes` і тестова `mes_test` мають ту саму структуру.
+Схема PostgreSQL 18. Таблиці створює лише Alembic (`api/alembic/`), моделі — `api/app/models.py`. Цей документ описує **поточну** схему після ревізії `0032_stop_reasons`. Жива база `mes` і тестова `mes_test` мають ту саму структуру.
 
 Діаграми нижче — Mermaid ER. Їх малює GitHub і перегляд Markdown у редакторі. Повний розбір кожної таблиці йде після діаграм.
 
@@ -54,7 +54,7 @@ erDiagram
     order_steps ||--o{ order_step_exclusions : "step_id CASCADE"
     users ||--o{ order_step_exclusions : "user_id CASCADE"
     order_steps ||--o{ order_step_stops : "step_id CASCADE"
-    users ||--o{ order_step_stops : "stopped_by SET NULL"
+    users |o--o{ order_step_stops : "stopped_by, reason_by SET NULL"
     users ||--o{ executor_queue_items : "user_id CASCADE"
     order_steps ||--o{ executor_queue_items : "step_id CASCADE"
     users ||--o{ operator_undo : "actor_id CASCADE"
@@ -317,6 +317,7 @@ erDiagram
 | `order_step_exclusions` | `user_id` | `users.id` | CASCADE | так |
 | `order_step_stops` | `step_id` | `order_steps.id` | CASCADE | так |
 | `order_step_stops` | `stopped_by` | `users.id` | SET NULL | ні |
+| `order_step_stops` | `reason_by` | `users.id` | SET NULL | ні |
 | `executor_queue_items` | `user_id` | `users.id` | CASCADE | так |
 | `executor_queue_items` | `step_id` | `order_steps.id` | CASCADE | так |
 | `operator_undo` | `actor_id` | `users.id` | CASCADE | так |
@@ -789,9 +790,12 @@ PK — пара колонок. Що людина має роль майстра
 |---|---|---|
 | `id` | `integer` PK | |
 | `step_id` | `integer` FK | операція |
-| `reason` | `varchar(16)` | `breakdown`, `no_material`, `no_tool`, `drawing`, `pause`, `urgent`, `released` |
+| `reason` | `varchar(16)` | `breakdown`, `no_material`, `no_tool`, `drawing`, `other`, `unknown` (причину ще не записано), `pause`, `urgent`, `released` |
 | `started_at`, `ended_at` | `timestamptz` | початок і кінець |
 | `stopped_by` | `integer` FK, null | хто зупинив |
+| `note` | `varchar(200)`, типово `''` | пояснення до причини; для `other` обов’язкове |
+| `reason_by` | `integer` FK, null | хто записав причину на сторінці зупинок |
+| `reason_at` | `timestamptz`, null | коли записав |
 
 ### `executor_queue_items` — порядок черги виконавця
 
@@ -907,7 +911,7 @@ PK — пара колонок. Що людина має роль майстра
 
 ### `alembic_version` — службова
 
-Один рядок, колонка `version_num varchar(32)`, PK. Зараз: `0031_step_stops`. Продукт цю таблицю не читає; її веде Alembic при старті контейнера API.
+Один рядок, колонка `version_num varchar(32)`, PK. Зараз: `0032_stop_reasons`. Продукт цю таблицю не читає; її веде Alembic при старті контейнера API.
 
 ### `orders_number_seq` — послідовність номерів
 
@@ -947,5 +951,6 @@ PK — пара колонок. Що людина має роль майстра
 | `0029` | `sections`, `section_masters`, дільниця людини |
 | `0030` | табель: графіки, відсутності, додатковий час |
 | `0031` | `order_step_stops`: зупинки операцій із причинами |
+| `0032` | `order_step_stops`: зупинка без причини, `other`, пояснення, хто й коли записав причину |
 
 Після нової міграції оновіть цей файл: таблиці, колонки, ключі й діаграми мають збігатися з `alembic upgrade head`.

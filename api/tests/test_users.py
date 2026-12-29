@@ -221,7 +221,12 @@ async def test_manager_edits_people_but_cannot_add_or_remove(client, admin) -> N
         ("master_3", "", "MASTR3", MASTER_PAGES),
         ("work_distributor", "", "DISTR1", SHIFT_PAGES),
         ("dispatcher", "", "DISPT1", SHIFT_PAGES),
-        ("mechanic", "", "MECHN1", [home_page("mechanic", "Механік")]),
+        (
+            "mechanic",
+            "",
+            "MECHN1",
+            [{**home_page("mechanic", "Механік"), "routes": ["stops.fix", "stops.list"]}],
+        ),
         ("storekeeper_1", "", "STORE1", [home_page("storekeeper", "Комірник 1")]),
         ("storekeeper_2", "", "STORE2", [home_page("storekeeper", "Комірник 2")]),
     ],

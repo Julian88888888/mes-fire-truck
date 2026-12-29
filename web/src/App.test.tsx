@@ -1156,7 +1156,7 @@ test("technologist sees parts link and process placeholder", async () => {
   expect(screen.getByRole("button", { name: "Додати" })).toBeInTheDocument()
 })
 
-test("executor sees assigned operations and no catalog buttons", async () => {
+test("executor sees only the work and no catalog buttons", async () => {
   const user = userEvent.setup()
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
     const url = String(input)
@@ -1194,12 +1194,12 @@ test("executor sees assigned operations and no catalog buttons", async () => {
   await enterAsAdmin(user)
 
   expect(await screen.findByRole("heading", { name: "Виконавець" })).toBeInTheDocument()
-  expect(await screen.findByText("Балансування")).toBeInTheDocument()
-  expect(screen.getByText("Рівень кваліфікації: 3")).toBeInTheDocument()
-  expect(screen.queryByRole("columnheader", { name: "Рівень" })).not.toBeInTheDocument()
+  // Що людина вміє й рівень кваліфікації на її сторінці не показуємо.
+  expect(screen.queryByText("Мої операції")).not.toBeInTheDocument()
+  expect(screen.queryByText(/Рівень кваліфікації/)).not.toBeInTheDocument()
   expect(screen.getByText("Мої завдання")).toBeInTheDocument()
   expect(await screen.findByText("Завдань немає.")).toBeInTheDocument()
-  expect(screen.getByText("Сканування")).toBeInTheDocument()
+  expect(screen.queryByText("Сканування")).not.toBeInTheDocument()
   expect(screen.queryByRole("button", { name: "Додати" })).not.toBeInTheDocument()
   expect(screen.queryByRole("button", { name: "Редагувати" })).not.toBeInTheDocument()
   expect(screen.queryByRole("button", { name: "Видалити" })).not.toBeInTheDocument()
@@ -2697,18 +2697,18 @@ test("executor takes a step, then closes it after the work", async () => {
   await enterAsAdmin(user)
 
   expect(await screen.findByText("Н-0001 · 164-00-00-04 Болт")).toBeInTheDocument()
-  expect(screen.getByRole("button", { name: "Взяв у роботу" })).toHaveClass("min-h-12")
-  expect(screen.getByRole("button", { name: "Взяв у роботу" })).toHaveClass("max-[481px]:h-[76px]")
+  expect(screen.getByRole("button", { name: "Взяв" })).toHaveClass("min-h-12")
+  expect(screen.getByRole("button", { name: "Взяв" })).toHaveClass("max-[481px]:h-[76px]")
   expect(screen.queryByRole("button", { name: "Зробив" })).not.toBeInTheDocument()
   const invalidate = vi.spyOn(queryClient, "invalidateQueries")
-  await user.click(screen.getByRole("button", { name: "Взяв у роботу" }))
+  await user.click(screen.getByRole("button", { name: "Взяв" }))
   expect(await screen.findByText("У роботі")).toBeInTheDocument()
   expect(invalidate).toHaveBeenCalledWith({ queryKey: ["accounting-all"] })
   expect(invalidate).toHaveBeenCalledWith({ queryKey: ["accounting"] })
   expect(invalidate).toHaveBeenCalledWith({ queryKey: ["accounting-history"] })
   expect(document.querySelector("p.text-\\[40px\\]")).toHaveTextContent("хв")
   expect(screen.getByRole("button", { name: "Зробив" })).toHaveClass("max-[481px]:h-[76px]")
-  expect(screen.queryByRole("button", { name: "Взяв у роботу" })).not.toBeInTheDocument()
+  expect(screen.queryByRole("button", { name: "Взяв" })).not.toBeInTheDocument()
   await user.click(screen.getByRole("button", { name: "Зробив" }))
   expect(await screen.findByRole("heading", { name: "Зробив" })).toBeInTheDocument()
   await user.click(screen.getByRole("button", { name: "Зберегти" }))
@@ -2887,7 +2887,7 @@ test("executor cannot take a second step while one is in progress", async () => 
   expect(await screen.findByText("Н-0001 · 164-00-00-04 Болт")).toBeInTheDocument()
   expect(screen.getByText("Н-0002 · 164-00-00-04 Болт")).toBeInTheDocument()
   expect(screen.getByRole("button", { name: "Зробив" })).toBeInTheDocument()
-  expect(screen.queryByRole("button", { name: "Взяв у роботу" })).not.toBeInTheDocument()
+  expect(screen.queryByRole("button", { name: "Взяв" })).not.toBeInTheDocument()
 })
 
 test("executor sees a breakdown and cannot finish the step", async () => {
@@ -2955,7 +2955,7 @@ test("executor sees a breakdown and cannot finish the step", async () => {
 
   expect(await screen.findByText("Н-0001 · 164-00-00-04 Болт")).toBeInTheDocument()
   expect(screen.getByText("Поломка")).toBeInTheDocument()
-  expect(screen.getByRole("heading", { name: "Поки не можна" })).toBeInTheDocument()
+  expect(screen.getByRole("heading", { name: "Зупинено" })).toBeInTheDocument()
   expect(screen.queryByRole("button", { name: "Зробив" })).not.toBeInTheDocument()
 })
 
@@ -5392,7 +5392,7 @@ test("save and next walks through unfinished people and unsaved edits are guarde
   expect(sent).toHaveLength(1)
 })
 
-test("mechanic opens a home page under the shared menu", async () => {
+test("mechanic opens the list of stops under the shared menu", async () => {
   const user = userEvent.setup()
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input) =>
     String(input).endsWith("/api/auth/login")
@@ -5400,7 +5400,7 @@ test("mechanic opens a home page under the shared menu", async () => {
           JSON.stringify({
             token: "token",
             user: { ...admin, role_name: "Механік" },
-            pages: [{ id: "mechanic", path: "/mechanic", title: "Механік", routes: [] }],
+            pages: [{ id: "mechanic", path: "/mechanic", title: "Механік", routes: ["stops.list", "stops.fix"] }],
           }),
         )
       : new Response("[]"),
@@ -5409,5 +5409,5 @@ test("mechanic opens a home page under the shared menu", async () => {
   render(<App />)
   await enterAsAdmin(user)
   expect(await screen.findByRole("heading", { name: "Механік" })).toBeInTheDocument()
-  expect(screen.getByText("Поломки")).toBeInTheDocument()
+  expect(await screen.findByText("Поломок і зупинок немає.")).toBeInTheDocument()
 })

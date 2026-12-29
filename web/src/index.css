@@ -304,6 +304,27 @@
   outline-offset: -5px;
 }
 
+/* Термінова робота блимає, доки її не взяли. */
+@keyframes hot-blink {
+  50% {
+    background-color: var(--state-bad);
+    color: var(--state-bad-fg);
+  }
+}
+.hot-blink {
+  background-color: #c62828;
+  color: #fff;
+  animation: hot-blink 1s step-end infinite;
+}
+.hot-blink .text-muted-foreground {
+  color: inherit;
+}
+@media (prefers-reduced-motion: reduce) {
+  .hot-blink {
+    animation: none;
+  }
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;

@@ -6,9 +6,7 @@ import { toast } from "sonner"
 import { z } from "zod"
 
 import { apiJson, authHeaders } from "@/api/client"
-import type { components } from "@/api/schema"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import {
   Dialog,
   DialogContent,
@@ -33,15 +31,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table"
-import type { StopReason } from "@/tasks/stops"
 import { SCRAP_REASONS } from "@/tasks/types"
 import type { PageProps } from "@/types"
 
@@ -51,13 +40,9 @@ import {
   type PerformerQueue,
   type PerformerTask,
   type StartInput,
-  taskTitle,
   timeNote,
 } from "./executor-tasks"
 import { PageHeading } from "./heading"
-import { StopDialog } from "./stop-dialog"
-
-type Assignment = components["schemas"]["AssignmentOut"]
 
 const finishSchema = z
   .object({
@@ -73,15 +58,10 @@ const finishSchema = z
 
 type FinishValues = z.infer<typeof finishSchema>
 
-export function ExecutorPage({ token, me, page }: PageProps) {
+export function ExecutorPage({ token, page }: PageProps) {
   const queryClient = useQueryClient()
   const [finishTask, setFinishTask] = useState<PerformerTask | null>(null)
-  const [stopTask, setStopTask] = useState<PerformerTask | null>(null)
   const [asking, setAsking] = useState(false)
-  const operationsQuery = useQuery({
-    queryKey: ["me-operations"],
-    queryFn: () => apiJson<Assignment[]>("/api/me/operations", { headers: authHeaders(token) }),
-  })
   const tasksQuery = useQuery({
     queryKey: ["me-tasks"],
     // Попередню операцію закривають інші люди, тож «можна взяти» з'являється саме.
@@ -128,11 +108,14 @@ export function ExecutorPage({ token, me, page }: PageProps) {
     onError,
   })
   const stopMutation = useMutation({
-    mutationFn: ({ stepId, reason }: { stepId: number; reason: StopReason }) =>
+    mutationFn: ({ stepId, reason }: { stepId: number; reason: "breakdown" | "unknown" }) =>
       post(`/api/order-steps/${stepId}/stop`, { reason }),
-    onSuccess: async () => {
-      toast.success("Операцію зупинено. Можна взяти іншу.")
-      setStopTask(null)
+    onSuccess: async (_data, { reason }) => {
+      toast.success(
+        reason === "breakdown"
+          ? "Поломку передано механіку. Можна взяти іншу деталь."
+          : "Роботу зупинено, механік бачить. Можна взяти іншу деталь.",
+      )
       await refresh()
     },
     onError,
@@ -166,7 +149,6 @@ export function ExecutorPage({ token, me, page }: PageProps) {
     onError,
   })
 
-  const operations = operationsQuery.data ?? []
   const queue = tasksQuery.data
   const routes = page.routes ?? []
 
@@ -199,7 +181,8 @@ export function ExecutorPage({ token, me, page }: PageProps) {
               })
               setFinishTask(task)
             }}
-            onStop={setStopTask}
+            onStop={(task, reason) => stopMutation.mutate({ stepId: task.step_id, reason })}
+            stopping={stopMutation.isPending}
           />
         ) : tasksQuery.isError ? (
           <p className="text-destructive text-sm">
@@ -210,65 +193,6 @@ export function ExecutorPage({ token, me, page }: PageProps) {
         )}
       </section>
 
-      <section className="grid gap-3">
-        <p className="text-sm">
-          {me.qualification_level
-            ? `Рівень кваліфікації: ${me.qualification_level}`
-            : "Рівень кваліфікації не задано."}
-        </p>
-        <h2 className="font-heading text-lg font-medium">Мої операції</h2>
-        {operationsQuery.isLoading ? (
-          <Skeleton className="h-24 w-full" />
-        ) : operationsQuery.isError ? (
-          <p className="text-sm text-destructive">
-            {operationsQuery.error.message || "Не вдалося завантажити операції."}
-          </p>
-        ) : operations.length === 0 ? (
-          <p className="text-sm text-muted-foreground">Операцій ще немає.</p>
-        ) : (
-          <Card className="py-0">
-            <CardContent className="px-0">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Код</TableHead>
-                    <TableHead>Назва</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {operations.map((row) => (
-                    <TableRow key={row.operation_id}>
-                      <TableCell>{row.code}</TableCell>
-                      <TableCell>
-                        {row.name}
-                        {row.is_active === false ? " · вимкнена" : ""}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </CardContent>
-          </Card>
-        )}
-      </section>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Сканування</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <p className="text-sm text-muted-foreground">Ще не підключено.</p>
-        </CardContent>
-      </Card>
-
-      {stopTask ? (
-        <StopDialog
-          target={taskTitle(stopTask)}
-          busy={stopMutation.isPending}
-          onStop={(reason) => stopMutation.mutate({ stepId: stopTask.step_id, reason })}
-          onClose={() => setStopTask(null)}
-        />
-      ) : null}
       {asking ? (
         <ExtraDialog
           busy={extraMutation.isPending}

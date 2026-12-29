@@ -1110,6 +1110,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/stops": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Stops */
+        get: operations["list_stops_api_stops_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/stops/{stop_id}/reason": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Write Reason */
+        put: operations["write_reason_api_stops__stop_id__reason_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/stops/{stop_id}/fix": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Fix Stop */
+        post: operations["fix_stop_api_stops__stop_id__fix_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/health": {
         parameters: {
             query?: never;
@@ -2477,6 +2528,23 @@ export interface components {
             /** Complexity */
             complexity?: number | null;
         };
+        /** PerformerDoneOut */
+        PerformerDoneOut: {
+            /** Step Id */
+            step_id: number;
+            /** Order Number */
+            order_number: string;
+            /** Part Code */
+            part_code: string;
+            /** Part Name */
+            part_name: string;
+            /** Operation Name */
+            operation_name: string;
+            /** Qty Good */
+            qty_good: number;
+            /** Qty Scrap */
+            qty_scrap: number;
+        };
         /** PerformerQueueOut */
         PerformerQueueOut: {
             now?: components["schemas"]["PerformerTaskOut"] | null;
@@ -2491,6 +2559,11 @@ export interface components {
              * @default []
              */
             blocked: components["schemas"]["PerformerTaskOut"][];
+            /**
+             * Done Today
+             * @default []
+             */
+            done_today: components["schemas"]["PerformerDoneOut"][];
             /**
              * Hint
              * @default
@@ -2813,9 +2886,10 @@ export interface components {
         StepStopIn: {
             /**
              * Reason
+             * @default unknown
              * @enum {string}
              */
-            reason: "breakdown" | "no_material" | "no_tool" | "drawing";
+            reason: "breakdown" | "no_material" | "no_tool" | "drawing" | "unknown";
         };
         /** StepTimeOut */
         StepTimeOut: {
@@ -2830,6 +2904,54 @@ export interface components {
             plan_start?: string | null;
             /** Plan End */
             plan_end?: string | null;
+        };
+        /** StopOut */
+        StopOut: {
+            /** Id */
+            id: number;
+            /** Step Id */
+            step_id: number;
+            /** Order Number */
+            order_number: string;
+            /** Part Code */
+            part_code: string;
+            /** Part Name */
+            part_name: string;
+            /** Hot */
+            hot: boolean;
+            /** Step No */
+            step_no: number;
+            /** Operation Name */
+            operation_name: string;
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "breakdown" | "no_material" | "no_tool" | "drawing" | "other" | "unknown";
+            /** Note */
+            note: string;
+            /** Who */
+            who: string | null;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /** Ended At */
+            ended_at: string | null;
+        };
+        /** StopReasonIn */
+        StopReasonIn: {
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "breakdown" | "no_material" | "no_tool" | "drawing" | "other";
+            /**
+             * Note
+             * @default
+             */
+            note: string;
         };
         /** TimeReportOut */
         TimeReportOut: {
@@ -5966,6 +6088,103 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["PerformerQueueOut"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_stops_api_stops_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StopOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    write_reason_api_stops__stop_id__reason_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                stop_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StopReasonIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    fix_stop_api_stops__stop_id__fix_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                stop_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

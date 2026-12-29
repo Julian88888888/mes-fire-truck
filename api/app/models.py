@@ -349,7 +349,7 @@ class OrderStepStop(Base):
     __table_args__ = (
         CheckConstraint(
             "reason IN ('breakdown', 'no_material', 'no_tool', 'drawing', 'pause', 'urgent',"
-            " 'released')",
+            " 'released', 'other', 'unknown')",
             name="ck_order_step_stops_reason",
         ),
         CheckConstraint(
@@ -375,6 +375,13 @@ class OrderStepStop(Base):
         ForeignKey("users.id", name="fk_order_step_stops_stopped_by", ondelete="SET NULL"),
         nullable=True,
     )
+    # Причину записує механік або майстер, часто вже після зупинки.
+    note: Mapped[str] = mapped_column(String(200), default="", server_default="")
+    reason_by: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", name="fk_order_step_stops_reason_by", ondelete="SET NULL"),
+        nullable=True,
+    )
+    reason_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class ExecutorQueueItem(Base):
