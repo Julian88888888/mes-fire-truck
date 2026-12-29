@@ -41,7 +41,6 @@ const blocks: Record<string, Block[]> = {
     { title: "Імпорт", to: "/parts-import" },
     { title: "Техпроцеси" },
   ],
-  mechanic: [{ title: "Поломки" }],
   storekeeper: [{ title: "Матеріали" }],
 }
 

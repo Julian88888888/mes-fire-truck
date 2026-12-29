@@ -43,6 +43,11 @@ def _dump_stops(step: OrderStep) -> list[dict[str, object]]:
             "started_at": _dump_dt(row.started_at.astimezone(UTC)),
             "ended_at": _dump_dt(None if row.ended_at is None else row.ended_at.astimezone(UTC)),
             "stopped_by": row.stopped_by,
+            "note": row.note or "",
+            "reason_by": row.reason_by,
+            "reason_at": _dump_dt(
+                None if row.reason_at is None else row.reason_at.astimezone(UTC)
+            ),
         }
         for row in step.stops
     ]
@@ -56,6 +61,9 @@ def _load_stops(item: dict[str, object]) -> list[OrderStepStop]:
             started_at=_load_dt(row["started_at"]),
             ended_at=_load_dt(row["ended_at"]),
             stopped_by=row["stopped_by"],
+            note=row.get("note", ""),
+            reason_by=row.get("reason_by"),
+            reason_at=_load_dt(row.get("reason_at")),
         )
         for row in item.get("stops", [])  # type: ignore[union-attr]
     ]

@@ -137,6 +137,12 @@ ADMIN_PAGES = [
         ],
     },
     {
+        "id": "stops",
+        "path": "/stops",
+        "title": "Зупинки",
+        "routes": ["stops.fix", "stops.list"],
+    },
+    {
         "id": "accounting",
         "path": "/accounting",
         "title": "Облік",
@@ -200,7 +206,7 @@ DEPUTY_PAGES = [
 _SHIFT_COMMON = [
     page
     for page in ADMIN_PAGES
-    if page["id"] in {"orders", "operator", "accounting", "overview"}
+    if page["id"] in {"orders", "operator", "stops", "accounting", "overview"}
 ]
 SHIFT_PAGES = [*_SHIFT_COMMON, {**TIMESHEET_PAGE, "routes": ["timesheet.read"]}]
 MASTER_PAGES = [

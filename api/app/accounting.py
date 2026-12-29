@@ -362,6 +362,12 @@ def _order_audit_text(event: AuditEvent, order: Order | None) -> tuple[str, str,
             f"{number} · {event.old_value} → {event.new_value}{part}",
             "order_ready",
         )
+    if event.field == "stop_reason":
+        return (
+            "Причину зупинки записано",
+            f"{number} · операція {event.new_value}{part}",
+            "order_stop_reason",
+        )
     if event.field == "broken" and "·" in (event.new_value or ""):
         return "Операцію зупинено", f"{number} · операція {event.new_value}{part}", "order_stopped"
     if event.field == "broken":

@@ -120,6 +120,7 @@ _PART_IMPORT_ROUTES = frozenset(
         "parts.import.template",
     }
 )
+_STOP_ROUTES = frozenset({"stops.list", "stops.fix"})
 _TIMESHEET_READ = frozenset({"timesheet.read"})
 _TIMESHEET_MASTER = _TIMESHEET_READ | {"timesheet.absences", "timesheet.extra"}
 _TIMESHEET_MANAGER = _TIMESHEET_MASTER | {"timesheet.approve", "timesheet.schedules"}
@@ -163,6 +164,7 @@ def _shop_manager_pages(role: str, title: str) -> tuple[Page, ...]:
         Page(role, "parts", "/parts", "Деталі", _PART_ROUTES),
         Page(role, "orders", "/orders", "Завдання", _ORDER_ROUTES),
         Page(role, "operator", "/operator", "Оператор", _OPERATOR_ROUTES),
+        Page(role, "stops", "/stops", "Зупинки", _STOP_ROUTES),
         Page(role, "accounting", "/accounting", "Облік", _ACCOUNTING_ROUTES),
         Page(role, "overview", "/overview", "Огляд", _OVERVIEW_ROUTES),
         Page(role, "timesheet", "/timesheet", "Табель", _TIMESHEET_MANAGER),
@@ -175,6 +177,7 @@ def _shift_pages(role: str, timesheet: frozenset[str]) -> tuple[Page, ...]:
     return (
         Page(role, "orders", "/orders", "Завдання", _ORDER_ROUTES),
         Page(role, "operator", "/operator", "Оператор", _OPERATOR_ROUTES),
+        Page(role, "stops", "/stops", "Зупинки", _STOP_ROUTES),
         Page(role, "accounting", "/accounting", "Облік", _ACCOUNTING_ROUTES),
         Page(role, "overview", "/overview", "Огляд", _OVERVIEW_ROUTES),
         Page(role, "timesheet", "/timesheet", "Табель", timesheet),
@@ -191,6 +194,7 @@ PAGES: tuple[Page, ...] = (
     Page("admin", "parts", "/parts", "Деталі", _PART_ROUTES),
     Page("admin", "orders", "/orders", "Завдання", _ORDER_ROUTES),
     Page("admin", "operator", "/operator", "Оператор", _OPERATOR_ROUTES),
+    Page("admin", "stops", "/stops", "Зупинки", _STOP_ROUTES),
     Page("admin", "accounting", "/accounting", "Облік", _ACCOUNTING_ROUTES),
     Page("admin", "overview", "/overview", "Огляд", _OVERVIEW_ROUTES),
     Page("admin", "timesheet", "/timesheet", "Табель", _TIMESHEET_MANAGER),
@@ -202,7 +206,7 @@ PAGES: tuple[Page, ...] = (
     *_shift_pages("master_3", _TIMESHEET_MASTER),
     *_shift_pages("work_distributor", _TIMESHEET_READ),
     *_shift_pages("dispatcher", _TIMESHEET_READ),
-    Page("mechanic", "mechanic", "/mechanic", "Механік", frozenset()),
+    Page("mechanic", "mechanic", "/mechanic", "Механік", _STOP_ROUTES),
     Page("storekeeper_1", "storekeeper", "/storekeeper", "Комірник 1", frozenset()),
     Page("storekeeper_2", "storekeeper", "/storekeeper", "Комірник 2", frozenset()),
     Page("technologist", "technologist", "/technologist", "Технолог", frozenset()),

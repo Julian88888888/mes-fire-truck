@@ -15,13 +15,15 @@ import { PartsPage } from "./parts"
 import { PeoplePage } from "./people"
 import { ProfessionsPage } from "./professions"
 import { SectionsPage } from "./sections"
+import { StopsPage } from "./stops"
 import { TimesheetPage } from "./timesheet"
 
 export const pageComponents: Record<string, ComponentType<PageProps>> = {
   admin: HomePage,
   manager: HomePage,
   technologist: HomePage,
-  mechanic: HomePage,
+  mechanic: StopsPage,
+  stops: StopsPage,
   storekeeper: HomePage,
   executor: ExecutorPage,
   people: PeoplePage,

@@ -5,15 +5,18 @@ from __future__ import annotations
 from datetime import timedelta
 
 from fastapi import APIRouter, Depends
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app import clock
 from app.auth import get_session, require_route
 from app.forecast import Forecast, build_forecast, rank, seconds_left
 from app.models import Order, OrderStep, User
 from app.orders import _person_name
-from app.schemas import PerformerQueueOut, PerformerTaskOut
+from app.schemas import PerformerDoneOut, PerformerQueueOut, PerformerTaskOut
 from app.shared import shared
+from app.shopcal import at_minute, shop_day
 from app.stepclock import STOP_LABEL, current_stop
 
 router = APIRouter()
@@ -95,6 +98,31 @@ def _soon_urgent(
     return 0, f"Скоро звільниться термінова {name}. Уточніть у майстра, чи починати довгу роботу."
 
 
+async def _done_today(session: AsyncSession, person: User) -> list[PerformerDoneOut]:
+    rows = await session.scalars(
+        select(OrderStep)
+        .options(selectinload(OrderStep.order).selectinload(Order.part))
+        .where(
+            OrderStep.assignee_id == person.id,
+            OrderStep.status == "done",
+            OrderStep.finished_at >= at_minute(shop_day(clock.now()), 0),
+        )
+        .order_by(OrderStep.finished_at.desc(), OrderStep.id.desc())
+    )
+    return [
+        PerformerDoneOut(
+            step_id=step.id,
+            order_number=step.order.number,
+            part_code=step.order.part.code,
+            part_name=step.order.part.name,
+            operation_name=step.operation_name,
+            qty_good=step.qty_good or 0,
+            qty_scrap=step.qty_scrap or 0,
+        )
+        for step in rows
+    ]
+
+
 async def performer_queue(
     session: AsyncSession, person: User, *, fresh: bool = False
 ) -> PerformerQueueOut:
@@ -144,4 +172,6 @@ async def my_queue(
     session: AsyncSession = Depends(get_session),
     current: User = Depends(require_route("order_steps.mine")),
 ) -> PerformerQueueOut:
-    return await performer_queue(session, current)
+    result = await performer_queue(session, current)
+    result.done_today = await _done_today(session, current)
+    return result

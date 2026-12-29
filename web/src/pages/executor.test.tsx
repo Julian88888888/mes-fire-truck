@@ -68,16 +68,18 @@ beforeEach(() => {
   vi.restoreAllMocks()
 })
 
-test("stops the work with a reason", async () => {
+test.each([
+  ["Поломка", "breakdown"],
+  ["Зупинка", "unknown"],
+])("%s is one tap without questions", async (button, reason) => {
   const user = userEvent.setup()
   const sent = open({ now: running, next: task(2) })
-  await user.click(await screen.findByRole("button", { name: "Не можу продовжити" }))
-  await user.click(screen.getByRole("button", { name: "Немає матеріалу" }))
+  await user.click(await screen.findByRole("button", { name: button }))
   await waitFor(() =>
-    expect(sent).toEqual([{ path: "/api/order-steps/1/stop", body: { reason: "no_material" } }]),
+    expect(sent).toEqual([{ path: "/api/order-steps/1/stop", body: { reason } }]),
   )
   // Поки є робота, наступну видно, але взяти її не можна.
-  expect(screen.queryByRole("button", { name: "Взяв у роботу" })).not.toBeInTheDocument()
+  expect(screen.queryByRole("button", { name: "Взяв" })).not.toBeInTheDocument()
 })
 
 test("another task needs a reason, blocked ones say why", async () => {
@@ -92,7 +94,7 @@ test("another task needs a reason, blocked ones say why", async () => {
   })
   expect(await screen.findByText("Чекає: Фрезерна, Рой")).toBeInTheDocument()
   // Перервану термінова поверне сама.
-  expect(screen.queryByRole("button", { name: "Можна продовжити" })).not.toBeInTheDocument()
+  expect(screen.queryByRole("button", { name: "Продовжити" })).not.toBeInTheDocument()
   await user.click(screen.getByRole("button", { name: "Взяти цю" }))
   const form = screen.getByRole("dialog")
   expect(within(form).getByRole("button", { name: "Взяти в роботу" })).toBeDisabled()
@@ -103,6 +105,47 @@ test("another task needs a reason, blocked ones say why", async () => {
       { path: "/api/order-steps/3/start", body: { note: "Верстат налаштовано" } },
     ]),
   )
+})
+
+test("a stopped task says who is waited for and can go on", async () => {
+  const user = userEvent.setup()
+  const sent = open({
+    blocked: [task(6, { blocked: "Зупинка", broken: true, stop_reason: "unknown" })],
+  })
+  expect(await screen.findByText("причину ще не записано")).toBeInTheDocument()
+  await user.click(screen.getByRole("button", { name: "Продовжити" }))
+  await waitFor(() => expect(sent).toEqual([{ path: "/api/order-steps/6/resume", body: null }]))
+})
+
+test("urgent work blinks until it is taken", async () => {
+  open({ next: task(2, { hot: true }), later: [task(3, { hot: true }), task(4)] })
+  await screen.findByText("Н-0002 · Д-1 Вал")
+  expect(document.querySelectorAll(".hot-blink")).toHaveLength(2)
+  cleanup()
+  queryClient.clear()
+  open({ now: { ...running, hot: true } })
+  await screen.findByText("Н-0001 · Д-1 Вал")
+  expect(document.querySelectorAll(".hot-blink")).toHaveLength(0)
+})
+
+test("work done today is folded into one line", async () => {
+  open({
+    done_today: [
+      {
+        step_id: 9,
+        order_number: "Н-0009",
+        part_code: "Д-9",
+        part_name: "Шків",
+        operation_name: "Токарна",
+        qty_good: 9,
+        qty_scrap: 1,
+      },
+    ],
+  })
+  expect((await screen.findByText("Зроблено сьогодні: 1")).closest("details")).not.toHaveAttribute(
+    "open",
+  )
+  expect(screen.getByText("9 шт, брак 1")).toBeInTheDocument()
 })
 
 test("asks for extra time and explains why the clock stands", async () => {

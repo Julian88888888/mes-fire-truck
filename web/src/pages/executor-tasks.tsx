@@ -15,15 +15,21 @@ import {
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { cn } from "@/lib/utils"
 import { momentText } from "@/tasks/live"
+import { idleLabel } from "@/tasks/stops"
 
 import { formatStepWork } from "./order-time"
 
 export type PerformerQueue = components["schemas"]["PerformerQueueOut"]
 export type PerformerTask = components["schemas"]["PerformerTaskOut"]
+type PerformerDone = components["schemas"]["PerformerDoneOut"]
 export type StartInput = { stepId: number; note?: string }
 
 const BIG = "min-h-12 max-[481px]:h-[76px] max-[481px]:text-2xl"
+// На телефоні головна кнопка на всю ширину, дві інші — під нею навпіл.
+const MAIN = `${BIG} max-[481px]:w-full`
+const HALF = `${BIG} max-[481px]:flex-1`
 export const taskTitle = (task: PerformerTask) =>
   `${task.order_number} · ${task.part_code} ${task.part_name}`
 
@@ -64,7 +70,12 @@ function TaskCard({
     return () => window.clearInterval(timer)
   }, [running])
   return (
-    <Card className="max-[481px]:rounded-[14px] max-[481px]:py-3.5">
+    <Card
+      className={cn(
+        "max-[481px]:rounded-[14px] max-[481px]:py-3.5",
+        task.hot && !running && "hot-blink",
+      )}
+    >
       <CardHeader>
         <CardTitle className="text-base">{taskTitle(task)}</CardTitle>
       </CardHeader>
@@ -77,11 +88,24 @@ function TaskCard({
         ) : null}
         <div className="flex flex-wrap gap-2">
           <Badge variant="secondary">{label}</Badge>
-          {task.hot ? <Badge variant="destructive">Терміново</Badge> : null}
-          <Badge variant="outline">{task.qty_in ?? "—"} шт</Badge>
-          <Badge variant="outline">норма {formatMinutes(task.planned_minutes)} хв</Badge>
+          {task.hot ? (
+            <Badge
+              variant={running ? "destructive" : "outline"}
+              className={running ? undefined : "border-current text-inherit"}
+            >
+              Терміново
+            </Badge>
+          ) : null}
+          <Badge variant="outline" className="text-inherit">
+            {task.qty_in ?? "—"} шт
+          </Badge>
+          <Badge variant="outline" className="text-inherit">
+            норма {formatMinutes(task.planned_minutes)} хв
+          </Badge>
           {!running && task.started && task.spent_minutes > 0 ? (
-            <Badge variant="outline">уже {task.spent_minutes} хв</Badge>
+            <Badge variant="outline" className="text-inherit">
+              уже {task.spent_minutes} хв
+            </Badge>
           ) : null}
         </div>
         {task.start_at && task.end_at ? (
@@ -105,6 +129,35 @@ function Block({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
+/** Зупинку й поломку людина може зняти сама; перервану термінова поверне без неї. */
+const canResume = (task: PerformerTask) => task.broken && task.stop_reason !== "urgent"
+
+function DoneToday({ rows }: { rows: PerformerDone[] }) {
+  if (rows.length === 0) return null
+  return (
+    <details className="border-border rounded-lg border">
+      <summary className="min-h-12 cursor-pointer p-3 font-medium">
+        Зроблено сьогодні: {rows.length}
+      </summary>
+      <ul className="divide-border divide-y border-t text-sm">
+        {rows.map((row) => (
+          <li key={row.step_id} className="flex items-center gap-2 p-3">
+            <div className="min-w-0 flex-1">
+              <p className="font-medium">
+                {row.order_number} · {row.part_code} {row.part_name}
+              </p>
+              <p className="text-muted-foreground">{row.operation_name}</p>
+            </div>
+            <span>
+              {row.qty_good} шт{row.qty_scrap > 0 ? `, брак ${row.qty_scrap}` : ""}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </details>
+  )
+}
+
 /** Одна робота зараз, одна наступна, решта — коротким списком. */
 export function ExecutorTasks({
   queue,
@@ -113,33 +166,53 @@ export function ExecutorTasks({
   resume,
   onFinish,
   onStop,
+  stopping,
 }: {
   queue: PerformerQueue
   routes: string[]
   start: UseMutationResult<unknown, Error, StartInput>
   resume: UseMutationResult<unknown, Error, number>
   onFinish: (task: PerformerTask) => void
-  onStop: (task: PerformerTask) => void
+  onStop: (task: PerformerTask, reason: "breakdown" | "unknown") => void
+  stopping: boolean
 }) {
   const [other, setOther] = useState<PerformerTask | null>(null)
   const { now, next } = queue
   const later = queue.later ?? []
-  const blocked = queue.blocked ?? []
-  if (!now && !next && later.length + blocked.length === 0) {
-    return <p className="text-muted-foreground text-sm">Завдань немає.</p>
-  }
+  const stopped = (queue.blocked ?? []).filter(canResume)
+  const blocked = (queue.blocked ?? []).filter((task) => !canResume(task))
+  const canStop = routes.includes("order_steps.stop_own")
+  const empty = !now && !next && later.length + stopped.length + blocked.length === 0
   return (
     <div className="grid gap-5">
+      {empty ? <p className="text-muted-foreground text-sm">Завдань немає.</p> : null}
       {now ? (
         <Block title="Зараз">
           <TaskCard task={now} label="У роботі">
-            <Button type="button" className={BIG} onClick={() => onFinish(now)}>
+            <Button type="button" className={MAIN} onClick={() => onFinish(now)}>
               Зробив
             </Button>
-            {routes.includes("order_steps.stop_own") ? (
-              <Button type="button" variant="outline" className={BIG} onClick={() => onStop(now)}>
-                Не можу продовжити
-              </Button>
+            {canStop ? (
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className={HALF}
+                  disabled={stopping}
+                  onClick={() => onStop(now, "breakdown")}
+                >
+                  Поломка
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className={HALF}
+                  disabled={stopping}
+                  onClick={() => onStop(now, "unknown")}
+                >
+                  Зупинка
+                </Button>
+              </>
             ) : null}
           </TaskCard>
         </Block>
@@ -155,11 +228,11 @@ export function ExecutorTasks({
             {now ? null : (
               <Button
                 type="button"
-                className={BIG}
+                className={MAIN}
                 disabled={start.isPending}
                 onClick={() => start.mutate({ stepId: next.step_id })}
               >
-                Взяв у роботу
+                Взяв
               </Button>
             )}
           </TaskCard>
@@ -169,22 +242,66 @@ export function ExecutorTasks({
         <Block title="Потім">
           <ol className="border-border divide-border divide-y rounded-lg border">
             {later.map((task) => (
-              <li key={task.step_id} className="flex flex-wrap items-center gap-2 p-3 text-sm">
+              <li
+                key={task.step_id}
+                className={cn(
+                  "flex flex-wrap items-center gap-2 p-3 text-sm",
+                  task.hot && "hot-blink",
+                )}
+              >
                 <div className="min-w-0 flex-1">
                   <p className="font-medium">{taskTitle(task)}</p>
                   <p className="text-muted-foreground">
+                    {task.hot ? "Терміново · " : ""}
                     {task.operation_name} · {formatMinutes(task.planned_minutes)} хв
                     {task.start_at ? ` · орієнтовно ${momentText(task.start_at)}` : ""}
                   </p>
                 </div>
                 {now ? null : (
-                  <Button type="button" variant="outline" onClick={() => setOther(task)}>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="text-foreground min-h-11"
+                    onClick={() => setOther(task)}
+                  >
                     Взяти цю
                   </Button>
                 )}
               </li>
             ))}
           </ol>
+        </Block>
+      ) : null}
+      {stopped.length > 0 ? (
+        <Block title="Зупинено">
+          <ul className="border-border divide-border divide-y rounded-lg border">
+            {stopped.map((task) => (
+              <li key={task.step_id} className="flex flex-wrap items-center gap-2 p-3 text-sm">
+                <div className="min-w-0 flex-1">
+                  <p className="font-medium">{taskTitle(task)}</p>
+                  <p className="text-muted-foreground">
+                    Час стоїть ·{" "}
+                    <span>
+                      {task.stop_reason === "unknown"
+                        ? "причину ще не записано"
+                        : idleLabel(task.stop_reason ?? "breakdown")}
+                    </span>
+                  </p>
+                </div>
+                {canStop ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="min-h-11"
+                    disabled={resume.isPending}
+                    onClick={() => resume.mutate(task.step_id)}
+                  >
+                    Продовжити
+                  </Button>
+                ) : null}
+              </li>
+            ))}
+          </ul>
         </Block>
       ) : null}
       {blocked.length > 0 ? (
@@ -198,23 +315,12 @@ export function ExecutorTasks({
                     {task.operation_name} · <span>{task.blocked}</span>
                   </p>
                 </div>
-                {task.broken &&
-                task.stop_reason !== "urgent" &&
-                routes.includes("order_steps.stop_own") ? (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    disabled={resume.isPending}
-                    onClick={() => resume.mutate(task.step_id)}
-                  >
-                    Можна продовжити
-                  </Button>
-                ) : null}
               </li>
             ))}
           </ul>
         </Block>
       ) : null}
+      <DoneToday rows={queue.done_today ?? []} />
       {other && next ? (
         <OtherTaskDialog task={other} next={next} start={start} onClose={() => setOther(null)} />
       ) : null}
