@@ -27,9 +27,13 @@ import {
 import type { components } from "@/api/schema"
 import type { Tint } from "@/components/tint"
 
-import type { AttentionItem, Order } from "./accounting-stats"
+import type { AttentionItem, Order, OrderStep } from "./accounting-stats"
 
 type HistoryRow = components["schemas"]["AccountingHistoryOut"]
+
+export const rowButtonClass =
+  "h-auto w-full justify-start whitespace-normal rounded-md px-2 py-1.5 text-left text-sm font-normal"
+
 export type Look = { icon: LucideIcon; tint: Tint }
 
 export const orderStatusLook: Record<Order["status"], Look> = {
@@ -38,6 +42,15 @@ export const orderStatusLook: Record<Order["status"], Look> = {
   paused: { icon: Pause, tint: "amber" },
   done: { icon: CircleCheck, tint: "green" },
   cancelled: { icon: CircleX, tint: "gray" },
+}
+
+export const stepStatusLook: Record<OrderStep["status"], Look & { label: string }> = {
+  waiting: { icon: Clock, tint: "gray", label: "очікує" },
+  queued: { icon: UserX, tint: "gray", label: "без виконавця" },
+  assigned: { icon: UserPlus, tint: "violet", label: "призначено, ще не взято" },
+  in_progress: { icon: CirclePlay, tint: "blue", label: "у роботі" },
+  done: { icon: CircleCheck, tint: "green", label: "закрито" },
+  skipped: { icon: CircleCheck, tint: "gray", label: "пропущено" },
 }
 
 export const attentionLook: Record<AttentionItem["kind"], Look> = {
