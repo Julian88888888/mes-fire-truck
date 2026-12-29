@@ -10,6 +10,7 @@ React 19 + TypeScript + Vite + Tailwind 4 + shadcn/ui (radix-nova); усе в Do
 3. docs/database.md: таблиці, колонки і зв’язки PostgreSQL
 4. docs/roadmap.md: поточний етап і чекбокси
 5. docs/git.md: які git-дії можна просити в чаті
+6. docs/work-time.md: як рахуються час, черга, простій і дати готовності
 
 ## Команди
 - Запуск: `docker compose up --build`
@@ -39,7 +40,7 @@ React 19 + TypeScript + Vite + Tailwind 4 + shadcn/ui (radix-nova); усе в Do
 - `api/app/models.py`: моделі SQLAlchemy
 - `api/app/pages.py`: реєстр сторінок і ролей
 - `api/app/schemas.py`: схеми Pydantic
-- `api/tests/`: тести на окремій базі `mes_test`
+- `api/tests/`: тести на окремій базі `mes_test` (для другої робочої папки — своя, змінна `MES_TEST_DB`)
 - `web/src/components/app-shell.tsx`: каркас після входу (меню, хедер, вихід)
 - `web/src/components/ui/`: примітиви shadcn
 - `web/src/api/`: HTTP-клієнт, TanStack Query, типи OpenAPI

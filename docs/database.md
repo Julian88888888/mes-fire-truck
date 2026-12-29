@@ -1,6 +1,6 @@
 # База даних MES
 
-Схема PostgreSQL 18. Таблиці створює лише Alembic (`api/alembic/`), моделі — `api/app/models.py`. Цей документ описує **поточну** схему після ревізії `0029_sections`. Жива база `mes` і тестова `mes_test` мають ту саму структуру.
+Схема PostgreSQL 18. Таблиці створює лише Alembic (`api/alembic/`), моделі — `api/app/models.py`. Цей документ описує **поточну** схему після ревізії `0031_step_stops`. Жива база `mes` і тестова `mes_test` мають ту саму структуру.
 
 Діаграми нижче — Mermaid ER. Їх малює GitHub і перегляд Markdown у редакторі. Повний розбір кожної таблиці йде після діаграм.
 
@@ -10,7 +10,7 @@
 
 | Об’єкт | Роль |
 |---|---|
-| 14 робочих таблиць | дані продукту |
+| 20 робочих таблиць | дані продукту |
 | `alembic_version` | один рядок з номером останньої міграції |
 | `orders_number_seq` | лічильник номерів нарядів (`Н-0001`, `Н-0002` …) |
 | identity-послідовності | `id` таблиць з автономером (`roles_id_seq`, `users_id_seq` …) |
@@ -21,8 +21,9 @@
 |---|---|
 | Люди і ролі | `roles`, `professions`, `sections`, `section_masters`, `users`, `user_operations` |
 | Довідник | `operations`, `parts`, `part_route_steps` |
-| Наряди | `orders`, `order_steps`, `order_step_assignees`, `order_step_exclusions` |
+| Наряди | `orders`, `order_steps`, `order_step_assignees`, `order_step_exclusions`, `order_step_stops` |
 | Черга і скасування | `executor_queue_items`, `operator_undo` |
+| Табель | `work_schedules`, `work_schedule_versions`, `work_schedule_breaks`, `user_schedules`, `absences`, `extra_work` |
 | Журнали | `audit_events`, `parts_import_runs` |
 
 Верстатів у схемі немає. Паролів немає: вхід за `users.employee_code`.
@@ -52,11 +53,21 @@ erDiagram
     users ||--o{ order_step_assignees : "user_id CASCADE"
     order_steps ||--o{ order_step_exclusions : "step_id CASCADE"
     users ||--o{ order_step_exclusions : "user_id CASCADE"
+    order_steps ||--o{ order_step_stops : "step_id CASCADE"
+    users ||--o{ order_step_stops : "stopped_by SET NULL"
     users ||--o{ executor_queue_items : "user_id CASCADE"
     order_steps ||--o{ executor_queue_items : "step_id CASCADE"
     users ||--o{ operator_undo : "actor_id CASCADE"
     users |o--o{ audit_events : "actor_id SET NULL"
     users |o--o{ parts_import_runs : "actor_id SET NULL"
+    work_schedules ||--o{ work_schedule_versions : "schedule_id CASCADE"
+    work_schedule_versions ||--o{ work_schedule_breaks : "version_id CASCADE"
+    work_schedules ||--o{ user_schedules : "schedule_id"
+    users ||--o{ user_schedules : "user_id CASCADE"
+    users ||--o{ absences : "user_id CASCADE"
+    users |o--o{ absences : "created_by SET NULL"
+    users ||--o{ extra_work : "user_id CASCADE"
+    users |o--o{ extra_work : "created_by, approved_by SET NULL"
 ```
 
 Читання стрілок:
@@ -304,11 +315,22 @@ erDiagram
 | `order_step_assignees` | `user_id` | `users.id` | CASCADE | так |
 | `order_step_exclusions` | `step_id` | `order_steps.id` | CASCADE | так |
 | `order_step_exclusions` | `user_id` | `users.id` | CASCADE | так |
+| `order_step_stops` | `step_id` | `order_steps.id` | CASCADE | так |
+| `order_step_stops` | `stopped_by` | `users.id` | SET NULL | ні |
 | `executor_queue_items` | `user_id` | `users.id` | CASCADE | так |
 | `executor_queue_items` | `step_id` | `order_steps.id` | CASCADE | так |
 | `operator_undo` | `actor_id` | `users.id` | CASCADE | так |
 | `audit_events` | `actor_id` | `users.id` | SET NULL | ні |
 | `parts_import_runs` | `actor_id` | `users.id` | SET NULL | ні |
+| `work_schedule_versions` | `schedule_id` | `work_schedules.id` | CASCADE | так |
+| `work_schedule_breaks` | `version_id` | `work_schedule_versions.id` | CASCADE | так |
+| `user_schedules` | `user_id` | `users.id` | CASCADE | так |
+| `user_schedules` | `schedule_id` | `work_schedules.id` | NO ACTION | так |
+| `absences` | `user_id` | `users.id` | CASCADE | так |
+| `absences` | `created_by` | `users.id` | SET NULL | ні |
+| `extra_work` | `user_id` | `users.id` | CASCADE | так |
+| `extra_work` | `created_by` | `users.id` | SET NULL | ні |
+| `extra_work` | `approved_by` | `users.id` | SET NULL | ні |
 
 Наслідок `NO ACTION`: деталь з нарядами і операцію, що стоїть у маршруті чи в кроці наряду, база не видалить. Людину можна видалити: навички, черга, призначення й знімки скасування зникають каскадом; наряди й кроки лишаються з порожнім автором / виконавцем.
 
@@ -414,7 +436,7 @@ PK — пара колонок. Що людина має роль майстра
 | `employee_code` | varchar(9) | ні | | код входу і сканування, унікальний і серед вимкнених |
 | `role_id` | integer | ні | | FK → `roles.id` |
 | `status` | varchar(16) | ні | | `active` або `disabled` |
-| `absence` | varchar(16) | ні | `none` | `none` на роботі, `vacation` відпустка, `sick` лікарняний |
+| `absence` | varchar(16) | ні | `none` | стан зараз: `none` на роботі, `vacation`, `sick`, `unpaid`, `no_show`, `coming` ще прийде, `left` уже пішов |
 | `qualification_level` | integer | так | | 1–5 для виконавця; у інших ролей може лишатися зі старого призначення |
 | `profession_id` | integer | так | | FK → `professions.id` |
 | `section_id` | integer | так | | FK → `sections.id`; у майстрів завжди порожньо |
@@ -424,7 +446,7 @@ PK — пара колонок. Що людина має роль майстра
 | PK | `id` |
 | UNIQUE | `employee_code` |
 | CHECK `ck_users_status` | `status IN ('active', 'disabled')` |
-| CHECK `ck_users_absence` | `absence IN ('none', 'vacation', 'sick')` |
+| CHECK `ck_users_absence` | `none`, `vacation`, `sick`, `unpaid`, `no_show`, `coming`, `left` |
 | CHECK `ck_users_qualification_level` | `NULL` або 1…5 |
 | FK | `role_id` → `roles.id` |
 | FK `fk_users_profession_id` | `profession_id` → `professions.id` |
@@ -432,7 +454,124 @@ PK — пара колонок. Що людина має роль майстра
 
 Індексів крім PK і унікального коду немає. Формат телефону й діапазон коду (6–9 символів) перевіряє API, не CHECK.
 
-Вимкнена людина лишається в таблиці. Відсутня людина входить у систему; розподіл її на нові кроки не ставить.
+Вимкнена людина лишається в таблиці. Відсутня людина входить у систему; розподіл її на нові кроки не ставить. `absence` вручну не змінюють: сервер ставить його за записами `absences` і графіком, раз на хвилину та після кожної зміни табеля.
+
+### `work_schedules` — графіки роботи
+
+Стартові рядки сіє `0030`: «Основний» (8:00–17:00, діє для всіх) і «Друга зміна» (17:00–20:00).
+
+| Колонка | Тип | Null | Типово | Зміст |
+|---|---|---|---|---|
+| `id` | identity | ні |  | номер |
+| `name` | varchar(200) | ні |  | назва |
+| `is_default` | boolean | ні | `false` | графік для всіх, кому не призначено іншого |
+| `is_active` | boolean | ні | `true` | вимкнений не призначають |
+| `created_at` | timestamptz | ні | `now()` |  |
+| `updated_at` | timestamptz | ні | `now()` |  |
+
+| Обмеження | Правило |
+|---|---|
+| PK | `id` |
+| UNIQUE INDEX `uq_work_schedules_name` | `lower(name)` |
+| UNIQUE INDEX `uq_work_schedules_default` | один рядок з `is_default` |
+
+### `work_schedule_versions` — час графіка з певного дня
+
+Зміна графіка додає рядок, тому минулі дні рахуються за старим часом.
+
+| Колонка | Тип | Null | Типово | Зміст |
+|---|---|---|---|---|
+| `id` | identity | ні |  | номер |
+| `schedule_id` | integer | ні |  | FK → `work_schedules.id` |
+| `valid_from` | date | ні |  | з якого дня діє |
+| `start_time` | time | ні |  | початок роботи |
+| `end_time` | time | ні |  | кінець роботи |
+
+| Обмеження | Правило |
+|---|---|
+| PK | `id` |
+| UNIQUE `uq_work_schedule_versions_from` | `(schedule_id, valid_from)` |
+| CHECK `ck_work_schedule_versions_time` | `start_time < end_time` |
+
+### `work_schedule_breaks` — перерви графіка
+
+| Колонка | Тип | Null | Типово | Зміст |
+|---|---|---|---|---|
+| `id` | identity | ні |  | номер |
+| `version_id` | integer | ні |  | FK → `work_schedule_versions.id` |
+| `start_time` | time | ні |  | початок перерви |
+| `end_time` | time | ні |  | кінець перерви |
+
+| Обмеження | Правило |
+|---|---|
+| PK | `id` |
+| CHECK `ck_work_schedule_breaks_time` | `start_time < end_time` |
+| INDEX | `version_id` |
+
+### `user_schedules` — графік людини на дати
+
+Без рядка на цей день людина працює за основним графіком.
+
+| Колонка | Тип | Null | Типово | Зміст |
+|---|---|---|---|---|
+| `id` | identity | ні |  | номер |
+| `user_id` | integer | ні |  | FK → `users.id` |
+| `schedule_id` | integer | ні |  | FK → `work_schedules.id` |
+| `date_from` | date | ні |  | перший день |
+| `date_to` | date | так |  | останній день; порожньо — без кінця |
+
+| Обмеження | Правило |
+|---|---|
+| PK | `id` |
+| CHECK `ck_user_schedules_dates` | `date_from <= date_to` |
+| INDEX `ix_user_schedules_user` | `(user_id, date_from)` |
+
+### `absences` — відсутності
+
+| Колонка | Тип | Null | Типово | Зміст |
+|---|---|---|---|---|
+| `id` | identity | ні |  | номер |
+| `user_id` | integer | ні |  | FK → `users.id` |
+| `kind` | varchar(16) | ні |  | `no_show` не прийшов, `sick` лікарняний, `vacation` відпустка, `unpaid` власний кошт, `late` запізнення |
+| `date_from` | date | ні |  | перший день |
+| `date_to` | date | так |  | останній день; порожньо — ще не закрито |
+| `time_from` | time | так |  | з котрої людини немає; порожньо — від початку дня |
+| `time_to` | time | так |  | до котрої людини немає; порожньо — до кінця дня |
+| `note` | varchar(500) | ні | `''` | примітка |
+| `created_by` | integer | так |  | FK → `users.id` |
+| `created_at` | timestamptz | ні | `now()` |  |
+
+| Обмеження | Правило |
+|---|---|
+| PK | `id` |
+| CHECK `ck_absences_kind` | один із п’яти видів |
+| CHECK `ck_absences_dates` | `date_from <= date_to` |
+| CHECK `ck_absences_part_day` | години лише в запису на один день |
+| CHECK `ck_absences_time` | `time_from < time_to` |
+| INDEX `ix_absences_user` | `(user_id, date_from)` |
+
+### `extra_work` — додатковий час
+
+| Колонка | Тип | Null | Типово | Зміст |
+|---|---|---|---|---|
+| `id` | identity | ні |  | номер |
+| `user_id` | integer | ні |  | FK → `users.id` |
+| `work_date` | date | ні |  | день |
+| `start_time` | time | ні |  | початок |
+| `end_time` | time | ні |  | кінець |
+| `work_note` | varchar(500) | ні | `''` | вид роботи |
+| `status` | varchar(16) | ні | `draft` | `draft` чекає погодження, `approved` погоджено й рахується |
+| `created_by` | integer | так |  | FK → `users.id` |
+| `approved_by` | integer | так |  | FK → `users.id` |
+| `approved_at` | timestamptz | так |  | коли погодили |
+| `created_at` | timestamptz | ні | `now()` |  |
+
+| Обмеження | Правило |
+|---|---|
+| PK | `id` |
+| CHECK `ck_extra_work_time` | `start_time < end_time` |
+| CHECK `ck_extra_work_status` | `draft` або `approved` |
+| INDEX `ix_extra_work_date` | `(work_date, user_id)` |
 
 ### `operations` — довідник операцій
 
@@ -641,6 +780,19 @@ PK — пара колонок. Що людина має роль майстра
 
 Сім’ї передачі (токарна ↔ токарна ЧПК; фрезерна ↔ фрезерна ЧПК ↔ електроерозія) рахує код `dispatch.py` за назвою операції. Окремої таблиці сімей немає.
 
+### `order_step_stops` — зупинки операцій
+
+Коли розпочату операцію не виконують і чому. `ended_at` порожній, поки зупинка триває; відкрита
+зупинка в операції може бути лише одна. Правила — у [work-time.md](work-time.md).
+
+| Колонка | Тип | Зміст |
+|---|---|---|
+| `id` | `integer` PK | |
+| `step_id` | `integer` FK | операція |
+| `reason` | `varchar(16)` | `breakdown`, `no_material`, `no_tool`, `drawing`, `pause`, `urgent`, `released` |
+| `started_at`, `ended_at` | `timestamptz` | початок і кінець |
+| `stopped_by` | `integer` FK, null | хто зупинив |
+
 ### `executor_queue_items` — порядок черги виконавця
 
 | Колонка | Тип | Null | Зміст |
@@ -710,7 +862,7 @@ PK — пара колонок. Що людина має роль майстра
 | PK | `id` |
 | INDEX | `ix_audit_events_entity` на `(entity_type, entity_id, created_at)` |
 
-`entity_type` у коді: `user`, `part`, `operation`, `order`, `profession`, `section`.
+`entity_type` у коді: `user`, `part`, `operation`, `order`, `profession`, `section`, `schedule`.
 
 `action` у записі: `created`, `updated`, `deleted`. Сторінка «Облік» збирає стрічку за 48 годин із цих рядків і з `parts_import_runs`: взяття кроку — `field = started`, закриття — `field = step` або `quantities`.
 
@@ -718,7 +870,7 @@ PK — пара колонок. Що людина має роль майстра
 
 | Об’єкт | Поля |
 |---|---|
-| людина | `surname`, `name`, `patronymic`, `phone`, `profession`, `section`, `led_sections`, `qualification_level`, `status`, `absence`, `role_id`, `operations` |
+| людина | `surname`, `name`, `patronymic`, `phone`, `profession`, `section`, `led_sections`, `qualification_level`, `status`, `absence`, `schedule`, `extra_work`, `role_id`, `operations` |
 | професія, дільниця | `name`, `status` |
 | деталь | `code`, `name`, `description`, `status`, `route` |
 | операція | `name`, `description`, `status` |
@@ -755,7 +907,7 @@ PK — пара колонок. Що людина має роль майстра
 
 ### `alembic_version` — службова
 
-Один рядок, колонка `version_num varchar(32)`, PK. Зараз: `0029_sections`. Продукт цю таблицю не читає; її веде Alembic при старті контейнера API.
+Один рядок, колонка `version_num varchar(32)`, PK. Зараз: `0031_step_stops`. Продукт цю таблицю не читає; її веде Alembic при старті контейнера API.
 
 ### `orders_number_seq` — послідовність номерів
 
@@ -774,6 +926,7 @@ PK — пара колонок. Що людина має роль майстра
 | Один виконавець на крок; взяти може лише призначений | API + `assignee_id` / `order_step_assignees` |
 | Придатні + брак = кількість; причина браку обов’язкова | API |
 | Наступний крок після закриття попереднього | API |
+| Відсутності, призначені графіки й додатковий час однієї людини не перетинаються | API |
 | Сім’ї передачі операцій | `api/app/dispatch.py` |
 | Доступ до таблиць через HTTP | реєстр `api/app/pages.py` і `require_route`; у PostgreSQL окремих ролей застосунку немає |
 
@@ -792,5 +945,7 @@ PK — пара колонок. Що людина має роль майстра
 | `0027` | списки деталей у `parts_import_runs` |
 | `0028` | `professions`, по батькові й професія людини, цехові ролі |
 | `0029` | `sections`, `section_masters`, дільниця людини |
+| `0030` | табель: графіки, відсутності, додатковий час |
+| `0031` | `order_step_stops`: зупинки операцій із причинами |
 
 Після нової міграції оновіть цей файл: таблиці, колонки, ключі й діаграми мають збігатися з `alembic upgrade head`.
