@@ -14,6 +14,7 @@ import { PartsImportPage } from "./parts-import"
 import { PartsPage } from "./parts"
 import { PeoplePage } from "./people"
 import { ProfessionsPage } from "./professions"
+import { ProjectsPage } from "./projects"
 import { SectionsPage } from "./sections"
 import { StopsPage } from "./stops"
 import { TimesheetPage } from "./timesheet"
@@ -34,6 +35,7 @@ export const pageComponents: Record<string, ComponentType<PageProps>> = {
   parts: PartsPage,
   "parts-import": PartsImportPage,
   orders: OrdersPage,
+  projects: ProjectsPage,
   operator: OperatorPage,
   accounting: AccountingPage,
   overview: OverviewPage,

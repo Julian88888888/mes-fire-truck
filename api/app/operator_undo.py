@@ -16,8 +16,10 @@ from app.models import (
     OrderStepAssignee,
     OrderStepExclusion,
     OrderStepStop,
+    Project,
     User,
 )
+from app.projects import project_for_order
 from app.stepclock import drop_work
 
 
@@ -179,6 +181,7 @@ def snapshot_deleted_order(order: Order, queue: list[ExecutorQueueItem]) -> dict
             "quantity": order.quantity,
             "planned_on": _dump_date(order.planned_on),
             "project": order.project,
+            "project_id": order.project_id,
             "material": order.material,
             "created_by": order.created_by,
             "created_at": _dump_dt(order.created_at),
@@ -467,6 +470,15 @@ async def _restore_order(session: AsyncSession, before: dict[str, object]) -> No
         await _drop_unfit_members(session, loaded)
 
 
+async def _project_for(session: AsyncSession, before: dict[str, object]) -> Project | None:
+    """Проєкт могли тим часом перейменувати, тому спершу за номером, а видалений — за назвою."""
+    project_id = before.get("project_id")
+    project = None if project_id is None else await session.get(Project, project_id)
+    return project or await project_for_order(
+        session, None, name=str(before.get("project") or "")
+    )
+
+
 async def _recreate_order(session: AsyncSession, before: dict[str, object]) -> None:
     created_at = _load_dt(before.get("created_at"))  # type: ignore[arg-type]
     order = Order(
@@ -477,7 +489,7 @@ async def _recreate_order(session: AsyncSession, before: dict[str, object]) -> N
         planned_on=_load_date(str(before["planned_on"])),
         status=str(before["status"]),
         hot=bool(before["hot"]),
-        project=str(before.get("project") or ""),
+        project_ref=await _project_for(session, before),
         material=str(before.get("material") or ""),
         last_handoff_step_no=before["last_handoff_step_no"],  # type: ignore[arg-type]
         last_handoff_from=before["last_handoff_from"],  # type: ignore[arg-type]

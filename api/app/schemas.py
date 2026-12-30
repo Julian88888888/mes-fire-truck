@@ -397,6 +397,8 @@ class OrderCreateItem(BaseModel):
     part_id: int
     quantity: int = Field(gt=0)
     project: str = Field(default="", max_length=200)
+    # Якщо вказано, назва не потрібна.
+    project_id: RowId | None = None
     material: str = Field(default="", max_length=200)
     hot: bool = False
 
@@ -447,6 +449,70 @@ class OrderStepOut(BaseModel):
     scrap_recorded: int = 0
 
 
+class ProjectCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    due_on: date | None = None
+
+
+class ProjectUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    due_on: date | None = None
+    status: Literal["active", "closed"] | None = None
+
+
+class ProjectOut(BaseModel):
+    id: int
+    name: str
+    due_on: date | None
+    status: Literal["active", "closed"]
+    # Скасовані наряди не рахуються.
+    orders_total: int
+    orders_done: int
+    # Найпізніша відома дата; якщо є `undated_orders`, проєкт закінчиться не раніше.
+    ready_at: datetime | None
+    finished_at: datetime | None
+    undated_orders: int
+    approximate: bool
+    late_orders: int
+    # Брак, про який майстер ще не вирішив: після рішення можуть з'явитися нові наряди.
+    scrap_waiting: int
+    # Запас до строку в днях; від'ємний — запізнення.
+    reserve_days: int | None
+
+
+class ProjectStepOut(BaseModel):
+    id: int
+    step_no: int
+    operation_name: str
+    status: Literal["waiting", "queued", "assigned", "in_progress", "done", "skipped"]
+    assignee_name: str | None
+    left_minutes: int
+    # Закрита операція має справжній час, решта — прогноз.
+    start: datetime | None
+    end: datetime | None
+
+
+class ProjectOrderOut(BaseModel):
+    id: int
+    number: str
+    part_code: str
+    part_name: str
+    quantity: int
+    status: Literal["draft", "in_progress", "paused", "done"]
+    hot: bool
+    ready_at: datetime | None
+    finished_at: datetime | None
+    problem: Literal["draft", "paused", "stopped", "unassigned", "away"] | None
+    approximate: bool
+    steps: list[ProjectStepOut]
+
+
+class ProjectDetailOut(BaseModel):
+    project: ProjectOut
+    now: datetime
+    orders: list[ProjectOrderOut]
+
+
 class OrderOut(BaseModel):
     id: int
     number: str
@@ -458,6 +524,7 @@ class OrderOut(BaseModel):
     status: Literal["draft", "in_progress", "paused", "done", "cancelled"]
     hot: bool
     project: str
+    project_id: int | None = None
     material: str
     qty_current: int
     qty_scrap: int

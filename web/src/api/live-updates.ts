@@ -8,6 +8,7 @@ import { queryClient } from "./query-client"
 const ORDER_KEYS = [
   "orders",
   "orders-load",
+  "projects",
   "me-tasks",
   "scraps",
   "stops",

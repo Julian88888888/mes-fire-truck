@@ -274,7 +274,7 @@ async def _make_batch(
         planned_on=_today(),
         status="draft",
         hot=source.hot,
-        project=source.project,
+        project_ref=source.project_ref,
         material=source.material,
         created_by=actor.id,
         parent_id=root.id,

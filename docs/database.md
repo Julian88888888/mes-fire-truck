@@ -1,6 +1,6 @@
 # База даних MES
 
-Схема PostgreSQL 18. Таблиці створює лише Alembic (`api/alembic/`), моделі — `api/app/models.py`. Цей документ описує **поточну** схему після ревізії `0033_scrap_split`. Жива база `mes` і тестова `mes_test` мають ту саму структуру.
+Схема PostgreSQL 18. Таблиці створює лише Alembic (`api/alembic/`), моделі — `api/app/models.py`. Цей документ описує **поточну** схему після ревізії `0035_projects`. Жива база `mes` і тестова `mes_test` мають ту саму структуру.
 
 Діаграми нижче — Mermaid ER. Їх малює GitHub і перегляд Markdown у редакторі. Повний розбір кожної таблиці йде після діаграм.
 
@@ -10,7 +10,7 @@
 
 | Об’єкт | Роль |
 |---|---|
-| 21 робоча таблиця | дані продукту |
+| 22 робочі таблиці | дані продукту |
 | `alembic_version` | один рядок з номером останньої міграції |
 | `orders_number_seq` | лічильник номерів нарядів (`Н-0001`, `Н-0002` …) |
 | identity-послідовності | `id` таблиць з автономером (`roles_id_seq`, `users_id_seq` …) |
@@ -21,7 +21,7 @@
 |---|---|
 | Люди і ролі | `roles`, `professions`, `sections`, `section_masters`, `users`, `user_operations` |
 | Довідник | `operations`, `parts`, `part_route_steps` |
-| Наряди | `orders`, `order_steps`, `order_step_assignees`, `order_step_exclusions`, `order_step_stops`, `order_scraps` |
+| Наряди | `projects`, `orders`, `order_steps`, `order_step_assignees`, `order_step_exclusions`, `order_step_stops`, `order_scraps` |
 | Черга і скасування | `executor_queue_items`, `operator_undo` |
 | Табель | `work_schedules`, `work_schedule_versions`, `work_schedule_breaks`, `user_schedules`, `absences`, `extra_work` |
 | Журнали | `audit_events`, `parts_import_runs` |
@@ -44,6 +44,7 @@ erDiagram
     parts ||--o{ part_route_steps : "part_id CASCADE"
     operations ||--o{ part_route_steps : "operation_id"
     parts ||--o{ orders : "part_id"
+    projects |o--o{ orders : "project_id"
     users |o--o{ orders : "created_by SET NULL"
     orders ||--o{ order_steps : "order_id CASCADE"
     orders |o--o{ orders : "parent_id"
@@ -198,7 +199,7 @@ erDiagram
         date planned_on
         varchar status
         boolean hot
-        varchar project
+        int project_id FK
         varchar material
         int last_handoff_step_no
         varchar last_handoff_from
@@ -296,7 +297,7 @@ erDiagram
     }
 ```
 
-`audit_events.entity_id` вказує на `users.id`, `parts.id`, `operations.id` або `orders.id` залежно від `entity_type`. Зовнішнього ключа немає: журнал переживає видалення рядка.
+`audit_events.entity_id` вказує на `users.id`, `parts.id`, `operations.id`, `projects.id` або `orders.id` залежно від `entity_type`. Зовнішнього ключа немає: журнал переживає видалення рядка.
 
 `operator_undo` — стек знімків дій диспетчера. Скасування останньої дії порівнює поточний стан зі знімком `after`.
 
@@ -314,6 +315,7 @@ erDiagram
 | `part_route_steps` | `part_id` | `parts.id` | CASCADE | так |
 | `part_route_steps` | `operation_id` | `operations.id` | NO ACTION | так |
 | `orders` | `part_id` | `parts.id` | NO ACTION | так |
+| `orders` | `project_id` | `projects.id` | NO ACTION | ні |
 | `orders` | `created_by` | `users.id` | SET NULL | ні |
 | `orders` | `parent_id` | `orders.id` | NO ACTION | ні |
 | `order_steps` | `order_id` | `orders.id` | CASCADE | так |
@@ -667,6 +669,26 @@ PK — пара колонок. Що людина має роль майстра
 
 Однакова операція може стояти в маршруті кілька разів: унікальний лише номер кроку.
 
+### `projects` — проєкти
+
+Назва унікальна без урахування регістру й зайвих пробілів. Наряд із новою назвою створює проєкт сам.
+Проєкт із нарядами не видаляють, лише закривають; новий наряд знову робить його активним. Дату
+готовності не зберігають: її рахує прогноз.
+
+| Колонка | Тип | Null | Типово | Зміст |
+|---|---|---|---|---|
+| `id` | identity | ні | | номер рядка |
+| `name` | varchar(200) | ні | | назва |
+| `due_on` | date | так | | строк, до якого треба встигнути |
+| `status` | varchar(16) | ні | `active` | `active` — активний, `closed` — закритий |
+| `created_at`, `updated_at` | timestamptz | ні | `now()` | створення й остання зміна |
+
+| Обмеження | Правило |
+|---|---|
+| PK | `id` |
+| CHECK `ck_projects_status` | `active`, `closed` |
+| UNIQUE INDEX | `uq_projects_name_lower` на `lower(name)` |
+
 ### `orders` — наряди (завдання)
 
 Номер береться з `orders_number_seq`: `Н-` і щонайменше 4 цифри. Партія після браку має номер
@@ -682,7 +704,7 @@ PK — пара колонок. Що людина має роль майстра
 | `planned_on` | date | ні | | планова дата |
 | `status` | varchar(16) | ні | | стан наряду |
 | `hot` | boolean | ні | `false` | терміновість |
-| `project` | varchar(200) | ні | `''` | проєкт |
+| `project_id` | integer | так | | FK → `projects.id`, проєкт |
 | `material` | varchar(200) | ні | `''` | матеріал |
 | `last_handoff_step_no` | integer | так | | номер кроку останньої передачі |
 | `last_handoff_from` | varchar(200) | так | | прізвище, з кого передали |
@@ -700,7 +722,7 @@ PK — пара колонок. Що людина має роль майстра
 | CHECK | `quantity > 0` |
 | CHECK `ck_orders_status` | `draft`, `in_progress`, `paused`, `done`, `cancelled` |
 | CHECK `ck_orders_batch` | `parent_id` і `batch_kind` або обидва порожні, або обидва заповнені |
-| INDEX | `ix_orders_part_id`, `ix_orders_status`, `ix_orders_parent_id` |
+| INDEX | `ix_orders_part_id`, `ix_orders_status`, `ix_orders_parent_id`, `ix_orders_project_id` |
 
 Стани наряду:
 
@@ -950,7 +972,7 @@ CHECK `ck_order_scraps_decision`: без рішення всі три кільк
 
 ### `alembic_version` — службова
 
-Один рядок, колонка `version_num varchar(32)`, PK. Зараз: `0034_operation_groups`. Продукт цю таблицю не читає; її веде Alembic при старті контейнера API.
+Один рядок, колонка `version_num varchar(32)`, PK. Зараз: `0035_projects`. Продукт цю таблицю не читає; її веде Alembic при старті контейнера API.
 
 ### `orders_number_seq` — послідовність номерів
 
@@ -993,5 +1015,6 @@ CHECK `ck_order_scraps_decision`: без рішення всі три кільк
 | `0032` | `order_step_stops`: зупинка без причини, `other`, пояснення, хто й коли записав причину |
 | `0033` | `order_scraps`; `orders.parent_id` і `orders.batch_kind` для партій після браку |
 | `0034` | `operations.group_code`: група операції, наявні рядки заповнено за назвою |
+| `0035` | `projects`; `orders.project_id` замість тексту `orders.project`, назви перенесено |
 
 Після нової міграції оновіть цей файл: таблиці, колонки, ключі й діаграми мають збігатися з `alembic upgrade head`.
