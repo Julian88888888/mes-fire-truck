@@ -1718,7 +1718,7 @@ export interface components {
             /** Name */
             name: string;
             /** Employee Code */
-            employee_code: string;
+            employee_code: string | null;
             /**
              * Absence
              * @enum {string}
@@ -1740,7 +1740,7 @@ export interface components {
             /** Name */
             name: string;
             /** Employee Code */
-            employee_code: string;
+            employee_code: string | null;
             /**
              * Status
              * @enum {string}
@@ -2060,7 +2060,7 @@ export interface components {
             /** Name */
             name: string;
             /** Employee Code */
-            employee_code: string;
+            employee_code: string | null;
             /**
              * Absence
              * @enum {string}
@@ -3310,7 +3310,7 @@ export interface components {
             /** Name */
             name: string;
             /** Employee Code */
-            employee_code: string;
+            employee_code: string | null;
             /**
              * Absence
              * @enum {string}

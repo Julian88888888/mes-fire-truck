@@ -5,6 +5,7 @@ import type { PageProps } from "@/types"
 import { AccountingPage } from "./accounting"
 import { AssignmentsPage } from "./assignments"
 import { ExecutorPage } from "./executor"
+import { GuidePage } from "./guide"
 import { HomePage } from "./home"
 import { OperationsPage } from "./operations"
 import { OperatorPage } from "./operator"
@@ -27,6 +28,7 @@ export const pageComponents: Record<string, ComponentType<PageProps>> = {
   stops: StopsPage,
   storekeeper: HomePage,
   executor: ExecutorPage,
+  guide: GuidePage,
   people: PeoplePage,
   professions: ProfessionsPage,
   sections: SectionsPage,

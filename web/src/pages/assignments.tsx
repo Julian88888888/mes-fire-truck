@@ -157,6 +157,7 @@ function OperationChips({ operations }: { operations: ExecutorOperation[] }) {
 
 export function AssignmentsPage({ token, page }: PageProps) {
   const queryClient = useQueryClient()
+  const canReplace = page.routes?.includes("user_operations.replace") ?? false
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "disabled">("all")
   const [view, setView] = useState<"list" | "matrix">("list")
   const [query, setQuery] = useState("")
@@ -294,7 +295,9 @@ export function AssignmentsPage({ token, page }: PageProps) {
         accessorKey: "employee_code",
         header: "Код",
         cell: ({ row }) => (
-          <span className="text-muted-foreground tabular-nums">{row.original.employee_code}</span>
+          <span className="text-muted-foreground tabular-nums">
+            {row.original.employee_code ?? "—"}
+          </span>
         ),
       },
       {
@@ -542,7 +545,11 @@ export function AssignmentsPage({ token, page }: PageProps) {
                     </p>
                     <div className="flex flex-wrap items-center gap-2">
                       <StatusBadge status={person.status} />
-                      <span className="text-sm text-muted-foreground">Код {person.employee_code}</span>
+                      {person.employee_code ? (
+                        <span className="text-sm text-muted-foreground">
+                          Код {person.employee_code}
+                        </span>
+                      ) : null}
                       <span className="text-sm text-muted-foreground">
                         {person.qualification_level
                           ? `Рівень кваліфікації: ${person.qualification_level}`
@@ -561,6 +568,15 @@ export function AssignmentsPage({ token, page }: PageProps) {
                 <p className="p-4 text-sm text-destructive">
                   {dialogQuery.error.message || "Не вдалося завантажити операції."}
                 </p>
+              ) : !canReplace ? (
+                <ul className="grid gap-1 overflow-y-auto p-4 text-sm" aria-label="Операції">
+                  {dialogQuery.data?.operations
+                    .filter((operation) => dialogQuery.data.selected.includes(operation.id))
+                    .map((operation) => <li key={operation.id}>{operation.name}</li>)}
+                  {dialogQuery.data?.selected.length === 0 ? (
+                    <li className="text-muted-foreground">Операцій ще не призначено.</li>
+                  ) : null}
+                </ul>
               ) : (
                 <Form {...form}>
                   <form

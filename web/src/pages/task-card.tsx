@@ -232,7 +232,8 @@ export function TaskCard({
   onPause: () => void
   onResume: () => void
   onCancel: () => void
-  onDelete: () => void
+  /** Немає — видаляти наряди людина не має права. */
+  onDelete?: () => void
   onStep: (index: number) => void
   onToggleWide: () => void
   onScrapSave: (values: ScrapValues) => void
@@ -410,7 +411,7 @@ export function TaskCard({
           </Button>
         ) : null}
         {/* Партію після браку лише скасовують: її деталі повертаються майстру. */}
-        {part.batchKind ? null : (
+        {part.batchKind || !onDelete ? null : (
           <Button
             type="button"
             size="sm"

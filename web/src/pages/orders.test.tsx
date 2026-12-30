@@ -10,7 +10,7 @@ import type { PageProps } from "@/types"
 
 import { OrdersPage } from "./orders"
 
-const page = { id: "orders", path: "/orders", title: "Завдання", routes: [] }
+const page = { id: "orders", path: "/orders", title: "Завдання", routes: ["orders.delete"] }
 
 const props: PageProps = {
   token: "token",
@@ -1054,6 +1054,20 @@ test("in-progress card can pause resume and cancel", async () => {
   expect(within(card!).getByRole("button", { name: "Точно скасувати?" })).toBeInTheDocument()
   await user.click(within(card!).getByRole("button", { name: "Точно скасувати?" }))
   expect(await screen.findByText("Скасовано")).toBeInTheDocument()
+})
+
+test("without the right there is nothing to delete with", async () => {
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter initialEntries={["/orders"]}>
+        <TooltipProvider>
+          <OrdersPage {...props} page={{ ...page, routes: ["orders.create", "orders.update"] }} />
+        </TooltipProvider>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  )
+  expect((await screen.findAllByRole("button", { name: "Скасувати" })).length).toBeGreaterThan(0)
+  expect(screen.queryByRole("button", { name: /видалити/i })).not.toBeInTheDocument()
 })
 
 test("delete asks for a second click", async () => {

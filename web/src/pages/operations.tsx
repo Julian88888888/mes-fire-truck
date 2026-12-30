@@ -83,6 +83,8 @@ const quoted = (rows: Operation[]) => rows.map((row) => `«${row.name}»`).join(
 
 export function OperationsPage({ token, page }: PageProps) {
   const queryClient = useQueryClient()
+  const can = (action: "create" | "update" | "delete") =>
+    (page.routes ?? []).includes(`operations.${action}`)
   const [query, setQuery] = useState("")
   const [state, setState] = useState<StateFilter>("true")
   const [group, setGroup] = useState<OperationGroupId | null>(null)
@@ -291,8 +293,14 @@ export function OperationsPage({ token, page }: PageProps) {
         const operation = row.original
         return (
           <div className="flex justify-end gap-1">
-            <RowAction action="edit" target={operation.name} onClick={() => openForm(operation)} />
-            {operation.is_active ? (
+            {can("update") ? (
+              <RowAction
+                action="edit"
+                target={operation.name}
+                onClick={() => openForm(operation)}
+              />
+            ) : null}
+            {operation.is_active && can("delete") ? (
               <RowAction
                 action="delete"
                 target={operation.name}
@@ -311,10 +319,12 @@ export function OperationsPage({ token, page }: PageProps) {
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 py-4 sm:px-6">
       <PageHeading title={page.title}>
-        <Button type="button" onClick={() => openForm(null)}>
-          <Plus aria-hidden="true" />
-          Додати
-        </Button>
+        {can("create") ? (
+          <Button type="button" onClick={() => openForm(null)}>
+            <Plus aria-hidden="true" />
+            Додати
+          </Button>
+        ) : null}
       </PageHeading>
 
       {similar.length > 0 ? (

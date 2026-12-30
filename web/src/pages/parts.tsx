@@ -289,6 +289,11 @@ function RouteStepsView({
 
 export function PartsPage({ token, page }: PageProps) {
   const queryClient = useQueryClient()
+  const routes = page.routes ?? []
+  const canCreate = routes.includes("parts.create")
+  const canUpdate = routes.includes("parts.update")
+  const canDelete = routes.includes("parts.delete")
+  const canRoute = routes.includes("parts.route.replace")
   const [searchParams] = useSearchParams()
   const routeFromUrl = searchParams.get("has_route")
   const routeFromQuery: "all" | "true" | "false" =
@@ -634,9 +639,9 @@ export function PartsPage({ token, page }: PageProps) {
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
                 <DropdownMenuItem onSelect={() => openPart(row.original)}>
-                  {row.original.is_active ? "Маршрут" : "Переглянути маршрут"}
+                  {row.original.is_active && canRoute ? "Маршрут" : "Переглянути маршрут"}
                 </DropdownMenuItem>
-                {row.original.is_active ? (
+                {!canUpdate ? null : row.original.is_active ? (
                   <DropdownMenuItem onSelect={() => setEditing(row.original)}>
                     Редагувати
                   </DropdownMenuItem>
@@ -648,7 +653,7 @@ export function PartsPage({ token, page }: PageProps) {
                 <DropdownMenuItem onSelect={() => setHistoryPart(row.original)}>
                   Історія
                 </DropdownMenuItem>
-                {row.original.is_active ? (
+                {row.original.is_active && canDelete ? (
                   <DropdownMenuItem onSelect={() => disablePartMutation.mutate(row.original)}>
                     Вимкнути
                   </DropdownMenuItem>
@@ -659,7 +664,7 @@ export function PartsPage({ token, page }: PageProps) {
         ),
       },
     ],
-    [activatePartMutation, disablePartMutation, openPart],
+    [activatePartMutation, disablePartMutation, openPart, canDelete, canRoute, canUpdate],
   )
 
   function nextStepNo() {
@@ -712,9 +717,11 @@ export function PartsPage({ token, page }: PageProps) {
       >
         <div className="flex flex-wrap items-end justify-between gap-4">
           <PageHeading title={page.title} />
-          <Button type="button" onClick={() => setEditing("new")}>
-            Додати
-          </Button>
+          {canCreate ? (
+            <Button type="button" onClick={() => setEditing("new")}>
+              Додати
+            </Button>
+          ) : null}
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
@@ -982,21 +989,29 @@ export function PartsPage({ token, page }: PageProps) {
                       </div>
                     </div>
                   </div>
-                  {selected.is_active ? (
+                  {selected.is_active && (canRoute || canUpdate) ? (
                     <div className="border-border flex shrink-0 flex-wrap gap-2 border-t px-4 py-3">
-                      <Button
-                        type="button"
-                        onClick={() => {
-                          // An abandoned draft must not follow the user to another part.
-                          routeForm.reset(routeFormValues(routeQuery.data))
-                          setRouteEditing(true)
-                        }}
-                      >
-                        Редагувати маршрут
-                      </Button>
-                      <Button type="button" variant="outline" onClick={() => setEditing(selected)}>
-                        Редагувати
-                      </Button>
+                      {canRoute ? (
+                        <Button
+                          type="button"
+                          onClick={() => {
+                            // An abandoned draft must not follow the user to another part.
+                            routeForm.reset(routeFormValues(routeQuery.data))
+                            setRouteEditing(true)
+                          }}
+                        >
+                          Редагувати маршрут
+                        </Button>
+                      ) : null}
+                      {canUpdate ? (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={() => setEditing(selected)}
+                        >
+                          Редагувати
+                        </Button>
+                      ) : null}
                     </div>
                   ) : null}
                 </>

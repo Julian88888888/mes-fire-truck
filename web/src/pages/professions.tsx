@@ -131,6 +131,8 @@ function ProfessionStrip({ rows }: { rows: Profession[] }) {
 
 export function ProfessionsPage({ token, page }: PageProps) {
   const queryClient = useQueryClient()
+  const can = (action: "create" | "update" | "delete") =>
+    (page.routes ?? []).includes(`professions.${action}`)
   const [query, setQuery] = useState("")
   const [formOpen, setFormOpen] = useState(false)
   const [editing, setEditing] = useState<Profession | null>(null)
@@ -211,10 +213,12 @@ export function ProfessionsPage({ token, page }: PageProps) {
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 py-4 sm:px-6">
       <PageHeading title={page.title}>
-        <Button type="button" onClick={() => openForm(null)}>
-          <Plus aria-hidden="true" />
-          Додати
-        </Button>
+        {can("create") ? (
+          <Button type="button" onClick={() => openForm(null)}>
+            <Plus aria-hidden="true" />
+            Додати
+          </Button>
+        ) : null}
       </PageHeading>
       <ProfessionStrip rows={all} />
       <div className="flex flex-wrap items-center gap-3">
@@ -283,18 +287,22 @@ export function ProfessionsPage({ token, page }: PageProps) {
                       </TintBadge>
                     )}
                     <div className="flex justify-end gap-1">
-                      <RowAction
-                        action="edit"
-                        target={profession.name}
-                        onClick={() => openForm(profession)}
-                      />
-                      <RowAction
-                        action={profession.is_active ? "disable" : "enable"}
-                        target={profession.name}
-                        disabled={stateMutation.isPending}
-                        onClick={() => stateMutation.mutate(profession)}
-                      />
-                      {unused ? (
+                      {can("update") ? (
+                        <>
+                          <RowAction
+                            action="edit"
+                            target={profession.name}
+                            onClick={() => openForm(profession)}
+                          />
+                          <RowAction
+                            action={profession.is_active ? "disable" : "enable"}
+                            target={profession.name}
+                            disabled={stateMutation.isPending}
+                            onClick={() => stateMutation.mutate(profession)}
+                          />
+                        </>
+                      ) : null}
+                      {unused && can("delete") ? (
                         <RowAction
                           action="delete"
                           target={profession.name}

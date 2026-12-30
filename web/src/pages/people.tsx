@@ -89,6 +89,7 @@ export function PeoplePage({ token, me, page, sessionRoutes }: PageProps) {
   const canUpdate = routes.includes("users.update")
   const canManageAdmins = routes.includes("users.admins")
   const canDelete = routes.includes("users.delete")
+  const canContacts = routes.includes("users.codes")
   const canHistory = routes.includes("users.history")
   const canAssign =
     sessionRoutes.includes("operations.list") && sessionRoutes.includes("user_operations.replace")
@@ -343,11 +344,15 @@ export function PeoplePage({ token, me, page, sessionRoutes }: PageProps) {
         </div>
       ),
     },
-    {
-      id: "phone",
-      header: "Телефон",
-      cell: ({ row }) => (row.original.phone ? formatPhone(row.original.phone) : "—"),
-    },
+    ...(canContacts
+      ? [
+          {
+            id: "phone",
+            header: "Телефон",
+            cell: ({ row }) => (row.original.phone ? formatPhone(row.original.phone) : "—"),
+          } satisfies ColumnDef<Person>,
+        ]
+      : []),
     {
       id: "today",
       header: () => sortHeader("today", "Сьогодні"),
@@ -408,27 +413,29 @@ export function PeoplePage({ token, me, page, sessionRoutes }: PageProps) {
         ) : null}
       </div>
       <div role="group" aria-label="Кого показати" className="flex flex-wrap gap-2">
-        {peopleViews.map((item) => {
-          const count = people.filter(item.test).length
-          if (item.id === "disabled" && count === 0 && view !== "disabled") return null
-          return (
-            <Button
-              key={item.id}
-              type="button"
-              size="sm"
-              variant={view === item.id ? "default" : "outline"}
-              aria-pressed={view === item.id}
-              onClick={() => setView(item.id)}
-            >
-              {item.label} <span className="tabular-nums">{count}</span>
-            </Button>
-          )
-        })}
+        {peopleViews
+          .filter((item) => canContacts || item.id !== "noPhone")
+          .map((item) => {
+            const count = people.filter(item.test).length
+            if (item.id === "disabled" && count === 0 && view !== "disabled") return null
+            return (
+              <Button
+                key={item.id}
+                type="button"
+                size="sm"
+                variant={view === item.id ? "default" : "outline"}
+                aria-pressed={view === item.id}
+                onClick={() => setView(item.id)}
+              >
+                {item.label} <span className="tabular-nums">{count}</span>
+              </Button>
+            )
+          })}
       </div>
       <div className="flex flex-wrap items-center gap-3">
         <Input
           className="w-full sm:w-64"
-          placeholder="Прізвище, професія або код"
+          placeholder={canContacts ? "Прізвище, професія або код" : "Прізвище або професія"}
           aria-label="Пошук людей"
           value={search}
           onChange={(event) => setSearch(event.target.value)}

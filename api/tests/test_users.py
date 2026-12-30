@@ -46,6 +46,7 @@ async def test_roles_keep_stable_codes(client, admin) -> None:
         ("mechanic", "Механік"),
         ("storekeeper_1", "Комірник 1"),
         ("storekeeper_2", "Комірник 2"),
+        ("demo", "Демо"),
     ]
     assert [role["id"] for role in response.json()][:4] == [1, 2, 3, 4]
 
