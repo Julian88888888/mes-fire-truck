@@ -25,7 +25,7 @@ from app.operator import router as operator_router
 from app.order_time import router as order_time_router
 from app.orders import lock_dispatch, redispatch
 from app.orders import router as orders_router
-from app.pages import ADMIN_ROLE, MASTER_ROLES, pages_for
+from app.pages import ADMIN_ROLE, MASTER_ROLES, allows, pages_for
 from app.parts import router as parts_router
 from app.parts_import import router as parts_import_router
 from app.performer import router as performer_router
@@ -142,17 +142,18 @@ def to_user(
     user: User,
     *,
     show_admin_code: bool,
+    show_contacts: bool = True,
     details: dict[int, tuple[date | None, time | None]] | None = None,
 ) -> UserOut:
     """Код — це вхід у систему, тому код адміна бачить лише той, хто керує адмінами."""
-    hidden = user.role.code == ADMIN_ROLE and not show_admin_code
+    hidden = not show_contacts or (user.role.code == ADMIN_ROLE and not show_admin_code)
     until, clock = (details or {}).get(user.id, (None, None))
     return UserOut(
         id=user.id,
         surname=user.surname,
         name=user.name,
         patronymic=user.patronymic,
-        phone=user.phone,
+        phone=user.phone if show_contacts else "",
         employee_code=None if hidden else user.employee_code,
         role_id=user.role_id,
         role_name=user.role.name,
@@ -268,7 +269,16 @@ async def list_users(
     )
     show_admin_code = manages_admins(current)
     details = await absence_details(session, users)
-    return [to_user(user, show_admin_code=show_admin_code, details=details) for user in users]
+    show_contacts = allows(current.role.code, "users.codes")
+    return [
+        to_user(
+            user,
+            show_admin_code=show_admin_code,
+            show_contacts=show_contacts,
+            details=details,
+        )
+        for user in users
+    ]
 
 
 @app.post("/api/users", response_model=UserOut, status_code=201)

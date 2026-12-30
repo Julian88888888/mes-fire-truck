@@ -5,7 +5,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.auth import get_session, require_route
+from app.auth import get_session, require_route, visible_code
 from app.dispatch import can_take
 from app.models import (
     ExecutorQueueItem,
@@ -43,12 +43,14 @@ from app.stepclock import current_stop
 router = APIRouter()
 
 
-def _executor_out(person: User, busy: bool, operation_ids: list[int]) -> OperatorExecutorOut:
+def _executor_out(
+    viewer: User, person: User, busy: bool, operation_ids: list[int]
+) -> OperatorExecutorOut:
     return OperatorExecutorOut(
         id=person.id,
         surname=person.surname,
         name=person.name,
-        employee_code=person.employee_code,
+        employee_code=visible_code(viewer, person),
         absence=person.absence,  # type: ignore[arg-type]
         busy=busy,
         operation_ids=operation_ids,
@@ -121,13 +123,14 @@ def _row_from_step(
 @router.get("/api/operator/executors", response_model=list[OperatorExecutorOut])
 async def list_operator_executors(
     session: AsyncSession = Depends(get_session),
-    _: User = Depends(require_route("operator.executors")),
+    viewer: User = Depends(require_route("operator.executors")),
 ) -> list[OperatorExecutorOut]:
     people = await _executors(session)
     result = []
     for person in people:
         busy = await _busy_in_progress_step(session, person.id) is not None
-        result.append(_executor_out(person, busy, sorted(await _capable_ops(session, person.id))))
+        capable = sorted(await _capable_ops(session, person.id))
+        result.append(_executor_out(viewer, person, busy, capable))
     return result
 
 
@@ -222,7 +225,7 @@ async def _operator_queue(
     minutes = sum((row.planned_minutes or row.norm_minutes) for row in queue_rows)
     can_undo = await has_undo(session, current.id)
     return OperatorQueueOut(
-        executor=_executor_out(person, busy, sorted(capable)),
+        executor=_executor_out(current, person, busy, sorted(capable)),
         rows=rows,
         queue_count=len(queue_rows),
         queue_minutes=Decimal(minutes),

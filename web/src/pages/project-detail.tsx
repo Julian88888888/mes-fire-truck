@@ -266,11 +266,13 @@ export function ProjectDetail({
   token,
   projectId,
   canEdit,
+  canDelete,
   onDeleted,
 }: {
   token: string
   projectId: number
   canEdit: boolean
+  canDelete: boolean
   onDeleted: () => void
 }) {
   const queryClient = useQueryClient()
@@ -349,7 +351,7 @@ export function ProjectDetail({
         {canEdit ? (
           <div className="flex flex-wrap items-center gap-2">
             <RowAction action="edit" target={project.name} onClick={() => setDialog("edit")} />
-            {project.orders_total === 0 ? (
+            {canDelete && project.orders_total === 0 ? (
               <RowAction
                 action="delete"
                 target={project.name}

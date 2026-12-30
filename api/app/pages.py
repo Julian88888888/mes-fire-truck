@@ -138,11 +138,13 @@ _TIMESHEET_READ = frozenset({"timesheet.read"})
 _TIMESHEET_MASTER = _TIMESHEET_READ | {"timesheet.absences", "timesheet.extra"}
 _TIMESHEET_MANAGER = _TIMESHEET_MASTER | {"timesheet.approve", "timesheet.schedules"}
 # users.admins — не маршрут, а право: надавати роль адміна, змінювати адмінів і бачити їхні коди.
+# users.codes — теж право: бачити коди входу й телефони людей. Без нього сервер їх не віддає.
 _PEOPLE_ADMIN = frozenset(
     {
         "roles.list",
         "users.list",
         "users.admins",
+        "users.codes",
         "users.create",
         "users.update",
         "users.delete",
@@ -155,6 +157,7 @@ _PEOPLE_MANAGER = frozenset(
     {
         "roles.list",
         "users.list",
+        "users.codes",
         "users.update",
         "users.history",
         "professions.list",
@@ -163,6 +166,11 @@ _PEOPLE_MANAGER = frozenset(
 )
 
 
+
+
+def _guide_page(role: str) -> Page:
+    """Гід працює на вигаданих даних у браузері, тому маршрутів не має."""
+    return Page(role, "guide", "/guide", "Як користуватися", frozenset())
 
 
 def _shop_manager_pages(role: str, title: str) -> tuple[Page, ...]:
@@ -183,6 +191,7 @@ def _shop_manager_pages(role: str, title: str) -> tuple[Page, ...]:
         Page(role, "overview", "/overview", "Огляд", _OVERVIEW_ROUTES),
         Page(role, "timesheet", "/timesheet", "Табель", _TIMESHEET_MANAGER),
         Page(role, "parts-import", "/parts-import", "Імпорт", _PART_IMPORT_ROUTES),
+        _guide_page(role),
     )
 
 
@@ -198,6 +207,50 @@ def _shift_pages(
         Page(role, "accounting", "/accounting", "Облік", _ACCOUNTING_ROUTES),
         Page(role, "overview", "/overview", "Огляд", _OVERVIEW_ROUTES),
         Page(role, "timesheet", "/timesheet", "Табель", timesheet),
+    )
+
+
+def _demo_pages(role: str) -> tuple[Page, ...]:
+    """Показ застосунку: довідники лише видно, завдання можна вести, видаляти не можна нічого."""
+    return (
+        _guide_page(role),
+        Page(
+            role,
+            "people",
+            "/people",
+            "Люди",
+            frozenset({"roles.list", "users.list", "professions.list", "sections.list"}),
+        ),
+        Page(role, "professions", "/professions", "Професії", frozenset({"professions.list"})),
+        Page(
+            role,
+            "sections",
+            "/sections",
+            "Дільниці",
+            frozenset({"sections.list", "summary.read", "users.list"}),
+        ),
+        Page(role, "operations", "/operations", "Операції", frozenset({"operations.list"})),
+        Page(
+            role,
+            "assignments",
+            "/assignments",
+            "Виконавці",
+            frozenset({"executors.list", "user_operations.read"}),
+        ),
+        Page(
+            role,
+            "parts",
+            "/parts",
+            "Деталі",
+            frozenset({"operations.list", "parts.list", "parts.route.read", "parts.history"}),
+        ),
+        Page(role, "orders", "/orders", "Завдання", _ORDER_ROUTES - {"orders.delete"}),
+        Page(role, "projects", "/projects", "Проєкти", _PROJECT_MANAGER - {"projects.delete"}),
+        Page(role, "operator", "/operator", "Оператор", _OPERATOR_ROUTES),
+        Page(role, "stops", "/stops", "Брак і зупинки", _STOP_ROUTES),
+        Page(role, "accounting", "/accounting", "Облік", _ACCOUNTING_ROUTES),
+        Page(role, "overview", "/overview", "Огляд", _OVERVIEW_ROUTES),
+        Page(role, "timesheet", "/timesheet", "Табель", _TIMESHEET_READ),
     )
 
 
@@ -217,6 +270,7 @@ PAGES: tuple[Page, ...] = (
     Page("admin", "overview", "/overview", "Огляд", _OVERVIEW_ROUTES),
     Page("admin", "timesheet", "/timesheet", "Табель", _TIMESHEET_MANAGER),
     Page("admin", "parts-import", "/parts-import", "Імпорт", _PART_IMPORT_ROUTES),
+    _guide_page("admin"),
     *_shop_manager_pages("manager", "Начальник цеху"),
     *_shop_manager_pages("deputy_manager", "Заступник начальника цеху"),
     *_shift_pages("master_1", _TIMESHEET_MASTER, _STOP_MASTER),
@@ -224,6 +278,7 @@ PAGES: tuple[Page, ...] = (
     *_shift_pages("master_3", _TIMESHEET_MASTER, _STOP_MASTER),
     *_shift_pages("work_distributor", _TIMESHEET_READ),
     *_shift_pages("dispatcher", _TIMESHEET_READ),
+    *_demo_pages("demo"),
     Page("mechanic", "mechanic", "/mechanic", "Механік", _STOP_ROUTES),
     Page("storekeeper_1", "storekeeper", "/storekeeper", "Комірник 1", frozenset()),
     Page("storekeeper_2", "storekeeper", "/storekeeper", "Комірник 2", frozenset()),

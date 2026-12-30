@@ -33,6 +33,7 @@ function open(
   page: Omit<AppPage, "routes">,
   answers: Record<string, unknown>,
   others: Omit<AppPage, "routes">[] = [],
+  rights = ["create", "update", "delete"],
 ) {
   sessionStorage.setItem("mes-token", "token")
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
@@ -41,7 +42,10 @@ function open(
       return new Response(
         JSON.stringify({
           ...me,
-          pages: [page, ...others].map((item) => ({ ...item, routes: [] })),
+          pages: [page, ...others].map((item) => ({
+            ...item,
+            routes: rights.map((right) => `${item.id}.${right}`),
+          })),
         }),
       )
     }
@@ -390,4 +394,36 @@ test("several operations of one group are counted, other ones keep their names",
     expect(screen.getByText(name)).toBeInTheDocument()
   }
   expect(screen.queryByText("001 Токарна")).not.toBeInTheDocument()
+})
+
+test.each([
+  {
+    page: { id: "operations", path: "/operations", title: "Операції" },
+    answers: { "/api/operations": [operation(1, "Токарна")] },
+    name: "Токарна",
+  },
+  {
+    page: { id: "professions", path: "/professions", title: "Професії" },
+    answers: {
+      "/api/professions": [
+        { id: 1, name: "Токар", is_active: true, people_count: 0, people: [] },
+      ],
+    },
+    name: "Токар",
+  },
+  {
+    page: { id: "sections", path: "/sections", title: "Дільниці" },
+    answers: {
+      "/api/sections": [
+        { id: 1, name: "Механічна", is_active: true, people_count: 0, masters: [] },
+      ],
+    },
+    name: "Механічна",
+  },
+])("without rights $name is shown but has no action buttons", async ({ page, answers, name }) => {
+  open(page, answers, [], [])
+  expect((await screen.findAllByText(name)).length).toBeGreaterThan(0)
+  expect(
+    screen.queryByRole("button", { name: /^(Додати|Редагувати|Вимкнути|Видалити)/ }),
+  ).not.toBeInTheDocument()
 })

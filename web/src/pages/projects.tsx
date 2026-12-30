@@ -68,6 +68,7 @@ export function ProjectsPage({ token, page }: PageProps) {
   const [adding, setAdding] = useState(false)
   const detailRef = useRef<HTMLDivElement>(null)
   const canEdit = page.routes?.includes("projects.update") ?? false
+  const canDelete = page.routes?.includes("projects.delete") ?? false
 
   const projectsQuery = useQuery({
     queryKey: ["projects"],
@@ -154,6 +155,7 @@ export function ProjectsPage({ token, page }: PageProps) {
                 token={token}
                 projectId={selected.id}
                 canEdit={canEdit}
+                canDelete={canDelete}
                 onDeleted={() => select(null)}
               />
             ) : null}

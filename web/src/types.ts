@@ -8,7 +8,7 @@ export type Person = {
   name: string
   patronymic: string
   phone: string
-  /** null — код адміна, якого сервер не показує. */
+  /** null — сервер не показує код: адміна або всіх, якщо немає права `users.codes`. */
   employee_code: string | null
   role_id: number
   role_name: string
@@ -41,7 +41,7 @@ export type Executor = {
   id: number
   surname: string
   name: string
-  employee_code: string
+  employee_code: string | null
   status: "active" | "disabled"
   qualification_level: number | null
 }

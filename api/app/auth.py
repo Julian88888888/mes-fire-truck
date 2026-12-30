@@ -49,6 +49,11 @@ def manages_admins(user: User) -> bool:
     return allows(user.role.code, "users.admins")
 
 
+def visible_code(viewer: User, person: User) -> str | None:
+    """Код — це вхід у систему, тож без права `users.codes` його не віддаємо."""
+    return person.employee_code if allows(viewer.role.code, "users.codes") else None
+
+
 async def _user_from_header(authorization: str | None, session: AsyncSession) -> User | None:
     if authorization is None or not authorization.lower().startswith("bearer "):
         return None

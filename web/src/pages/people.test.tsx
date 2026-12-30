@@ -16,6 +16,7 @@ const roles = [
 const managerRoutes = [
   "professions.list",
   "roles.list",
+  "users.codes",
   "users.history",
   "users.list",
   "users.update",

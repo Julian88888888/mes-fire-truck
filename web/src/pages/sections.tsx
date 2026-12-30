@@ -108,6 +108,8 @@ function Composition({ people }: { people: Person[] }) {
 
 export function SectionsPage({ token, page, sessionPages }: PageProps) {
   const queryClient = useQueryClient()
+  const can = (action: "create" | "update" | "delete") =>
+    (page.routes ?? []).includes(`sections.${action}`)
   const [query, setQuery] = useState("")
   const [formOpen, setFormOpen] = useState(false)
   const [editing, setEditing] = useState<Section | null>(null)
@@ -251,10 +253,12 @@ export function SectionsPage({ token, page, sessionPages }: PageProps) {
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 py-4 sm:px-6">
       <PageHeading title={page.title}>
-        <Button type="button" onClick={() => openForm(null)}>
-          <Plus aria-hidden="true" />
-          Додати
-        </Button>
+        {can("create") ? (
+          <Button type="button" onClick={() => openForm(null)}>
+            <Plus aria-hidden="true" />
+            Додати
+          </Button>
+        ) : null}
       </PageHeading>
       <div className="flex flex-wrap items-center gap-3">
         <InputGroup className="bg-card w-full max-w-xs">
@@ -326,18 +330,24 @@ export function SectionsPage({ token, page, sessionPages }: PageProps) {
                         <p className="text-muted-foreground">Людей: {section.people_count}</p>
                       </div>
                       <div className="flex justify-end gap-1">
-                        <RowAction
-                          action="edit"
-                          target={section.name}
-                          onClick={() => openForm(section)}
-                        />
-                        <RowAction
-                          action={section.is_active ? "disable" : "enable"}
-                          target={section.name}
-                          disabled={stateMutation.isPending}
-                          onClick={() => stateMutation.mutate(section)}
-                        />
-                        {section.people_count === 0 && section.masters.length === 0 ? (
+                        {can("update") ? (
+                          <>
+                            <RowAction
+                              action="edit"
+                              target={section.name}
+                              onClick={() => openForm(section)}
+                            />
+                            <RowAction
+                              action={section.is_active ? "disable" : "enable"}
+                              target={section.name}
+                              disabled={stateMutation.isPending}
+                              onClick={() => stateMutation.mutate(section)}
+                            />
+                          </>
+                        ) : null}
+                        {can("delete") &&
+                        section.people_count === 0 &&
+                        section.masters.length === 0 ? (
                           <RowAction
                             action="delete"
                             target={section.name}

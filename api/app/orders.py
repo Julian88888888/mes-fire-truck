@@ -9,7 +9,7 @@ from sqlalchemy.orm import selectinload
 
 from app import clock
 from app.audit import record_audit
-from app.auth import get_session, require_route, require_user
+from app.auth import get_session, require_route, require_user, visible_code
 from app.clock import SHOP_TZ
 from app.dispatch import (
     COMING,
@@ -1081,7 +1081,7 @@ async def _order_list(
 @router.get("/api/orders/load", response_model=list[ExecutorLoadOut])
 async def list_load(
     session: AsyncSession = Depends(get_session),
-    _: User = Depends(require_route("orders.load")),
+    viewer: User = Depends(require_route("orders.load")),
 ) -> list[ExecutorLoadOut]:
     people = list(
         await session.scalars(
@@ -1100,7 +1100,7 @@ async def list_load(
                 id=person.id,
                 surname=person.surname,
                 name=person.name,
-                employee_code=person.employee_code,
+                employee_code=visible_code(viewer, person),
                 absence=person.absence,  # type: ignore[arg-type]
                 open_minutes=minutes,
                 capacity_minutes=CAPACITY_MINUTES,
@@ -1507,11 +1507,12 @@ async def delete_order(
 async def list_candidates(
     step_id: int,
     session: AsyncSession = Depends(get_session),
-    _: User = Depends(require_route("order_steps.assign")),
+    viewer: User = Depends(require_route("order_steps.assign")),
 ) -> list[StepCandidateOut]:
     step = await _step_or_404(session, step_id)
     loads = await open_minutes_by_person(session)
     people = await _shop_people(session)
+    sees_codes = allows(viewer.role.code, "users.codes")
     result = []
     for person in people:
         if person.id == step.assignee_id:
@@ -1524,7 +1525,7 @@ async def list_candidates(
                 id=person.id,
                 surname=person.surname,
                 name=person.name,
-                employee_code=person.employee_code,
+                employee_code=person.employee_code if sees_codes else None,
                 absence=person.absence,  # type: ignore[arg-type]
                 open_minutes=minutes,
                 can_assign=gets_work(person.absence),

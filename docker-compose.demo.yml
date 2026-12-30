@@ -1,0 +1,59 @@
+# Демо-стенд поруч із робочим застосунком: свої контейнери, своя база, вигадані дані.
+#   Запустити або оновити:  docker compose -f docker-compose.demo.yml up -d --build
+#   Код адміна:             docker compose -f docker-compose.demo.yml exec api python -m app.demo_seed code
+#   Почати з чистого:       docker compose -f docker-compose.demo.yml down -v  і знову up
+name: mes-demo
+
+services:
+  db:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: mes
+      # База не має порту назовні, до неї дістається лише контейнер api цього стенда.
+      POSTGRES_PASSWORD: demo
+      POSTGRES_DB: mes_demo
+    volumes:
+      - data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mes -d mes_demo"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  api:
+    build: ./api
+    environment:
+      DATABASE_URL: postgresql+asyncpg://mes:demo@db:5432/mes_demo
+      ALEMBIC_DATABASE_URL: postgresql+psycopg://mes:demo@db:5432/mes_demo
+      # Лише заглушка для команд у контейнері: сервер під DEMO щоразу створює власний ключ.
+      JWT_SECRET: replaced-by-entrypoint
+      DEMO: "1"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health')",
+        ]
+      interval: 5s
+      timeout: 5s
+      # Перше заповнення бази триває до кількох хвилин.
+      retries: 60
+    restart: unless-stopped
+
+  web:
+    build: ./web
+    ports:
+      - "${DEMO_PORT:-8080}:80"
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  data:

@@ -161,6 +161,7 @@ function personName(row: { surname: string; name: string }) {
 const JUST_MS = 2_000
 
 export function OrdersPage({ token, page }: PageProps) {
+  const canDelete = page.routes?.includes("orders.delete") ?? false
   const queryClient = useQueryClient()
   const [searchParams] = useSearchParams()
   const urlStatus = searchParams.get("status")
@@ -615,20 +616,22 @@ export function OrdersPage({ token, page }: PageProps) {
             <Download aria-hidden="true" />
             CSV
           </Button>
-          <Button
-            type="button"
-            variant="outline"
-            disabled={!selected.size}
-            onClick={() => {
-              if (arming === "bulk") void remove(new Set(selected))
-              else arm("bulk")
-            }}
-          >
-            <Trash2 aria-hidden="true" />
-            {arming === "bulk" && selected.size
-              ? `Точно видалити ${selected.size}?`
-              : `Видалити${selected.size ? ` (${selected.size})` : ""}`}
-          </Button>
+          {canDelete ? (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={!selected.size}
+              onClick={() => {
+                if (arming === "bulk") void remove(new Set(selected))
+                else arm("bulk")
+              }}
+            >
+              <Trash2 aria-hidden="true" />
+              {arming === "bulk" && selected.size
+                ? `Точно видалити ${selected.size}?`
+                : `Видалити${selected.size ? ` (${selected.size})` : ""}`}
+            </Button>
+          ) : null}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -849,10 +852,14 @@ export function OrdersPage({ token, page }: PageProps) {
                     })
                 } else arm(`cancel:${part.id}`)
               }}
-              onDelete={() => {
-                if (arming === part.id) void remove(new Set([part.id]))
-                else arm(part.id)
-              }}
+              onDelete={
+                canDelete
+                  ? () => {
+                      if (arming === part.id) void remove(new Set([part.id]))
+                      else arm(part.id)
+                    }
+                  : undefined
+              }
               onStep={(index) => {
                 const currentIndex = part.steps.findIndex((step) => step.status < 2)
                 if (!part.launched) {

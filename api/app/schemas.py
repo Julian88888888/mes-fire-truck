@@ -226,7 +226,7 @@ class ExecutorOut(BaseModel):
     id: int
     surname: str
     name: str
-    employee_code: str
+    employee_code: str | None
     status: Literal["active", "disabled"]
     absence: AbsenceState
     qualification_level: int | None
@@ -790,7 +790,7 @@ class OperatorExecutorOut(BaseModel):
     id: int
     surname: str
     name: str
-    employee_code: str
+    employee_code: str | None
     absence: AbsenceState
     busy: bool
     operation_ids: list[int]
@@ -843,7 +843,7 @@ class StepCandidateOut(BaseModel):
     id: int
     surname: str
     name: str
-    employee_code: str
+    employee_code: str | None
     absence: AbsenceState
     open_minutes: Decimal
     can_assign: bool
@@ -853,7 +853,7 @@ class ExecutorLoadOut(BaseModel):
     id: int
     surname: str
     name: str
-    employee_code: str
+    employee_code: str | None
     absence: AbsenceState
     open_minutes: Decimal
     capacity_minutes: int

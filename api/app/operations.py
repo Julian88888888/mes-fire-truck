@@ -7,10 +7,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.audit import audit_json, record_audit
-from app.auth import get_session, require_route
+from app.auth import get_session, require_route, visible_code
 from app.models import Operation, PartRouteStep, Role, User, UserOperation
 from app.operation_groups import OPERATION_GROUPS, group_for
 from app.orders import redispatch
+from app.pages import allows
 from app.schemas import (
     AssignmentIn,
     AssignmentOut,
@@ -302,7 +303,7 @@ async def list_executors(
     limit: int = 50,
     offset: int = 0,
     session: AsyncSession = Depends(get_session),
-    _: User = Depends(require_route("executors.list")),
+    viewer: User = Depends(require_route("executors.list")),
 ) -> ExecutorListOut:
     if status not in {"all", "active", "disabled"}:
         raise HTTPException(status_code=422, detail="Оберіть фільтр стану.")
@@ -334,11 +335,14 @@ async def list_executors(
     needle = q.strip()
     if needle:
         pattern = _like(needle)
+        # Інакше прихований код можна було б підібрати пошуком.
+        sees_codes = allows(viewer.role.code, "users.codes")
+        by_code = [User.employee_code.ilike(pattern, escape="\\")] if sees_codes else []
         statement = statement.where(
             or_(
                 User.surname.ilike(pattern, escape="\\"),
                 User.name.ilike(pattern, escape="\\"),
-                User.employee_code.ilike(pattern, escape="\\"),
+                *by_code,
                 exists().where(
                     UserOperation.user_id == User.id,
                     UserOperation.operation_id == Operation.id,
@@ -372,7 +376,7 @@ async def list_executors(
                 id=user.id,
                 surname=user.surname,
                 name=user.name,
-                employee_code=user.employee_code,
+                employee_code=visible_code(viewer, user),
                 status=user.status,
                 absence=user.absence,  # type: ignore[arg-type]
                 qualification_level=user.qualification_level,

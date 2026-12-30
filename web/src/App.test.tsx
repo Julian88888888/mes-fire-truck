@@ -21,6 +21,7 @@ const peoplePage = {
   routes: [
     "roles.list",
     "users.list",
+    "users.codes",
     "users.create",
     "users.update",
     "users.delete",
@@ -139,7 +140,7 @@ const managerPeople = {
   id: "people",
   path: "/people",
   title: "Люди",
-  routes: ["roles.list", "users.list", "users.update", "users.history"],
+  routes: ["roles.list", "users.list", "users.codes", "users.update", "users.history"],
 }
 
 const managerPages = [

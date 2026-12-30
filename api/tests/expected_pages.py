@@ -68,6 +68,8 @@ SECTIONS_PAGE = {
     ],
 }
 
+GUIDE_PAGE = {"id": "guide", "path": "/guide", "title": "Як користуватися", "routes": []}
+
 ADMIN_PAGES = [
     {"id": "admin", "path": "/admin", "title": "Керування", "routes": []},
     {
@@ -79,6 +81,7 @@ ADMIN_PAGES = [
             "roles.list",
             "sections.list",
             "users.admins",
+            "users.codes",
             "users.create",
             "users.delete",
             "users.history",
@@ -196,6 +199,7 @@ ADMIN_PAGES = [
             "parts.import.template",
         ],
     },
+    GUIDE_PAGE,
 ]
 
 MANAGER_PAGES = [
@@ -208,6 +212,7 @@ MANAGER_PAGES = [
             "professions.list",
             "roles.list",
             "sections.list",
+            "users.codes",
             "users.history",
             "users.list",
             "users.update",
@@ -242,7 +247,7 @@ TECHNOLOGIST_PAGE = {
     "routes": [],
 }
 
-TECHNOLOGIST_PAGES = [TECHNOLOGIST_PAGE, PARTS_PAGE, ADMIN_PAGES[-1]]
+TECHNOLOGIST_PAGES = [TECHNOLOGIST_PAGE, PARTS_PAGE, ADMIN_PAGES[-2]]
 
 EXECUTOR_PAGE = {
     "id": "executor",
