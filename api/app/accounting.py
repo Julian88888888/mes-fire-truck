@@ -6,6 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app import clock
 from app.auth import get_session, require_route
 from app.models import AuditEvent, Operation, Order, OrderStep, Part, PartsImportRun, User
 from app.schemas import AccountingHistoryOut
@@ -31,7 +32,8 @@ def _person_name(user: User | None) -> str | None:
 
 
 def _since() -> datetime:
-    return datetime.now(UTC) - WINDOW
+    # Той самий годинник, що ставить час подіям журналу.
+    return clock.now() - WINDOW
 
 
 def _parse_close(value: str | None) -> tuple[int, int, int, str] | None:
