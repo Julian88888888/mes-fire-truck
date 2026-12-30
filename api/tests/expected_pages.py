@@ -27,6 +27,21 @@ TIMESHEET_PAGE = {
     ],
 }
 
+PROJECTS_PAGE = {
+    "id": "projects",
+    "path": "/projects",
+    "title": "Проєкти",
+    "routes": [
+        "orders.create",
+        "parts.list",
+        "projects.create",
+        "projects.delete",
+        "projects.list",
+        "projects.read",
+        "projects.update",
+    ],
+}
+
 PROFESSIONS_PAGE = {
     "id": "professions",
     "path": "/professions",
@@ -117,6 +132,7 @@ ADMIN_PAGES = [
             "user_operations.read",
         ],
     },
+    PROJECTS_PAGE,
     {
         "id": "operator",
         "path": "/operator",
@@ -206,9 +222,9 @@ DEPUTY_PAGES = [
 ]
 
 _SHIFT_COMMON = [
-    page
+    {**page, "routes": ["projects.list", "projects.read"]} if page["id"] == "projects" else page
     for page in ADMIN_PAGES
-    if page["id"] in {"orders", "operator", "stops", "accounting", "overview"}
+    if page["id"] in {"orders", "projects", "operator", "stops", "accounting", "overview"}
 ]
 SHIFT_PAGES = [*_SHIFT_COMMON, {**TIMESHEET_PAGE, "routes": ["timesheet.read"]}]
 MASTER_PAGES = [

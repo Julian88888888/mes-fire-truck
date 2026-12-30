@@ -66,6 +66,15 @@ _ORDER_ROUTES = frozenset(
         "user_operations.read",
     }
 )
+_PROJECT_READ = frozenset({"projects.list", "projects.read"})
+# Нову деталь у проєкт додають тими самими маршрутами, що й завдання.
+_PROJECT_MANAGER = _PROJECT_READ | {
+    "projects.create",
+    "projects.update",
+    "projects.delete",
+    "orders.create",
+    "parts.list",
+}
 _OPERATOR_ROUTES = frozenset(
     {
         "operator.executors",
@@ -167,6 +176,7 @@ def _shop_manager_pages(role: str, title: str) -> tuple[Page, ...]:
         Page(role, "assignments", "/assignments", "Виконавці", _ASSIGNMENT_ROUTES),
         Page(role, "parts", "/parts", "Деталі", _PART_ROUTES),
         Page(role, "orders", "/orders", "Завдання", _ORDER_ROUTES),
+        Page(role, "projects", "/projects", "Проєкти", _PROJECT_MANAGER),
         Page(role, "operator", "/operator", "Оператор", _OPERATOR_ROUTES),
         Page(role, "stops", "/stops", "Брак і зупинки", _STOP_ROUTES),
         Page(role, "accounting", "/accounting", "Облік", _ACCOUNTING_ROUTES),
@@ -182,6 +192,7 @@ def _shift_pages(
     """Стартовий доступ майстрів, розподілювача і диспетчера; далі ролі можуть розійтися."""
     return (
         Page(role, "orders", "/orders", "Завдання", _ORDER_ROUTES),
+        Page(role, "projects", "/projects", "Проєкти", _PROJECT_READ),
         Page(role, "operator", "/operator", "Оператор", _OPERATOR_ROUTES),
         Page(role, "stops", "/stops", "Брак і зупинки", stops),
         Page(role, "accounting", "/accounting", "Облік", _ACCOUNTING_ROUTES),
@@ -199,6 +210,7 @@ PAGES: tuple[Page, ...] = (
     Page("admin", "assignments", "/assignments", "Виконавці", _ASSIGNMENT_ROUTES),
     Page("admin", "parts", "/parts", "Деталі", _PART_ROUTES),
     Page("admin", "orders", "/orders", "Завдання", _ORDER_ROUTES),
+    Page("admin", "projects", "/projects", "Проєкти", _PROJECT_MANAGER),
     Page("admin", "operator", "/operator", "Оператор", _OPERATOR_ROUTES),
     Page("admin", "stops", "/stops", "Брак і зупинки", _STOP_ROUTES),
     Page("admin", "accounting", "/accounting", "Облік", _ACCOUNTING_ROUTES),

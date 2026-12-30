@@ -227,6 +227,25 @@ class AuditEvent(Base):
     actor: Mapped[User | None] = relationship(foreign_keys=[actor_id])
 
 
+class Project(Base):
+    __tablename__ = "projects"
+    __table_args__ = (
+        CheckConstraint("status IN ('active', 'closed')", name="ck_projects_status"),
+        Index("uq_projects_name_lower", text("lower(name)"), unique=True),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(200))
+    due_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    status: Mapped[str] = mapped_column(String(16), default="active", server_default="active")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
 class Order(Base):
     __tablename__ = "orders"
     __table_args__ = (
@@ -242,6 +261,7 @@ class Order(Base):
             name="ck_orders_batch",
         ),
         Index("ix_orders_parent_id", "parent_id"),
+        Index("ix_orders_project_id", "project_id"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -251,7 +271,9 @@ class Order(Base):
     planned_on: Mapped[date] = mapped_column(Date)
     status: Mapped[str] = mapped_column(String(16))
     hot: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
-    project: Mapped[str] = mapped_column(String(200), default="", server_default="")
+    project_id: Mapped[int | None] = mapped_column(
+        ForeignKey("projects.id", name="fk_orders_project_id"), nullable=True
+    )
     material: Mapped[str] = mapped_column(String(200), default="", server_default="")
     last_handoff_step_no: Mapped[int | None] = mapped_column(Integer, nullable=True)
     last_handoff_from: Mapped[str | None] = mapped_column(String(200), nullable=True)
@@ -277,9 +299,15 @@ class Order(Base):
         order_by="OrderStep.step_no",
     )
     part: Mapped[Part] = relationship()
+    # Назва проєкту потрібна всюди, де видно наряд. Новому наряду вказуйте й `None`.
+    project_ref: Mapped[Project | None] = relationship(lazy="selectin")
     steps: Mapped[list[OrderStep]] = relationship(
         back_populates="order", cascade="all, delete-orphan"
     )
+
+    @property
+    def project(self) -> str:
+        return "" if self.project_ref is None else self.project_ref.name
 
 
 class OrderStep(Base):

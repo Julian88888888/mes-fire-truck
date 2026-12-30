@@ -29,6 +29,7 @@ _TABLES: dict[str, str | None] = {
     # Історія завжди пишеться разом зі зміною, про яку розповідає.
     "audit_events": None,
     "orders": "orders",
+    "projects": "orders",
     "order_steps": "orders",
     "order_step_assignees": "orders",
     "order_step_exclusions": "orders",

@@ -95,6 +95,7 @@ def clean_users() -> None:
         connection.execute("DELETE FROM work_schedule_versions WHERE valid_from > '2020-01-01'")
         connection.execute("UPDATE work_schedules SET is_active = true")
         connection.execute("TRUNCATE orders RESTART IDENTITY CASCADE")
+        connection.execute("TRUNCATE projects RESTART IDENTITY CASCADE")
         connection.execute("TRUNCATE parts RESTART IDENTITY CASCADE")
         connection.execute("TRUNCATE audit_events RESTART IDENTITY CASCADE")
         connection.execute("TRUNCATE parts_import_runs RESTART IDENTITY CASCADE")

@@ -56,7 +56,7 @@ def _task(
         order_number=order.number,
         part_code=order.part.code,
         part_name=order.part.name,
-        project=order.project or "",
+        project=order.project,
         hot=bool(order.hot),
         step_no=step.step_no,
         operation_name=step.operation_name,

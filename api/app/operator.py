@@ -89,7 +89,7 @@ def _row_from_step(
         order_id=order.id,
         order_number=order.number,
         part_name=order.part.name,
-        project=order.project or "",
+        project=order.project,
         quantity=order.quantity,
         step_no=step.step_no,
         step_count=len(order.steps),

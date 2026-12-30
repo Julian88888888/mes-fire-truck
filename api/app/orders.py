@@ -45,6 +45,7 @@ from app.models import (
     OrderStepStop,
     Part,
     PartRouteStep,
+    Project,
     Role,
     User,
     UserOperation,
@@ -58,6 +59,7 @@ from app.operator_undo import (
     seal_undo,
 )
 from app.pages import allows
+from app.projects import project_for_order
 from app.schemas import (
     ExecutorLoadOut,
     OrderCreate,
@@ -319,7 +321,8 @@ def to_order(order: Order, *, with_steps: bool = False) -> OrderOut:
         planned_on=order.planned_on,
         status=order.status,  # type: ignore[arg-type]
         hot=bool(order.hot),
-        project=order.project or "",
+        project=order.project,
+        project_id=order.project_id,
         material=order.material or "",
         qty_current=_qty_current(order),
         qty_scrap=_qty_scrap(order),
@@ -1049,11 +1052,14 @@ async def _order_list(
         )
     if q.strip():
         pattern = _like(q.strip())
-        statement = statement.join(Part, Part.id == Order.part_id).where(
+        statement = (
+            statement.join(Part, Part.id == Order.part_id)
+            .outerjoin(Project, Project.id == Order.project_id)
+        ).where(
             Order.number.ilike(pattern, escape="\\")
             | Part.code.ilike(pattern, escape="\\")
             | Part.name.ilike(pattern, escape="\\")
-            | Order.project.ilike(pattern, escape="\\")
+            | Project.name.ilike(pattern, escape="\\")
             | Order.material.ilike(pattern, escape="\\")
         )
     total = await session.scalar(select(func.count()).select_from(statement.subquery()))
@@ -1180,7 +1186,9 @@ async def create_orders(
             planned_on=planned_on,
             status="draft",
             hot=item.hot,
-            project=item.project.strip(),
+            project_ref=await project_for_order(
+                session, current.id, name=item.project, project_id=item.project_id
+            ),
             material=item.material.strip(),
             created_by=current.id,
         )

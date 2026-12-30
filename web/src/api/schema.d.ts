@@ -743,6 +743,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Projects */
+        get: operations["list_projects_api_projects_get"];
+        put?: never;
+        /** Create Project */
+        post: operations["create_project_api_projects_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Project */
+        get: operations["read_project_api_projects__project_id__get"];
+        put?: never;
+        post?: never;
+        /** Delete Project */
+        delete: operations["delete_project_api_projects__project_id__delete"];
+        options?: never;
+        head?: never;
+        /** Update Project */
+        patch: operations["update_project_api_projects__project_id__patch"];
+        trace?: never;
+    };
     "/api/operator/executors": {
         parameters: {
             query?: never;
@@ -2140,6 +2177,8 @@ export interface components {
              * @default
              */
             project: string;
+            /** Project Id */
+            project_id?: number | null;
             /**
              * Material
              * @default
@@ -2230,6 +2269,8 @@ export interface components {
             hot: boolean;
             /** Project */
             project: string;
+            /** Project Id */
+            project_id?: number | null;
             /** Material */
             material: string;
             /** Qty Current */
@@ -2891,6 +2932,117 @@ export interface components {
             name?: string | null;
             /** Is Active */
             is_active?: boolean | null;
+        };
+        /** ProjectCreate */
+        ProjectCreate: {
+            /** Name */
+            name: string;
+            /** Due On */
+            due_on?: string | null;
+        };
+        /** ProjectDetailOut */
+        ProjectDetailOut: {
+            project: components["schemas"]["ProjectOut"];
+            /**
+             * Now
+             * Format: date-time
+             */
+            now: string;
+            /** Orders */
+            orders: components["schemas"]["ProjectOrderOut"][];
+        };
+        /** ProjectOrderOut */
+        ProjectOrderOut: {
+            /** Id */
+            id: number;
+            /** Number */
+            number: string;
+            /** Part Code */
+            part_code: string;
+            /** Part Name */
+            part_name: string;
+            /** Quantity */
+            quantity: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "draft" | "in_progress" | "paused" | "done";
+            /** Hot */
+            hot: boolean;
+            /** Ready At */
+            ready_at: string | null;
+            /** Finished At */
+            finished_at: string | null;
+            /** Problem */
+            problem: ("draft" | "paused" | "stopped" | "unassigned" | "away") | null;
+            /** Approximate */
+            approximate: boolean;
+            /** Steps */
+            steps: components["schemas"]["ProjectStepOut"][];
+        };
+        /** ProjectOut */
+        ProjectOut: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            /** Due On */
+            due_on: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "active" | "closed";
+            /** Orders Total */
+            orders_total: number;
+            /** Orders Done */
+            orders_done: number;
+            /** Ready At */
+            ready_at: string | null;
+            /** Finished At */
+            finished_at: string | null;
+            /** Undated Orders */
+            undated_orders: number;
+            /** Approximate */
+            approximate: boolean;
+            /** Late Orders */
+            late_orders: number;
+            /** Scrap Waiting */
+            scrap_waiting: number;
+            /** Reserve Days */
+            reserve_days: number | null;
+        };
+        /** ProjectStepOut */
+        ProjectStepOut: {
+            /** Id */
+            id: number;
+            /** Step No */
+            step_no: number;
+            /** Operation Name */
+            operation_name: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "waiting" | "queued" | "assigned" | "in_progress" | "done" | "skipped";
+            /** Assignee Name */
+            assignee_name: string | null;
+            /** Left Minutes */
+            left_minutes: number;
+            /** Start */
+            start: string | null;
+            /** End */
+            end: string | null;
+        };
+        /** ProjectUpdate */
+        ProjectUpdate: {
+            /** Name */
+            name?: string | null;
+            /** Due On */
+            due_on?: string | null;
+            /** Status */
+            status?: ("active" | "closed") | null;
         };
         /** RoleOut */
         RoleOut: {
@@ -5462,6 +5614,173 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OrderOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_projects_api_projects_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_project_api_projects_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_project_api_projects__project_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                project_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectDetailOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_project_api_projects__project_id__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                project_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_project_api_projects__project_id__patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                project_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectOut"];
                 };
             };
             /** @description Validation Error */

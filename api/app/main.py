@@ -33,6 +33,7 @@ from app.phones import normalize_phone
 from app.presence import absence_details, sync_presence
 from app.professions import ADMINS_ONLY, profession_for_person, set_profession
 from app.professions import router as professions_router
+from app.projects import router as projects_router
 from app.schemas import (
     AuditEventOut,
     LedSectionOut,
@@ -102,6 +103,7 @@ app.include_router(parts_router)
 # Перед orders_router: інакше «live» сприймається як номер наряду.
 app.include_router(order_time_router)
 app.include_router(orders_router)
+app.include_router(projects_router)
 app.include_router(operator_router)
 app.include_router(timesheet_router)
 app.include_router(accounting_router)
